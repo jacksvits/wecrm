@@ -39,7 +39,11 @@ export function useNotifications() {
         return;
       }
       loadNotifications();
-      if (soundEnabled && msg.type === 'notification') {
+      // Звук — только для сообщений обсуждений задач (type: 'comment').
+      // Назначения задач, напоминания и прочие уведомления приходят молча —
+      // иначе колокольчик звенит на всё подряд
+      const isDiscussionMessage = msg.notification?.type === 'comment';
+      if (soundEnabled && msg.type === 'notification' && isDiscussionMessage) {
         playNotificationSound((user as any)?.soundEnabled);
       }
     };

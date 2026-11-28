@@ -15,13 +15,16 @@ function getAudio(): HTMLAudioElement {
   return audio;
 }
 
-// Разблокировка autoplay первым жестом пользователя (iOS Safari / PWA и др.)
+// Разблокировка autoplay первым жестом пользователя (iOS Safari / PWA и др.).
+// «Разогрев» идёт с volume = 0 — жест разблокирует play(), но щелчка при
+// открытии приложения не слышно; громкость возвращаем сразу после паузы.
 export function initSoundUnlock() {
   const unlock = () => {
     const a = getAudio();
+    a.volume = 0;
     a.play()
-      .then(() => { a.pause(); a.currentTime = 0; })
-      .catch(() => {});
+      .then(() => { a.pause(); a.currentTime = 0; a.volume = 0.5; })
+      .catch(() => { a.volume = 0.5; });
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('keydown', unlock);
     window.removeEventListener('touchstart', unlock);
