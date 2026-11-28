@@ -22,7 +22,7 @@ function getAudio(): HTMLAudioElement {
 // 0,1 с цифровой тишины (8 кГц, моно) — без щелчка, но с реальным фрагментом,
 // чтобы play() гарантированно стартовал внутри пользовательского жеста
 const SILENT_WAV =
-  'data:audio/wav;base64,' + 'UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAA' + 'A' * 2132;
+  'data:audio/wav;base64,' + 'UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAA' + 'A'.repeat(2132);
 
 export function initSoundUnlock() {
   const unlock = () => {
