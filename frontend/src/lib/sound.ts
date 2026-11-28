@@ -16,19 +16,16 @@ function getAudio(): HTMLAudioElement {
 }
 
 // Разблокировка autoplay первым жестом пользователя (iOS Safari / PWA и др.).
-// Играем ОТДЕЛЬНЫЙ бесшумный файл внутри жеста — браузер разблокирует play(),
-// щелчка при открытии приложения нет, а общий плеер (громкость, позиция,
-// файл icq-message.mp3) остаётся нетронутым и всегда готов к звуку.
-// 0,1 с цифровой тишины (8 кГц, моно) — без щелчка, но с реальным фрагментом,
-// чтобы play() гарантированно стартовал внутри пользовательского жеста
-const SILENT_WAV =
-  'data:audio/wav;base64,' + 'UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAA' + 'A'.repeat(2132);
-
+// ВАЖНО: «разогреваем» именно ОБЩИЙ плеер — на iOS autoplay разблокируется
+// только для конкретного элемента, отдельный бесшумный файл не помог бы.
+// Играем его с нулевой громкостью: жест засчитывается, щелчка не слышно.
 export function initSoundUnlock() {
   const unlock = () => {
-    const a = new Audio(SILENT_WAV);
-    a.volume = 0.5;
-    a.play().catch(() => {});
+    const a = getAudio();
+    a.volume = 0;
+    a.play()
+      .then(() => { a.pause(); a.currentTime = 0; a.volume = 0.5; })
+      .catch(() => { a.volume = 0.5; });
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('keydown', unlock);
     window.removeEventListener('touchstart', unlock);
@@ -42,6 +39,9 @@ export function initSoundUnlock() {
 export function playNotificationSound(enabled: boolean | undefined) {
   if (enabled === false) return;
   const a = getAudio();
+  // Принудительно возвращаем громкость: защита от гонки, когда звук пришёл
+  // посреди «разогрева» с нулевой громкостью (иначе играл бы тишину)
+  a.volume = 0.5;
   a.currentTime = 0;
   a.play().catch((e) => console.warn('[sound] play blocked:', e?.name || e));
 }
