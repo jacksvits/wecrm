@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../api/client';
 import { playNotificationSound } from '../lib/sound';
-import { startViewingGlobalChat, isGlobalChatSoundMuted } from '../lib/notificationSuppress';
 import { ChatMessage, FileAttachment, User } from '../types';
 import { FileUpload } from './FileUpload';
 import { LinkifyText } from './LinkifyText';
@@ -143,10 +142,35 @@ export function GlobalChat() {
     setIsDark(localStorage.getItem('darkTheme') === 'true');
   }, []);
 
-  // Чат смонтирован = открыт на экране (страница /chat или плавающее окно).
-  // Пока он открыт и вкладка браузера видима, звук новых сообщений не играем —
-  // пользователь видит сообщение сразу, как в мессенджерах
-  useEffect(() => startViewingGlobalChat(), []);
+  // Сообщаем service worker, что чат открыт на экране: пока вкладка видима и в
+  // фокусе, SW не показывает push о новых сообщениях чата (баннер ОС дублировал
+  // бы сообщение на экране), а звук новых сообщений играет всегда — и здесь,
+  // и по пушам в свёрнутой вкладке
+  useEffect(() => {
+    const report = () => {
+      navigator.serviceWorker?.controller?.postMessage({
+        type: 'wecrm-chat-state',
+        open: true,
+        visible: document.visibilityState === 'visible',
+        focused: document.hasFocus(),
+      });
+    };
+    report();
+    document.addEventListener('visibilitychange', report);
+    window.addEventListener('focus', report);
+    window.addEventListener('blur', report);
+    return () => {
+      document.removeEventListener('visibilitychange', report);
+      window.removeEventListener('focus', report);
+      window.removeEventListener('blur', report);
+      navigator.serviceWorker?.controller?.postMessage({
+        type: 'wecrm-chat-state',
+        open: false,
+        visible: true,
+        focused: true,
+      });
+    };
+  }, []);
 
   useEffect(() => {
     latestIdRef.current = messages[messages.length - 1]?.id;
@@ -191,7 +215,7 @@ export function GlobalChat() {
               if (prev.some(m => m.id === msg.id)) return prev;
               return [...prev, msg];
             });
-            if (!initialLoadRef.current && msg.authorId !== user?.id && !isGlobalChatSoundMuted()) {
+            if (!initialLoadRef.current && msg.authorId !== user?.id) {
               playNotificationSound((user as any)?.soundEnabled);
             }
           }
@@ -220,7 +244,7 @@ export function GlobalChat() {
             const uniqueNew = newMsgs.filter(m => !existingIds.has(m.id));
             return [...prev, ...uniqueNew];
           });
-          if (!initialLoadRef.current && hasOthersMessages && !isGlobalChatSoundMuted()) {
+          if (!initialLoadRef.current && hasOthersMessages) {
             playNotificationSound((user as any)?.soundEnabled);
           }
         }

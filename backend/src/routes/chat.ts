@@ -147,6 +147,7 @@ router.post('/', async (req: AuthRequest, res) => {
           title: `${authorName} в общем чате`,
           body: content.length > 100 ? content.slice(0, 100) + '...' : content,
           url: '/',
+          kind: 'chat',
         },
         req.user!.id
       ).catch(err => {
@@ -163,6 +164,7 @@ router.post('/', async (req: AuthRequest, res) => {
             title: `Личное сообщение от ${authorName}`,
             body: content.length > 100 ? content.slice(0, 100) + '...' : content,
             url: '/',
+            kind: 'chat',
           },
           'chat'
         ).catch(err => {

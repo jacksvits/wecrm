@@ -1,4 +1,17 @@
-const CACHE_NAME = 'wecrm-v11';
+const CACHE_NAME = 'wecrm-v12';
+
+// Состояние чата, которое страница присылает через postMessage: пока чат открыт
+// на видимой вкладке в фокусе, push о новых сообщениях чата не показываем —
+// сообщение и так мгновенно появляется на экране, а звук играет сама страница
+const chatState = { open: false, visible: true, focused: true };
+self.addEventListener('message', (event) => {
+  const msg = event.data || {};
+  if (msg.type === 'wecrm-chat-state') {
+    chatState.open = !!msg.open;
+    chatState.visible = !!msg.visible;
+    chatState.focused = !!msg.focused;
+  }
+});
 const STATIC_ASSETS = [
   '/manifest.json',
   '/favicon.ico',
@@ -225,6 +238,12 @@ self.addEventListener('push', (event) => {
         ],
       })
     );
+    return;
+  }
+
+  // Сообщения общего/личного чата: если чат открыт на видимой вкладке в фокусе,
+  // баннер ОС не показываем — сообщение уже на экране, звук играет страница
+  if (data.kind === 'chat' && chatState.open && chatState.visible && chatState.focused) {
     return;
   }
   event.waitUntil(
