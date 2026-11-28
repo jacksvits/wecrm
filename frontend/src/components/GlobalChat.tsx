@@ -161,11 +161,15 @@ export function GlobalChat() {
     document.addEventListener('visibilitychange', report);
     window.addEventListener('focus', report);
     window.addEventListener('blur', report);
+    // SW мог обновиться и заново взять страницу под контроль (controllerchange)
+    // — иначе состояние чата потерялось бы и push-давление вернулось бы
+    navigator.serviceWorker?.addEventListener('controllerchange', report);
     return () => {
       stopSession();
       document.removeEventListener('visibilitychange', report);
       window.removeEventListener('focus', report);
       window.removeEventListener('blur', report);
+      navigator.serviceWorker?.removeEventListener('controllerchange', report);
       navigator.serviceWorker?.controller?.postMessage({
         type: 'wecrm-chat-state',
         open: false,
