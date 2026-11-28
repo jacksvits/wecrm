@@ -63,6 +63,7 @@ function CallOverlay() {
   </>) ;
 }
 import { initSoundUnlock } from './lib/sound' ;
+import { useChatSound } from './hooks/useChatSound' ;
 // welans.click — публичная страница «Файлы»: автоматический гостевой вход
 // (тот же механизм, что у кнопки «Войти как гость»), затем отдельная публичная страница PublicFiles
 const FILES_HOSTS = ['welans.click', 'www.welans.click'];
@@ -70,6 +71,8 @@ const WELANS_RU_HOSTS = ['welans.ru', 'www.welans.ru'];
 function App() { const { user, loading } = useAuth() ; const location = useLocation() ;
   // Разблокировка звуковых уведомлений первым жестом пользователя (autoplay policy)
   useEffect(() => { initSoundUnlock() ; }, []) ;
+  // Звук новых сообщений общего чата на любой странице (когда чат открыт — звук играет сам GlobalChat)
+  useChatSound(user) ;
 
   // Global heartbeat: mark user as online on every navigation and every 30s
   useEffect(() => {

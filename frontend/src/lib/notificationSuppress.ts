@@ -6,6 +6,20 @@
 
 const viewingTaskDiscussions = new Set<string>();
 
+// Монтирование GlobalChat (страница /chat или плавающее окно). Пока чат
+// открыт, глобальный слушатель useChatSound молчит — звук играет сам чат,
+// иначе сообщение прозвучало бы дважды
+let globalChatOpenCount = 0;
+export function startGlobalChatSession(): () => void {
+  globalChatOpenCount += 1;
+  return () => {
+    globalChatOpenCount = Math.max(0, globalChatOpenCount - 1);
+  };
+}
+export function isGlobalChatOpen(): boolean {
+  return globalChatOpenCount > 0;
+}
+
 // Просматриваемый контекст глушит уведомления только когда пользователь
 // действительно смотрит на экран: вкладка видима и окно в фокусе.
 // В свёрнутой вкладке или другом окне звук/счётчик работают как обычно.

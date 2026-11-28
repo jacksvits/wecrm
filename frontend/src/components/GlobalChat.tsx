@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../api/client';
 import { playNotificationSound } from '../lib/sound';
+import { startGlobalChatSession } from '../lib/notificationSuppress';
 import { ChatMessage, FileAttachment, User } from '../types';
 import { FileUpload } from './FileUpload';
 import { LinkifyText } from './LinkifyText';
@@ -147,6 +148,7 @@ export function GlobalChat() {
   // бы сообщение на экране), а звук новых сообщений играет всегда — и здесь,
   // и по пушам в свёрнутой вкладке
   useEffect(() => {
+    const stopSession = startGlobalChatSession();
     const report = () => {
       navigator.serviceWorker?.controller?.postMessage({
         type: 'wecrm-chat-state',
@@ -160,6 +162,7 @@ export function GlobalChat() {
     window.addEventListener('focus', report);
     window.addEventListener('blur', report);
     return () => {
+      stopSession();
       document.removeEventListener('visibilitychange', report);
       window.removeEventListener('focus', report);
       window.removeEventListener('blur', report);

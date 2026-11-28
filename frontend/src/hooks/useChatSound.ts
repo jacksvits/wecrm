@@ -1,0 +1,52 @@
+import { useEffect, useRef } from 'react';
+import { playNotificationSound } from '../lib/sound';
+import { isGlobalChatOpen } from '../lib/notificationSuppress';
+
+// Звук новых сообщений общего чата на ЛЮБОЙ странице. Компонент GlobalChat
+// смонтирован только когда чат открыт (страница /chat или плавающее окно) и
+// играет звук сам — пока он открыт, здесь молчим, чтобы не было дубля.
+// Чат закрыт — новые сообщения звенят везде, как уведомления о сообщениях.
+export function useChatSound(user: any) {
+  const userRef = useRef(user);
+  userRef.current = user;
+
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    let es: EventSource | null = null;
+    let stopped = false;
+    // Антидубль: при повторном подключении SSE может повторить свежие события —
+    // звук играем только для сообщений, которых ещё не было в этой сессии
+    const seen = new Set<string>();
+    const connect = () => {
+      if (stopped) return;
+      es = new EventSource(`/api/events?channels=chat&token=${token}`);
+      es.onmessage = (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (data.channel !== 'chat' || data.action !== 'new_message') return;
+          const msg = data.message;
+          if (!msg || !msg.id) return;
+          if (seen.has(msg.id)) return;
+          seen.add(msg.id);
+          if (msg.authorId && msg.authorId === userRef.current?.id) return;
+          // Чат открыт на экране — звук играет GlobalChat, здесь дубль не нужен
+          if (isGlobalChatOpen()) return;
+          playNotificationSound((userRef.current as any)?.soundEnabled);
+        } catch {
+          // некорректный кадр — игнорируем
+        }
+      };
+      es.onerror = () => {
+        es?.close();
+        es = null;
+        if (!stopped) setTimeout(connect, 5000);
+      };
+    };
+    connect();
+    return () => {
+      stopped = true;
+      es?.close();
+    };
+  }, [user?.id]);
+}
