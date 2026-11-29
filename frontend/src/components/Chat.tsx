@@ -472,7 +472,7 @@ export function Chat() {
         <ChatInfoModal
           chat={chats.find(c => c.id === infoChat.id) || infoChat}
           meId={user?.id}
-          isAdmin={userRole?.name === 'admin'}
+          isAdmin={(user as any)?.role === 'admin'}
           onClose={() => setInfoChat(null)}
           onChanged={loadChats}
           onUserClick={u => setUserInfo(u)}

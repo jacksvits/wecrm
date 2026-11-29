@@ -71,6 +71,10 @@ export async function ensureSupportUser() {
   return user;
 }
 
+// Системные (служебные) пользователи: домен @wecrm.local и служебная поддержка платформы
+function isSystemEmail(email?: string | null): boolean {
+  return !!email && (email.endsWith('@wecrm.local') || email === 'support@platform.welans.local');
+}
 const SUPPORT_EMAIL = 'support@platform.welans.local';
 
 // Сотрудник = роль с флагом isEmployee
@@ -168,9 +172,9 @@ async function chatSummary(chatId: string, userId: string) {
     },
   });
   if (!chat) return null;
-  // В общем чате системные пользователи (Поддержка) не отображаются среди участников
+  // В общем чате системные пользователи (MAX, VK, Telegram, почта, Гость и т.п.) не отображаются
   const visibleMembers = chat.type === 'global'
-    ? chat.members.filter(m => (m.user as any).email !== SUPPORT_EMAIL)
+    ? chat.members.filter(m => !isSystemEmail((m.user as any).email))
     : chat.members;
   const me = chat.members.find(m => m.userId === userId);
   const last = chat.messages[0] || null;

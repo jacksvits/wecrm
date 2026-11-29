@@ -91,6 +91,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const [videoReplyFor, setVideoReplyFor] = useState<ChatMessage | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const skipNextScroll = useRef(false);
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSent = useRef(0);
 
@@ -121,6 +122,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
 
   // Загрузка сообщений
   const load = useCallback(async (beforeId?: string) => {
+    if (beforeId) skipNextScroll.current = true; // подгрузка истории вверх — не скроллить вниз
     try {
       const data = await api.chat.messages(chat.id, beforeId);
       if (beforeId) {
@@ -204,8 +206,9 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length, loading]);
 
-  // Автоскролл к последнему сообщению
+  // Автоскролл к последнему сообщению (но не при подгрузке старых)
   useEffect(() => {
+    if (skipNextScroll.current) { skipNextScroll.current = false; return; }
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [messages.length]);
 
