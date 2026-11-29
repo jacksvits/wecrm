@@ -759,6 +759,7 @@ model Chat {
   id        String   @id @default(cuid())
   type      String   @default("direct") // global | direct | group | support
   title     String?
+  avatar    String?  @map("avatar") // аватар группы (путь к файлу)
   createdAt DateTime @default(now()) @map("created_at")
   createdById String? @map("created_by_id")
 

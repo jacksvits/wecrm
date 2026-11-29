@@ -167,6 +167,7 @@ async function chatSummary(chatId: string, userId: string) {
     id: chat.id,
     type: chat.type,
     title: chat.title,
+    avatar: chat.avatar,
     createdAt: chat.createdAt,
     createdById: chat.createdById,
     members: chat.members.map(m => ({ user: m.user, lastReadAt: m.lastReadAt, mutedUntil: m.mutedUntil })),
@@ -570,17 +571,23 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
     if (chat.type === 'global' || chat.type === 'support') {
       return res.status(400).json({ error: 'Этот чат нельзя редактировать' });
     }
+    const isAdmin = req.user?.role === 'admin';
     const canEdit = chat.createdById === req.user!.id || req.user?.canAccessSupportChat === true;
-    if (!canEdit) return res.status(403).json({ error: 'Редактировать может создатель чата' });
+    const canAvatar = chat.createdById === req.user!.id || isAdmin;
+    if (!canEdit && !canAvatar) return res.status(403).json({ error: 'Редактировать может создатель чата или администратор' });
 
-    const { title, addMemberIds, removeMemberIds } = z.object({
+    const { title, avatar, addMemberIds, removeMemberIds } = z.object({
       title: z.string().min(1).max(60).optional(),
+      avatar: z.string().max(500).nullable().optional(),
       addMemberIds: z.array(z.string()).optional(),
       removeMemberIds: z.array(z.string()).optional(),
     }).parse(req.body);
 
-    if (chat.type === 'group' && title) {
+    if (chat.type === 'group' && title && canEdit) {
       await prisma.chat.update({ where: { id: chat.id }, data: { title: title.trim() } });
+    }
+    if (avatar !== undefined && chat.type === 'group' && canAvatar) {
+      await prisma.chat.update({ where: { id: chat.id }, data: { avatar: avatar || null } });
     }
     if (addMemberIds?.length) {
       await prisma.chatMember.createMany({
@@ -847,13 +854,13 @@ router.get('/', async (req: AuthRequest, res) => {
     create: { chatId: global.id, userId },
   });
 
+  // Публичные сообщения общего чата + мои личные/групповые чаты (совместимость с виджетом)
+  const memberChatIds = (await prisma.chatMember.findMany({ where: { userId }, select: { chatId: true } })).map(m => m.chatId);
   const baseWhere = {
-    chatId: global.id,
     deletedAt: null,
     OR: [
-      { recipients: { none: {} } },
-      { recipients: { some: { userId } } },
-      { authorId: userId, recipients: { some: {} } },
+      { chatId: global.id, recipients: { none: {} } },
+      { chatId: { in: memberChatIds }, chat: { type: { in: ['direct', 'group'] } } },
     ],
   };
 
@@ -906,10 +913,33 @@ router.post('/', async (req: AuthRequest, res) => {
       create: { chatId: global.id, userId: req.user!.id },
     });
 
+    // Личные сообщения виджета — в личный/групповой чат, НЕ в общий (приватность)
+    let targetChatId = global.id;
+    const others = [...new Set((recipientIds || []).filter(id => id !== req.user!.id))];
+    if (others.length === 1) {
+      const candidates = await prisma.chat.findMany({ where: { type: 'direct', members: { some: { userId: req.user!.id } } }, include: { members: true } });
+      let direct: any = candidates.find(c => c.members.length === 2 && c.members.some(m => m.userId === others[0]));
+      if (!direct) {
+        direct = await prisma.chat.create({ data: { type: 'direct', createdById: req.user!.id, members: { create: [{ userId: req.user!.id }, { userId: others[0] }] } } });
+        broadcastToUsers('chat', others, { action: 'chats_changed' });
+      }
+      targetChatId = direct.id;
+    } else if (others.length > 1) {
+      const all = [...new Set([req.user!.id, ...others])];
+      const grp = await prisma.chat.create({ data: { type: 'group', title: 'Переписка', createdById: req.user!.id, members: { create: all.map(id => ({ userId: id })) } } });
+      broadcastToUsers('chat', others, { action: 'chats_changed' });
+      targetChatId = grp.id;
+    }
+    await prisma.chatMember.upsert({
+      where: { chatId_userId: { chatId: targetChatId, userId: req.user!.id } },
+      update: {},
+      create: { chatId: targetChatId, userId: req.user!.id },
+    });
+
     const message = await prisma.chatMessage.create({
       data: {
         content,
-        chatId: global.id,
+        chatId: targetChatId,
         authorId: req.user!.id,
         replyToId: replyToId || null,
         recipients: recipientIds && recipientIds.length > 0
@@ -932,7 +962,7 @@ router.post('/', async (req: AuthRequest, res) => {
     const full = { ...message, attachments: messageAttachments };
 
     await prisma.chatMember.update({
-      where: { chatId_userId: { chatId: global.id, userId: req.user!.id } },
+      where: { chatId_userId: { chatId: targetChatId, userId: req.user!.id } },
       data: { lastReadAt: new Date() },
     });
 
@@ -959,8 +989,8 @@ router.post('/', async (req: AuthRequest, res) => {
     if (isGeneralMessage) {
       broadcast('chat', { action: 'new_message', message: full });
     } else {
-      const targetUserIds = [...new Set([req.user!.id, ...(recipientIds || [])])];
-      broadcastToUsers('chat', targetUserIds, { action: 'new_message', message: full });
+      const memberIds2 = (await prisma.chatMember.findMany({ where: { chatId: targetChatId }, select: { userId: true } })).map(m => m.userId);
+      broadcastToUsers('chat', memberIds2.length ? memberIds2 : [...new Set([req.user!.id, ...(recipientIds || [])])], { action: 'new_message', message: full });
     }
 
     res.status(201).json(full);

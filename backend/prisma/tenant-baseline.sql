@@ -5666,4 +5666,7 @@ ALTER TABLE ONLY public.chat_polls ADD CONSTRAINT chat_polls_message_id_fkey FOR
 ALTER TABLE ONLY public.chat_poll_options ADD CONSTRAINT chat_poll_options_poll_id_fkey FOREIGN KEY (poll_id) REFERENCES public.chat_polls(id) ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE ONLY public.chat_poll_votes ADD CONSTRAINT chat_poll_votes_option_id_fkey FOREIGN KEY (option_id) REFERENCES public.chat_poll_options(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
-ALTER TABLE public.chat_members ADD COLUMN cleared_at timestamp(3) without time zone;
+ALTER TABLE public.chat_members ADD COLUMN cleared_at timestamp(3) without time zone;INSERT INTO public._prisma_migrations VALUES ('5dcf5a75-5ffb-4159-b5cb-558c9f2cdfb3', '6d44fa390c0feb703adcb5f849da47f5b38bc94e404a4dbe75d428393ca808a5', '2026-11-30 01:30:00+00', '20261130013000_chat_avatar', NULL, NULL, '2026-11-30 01:30:00+00', 1);
+
+
+ALTER TABLE public.chats ADD COLUMN avatar text;

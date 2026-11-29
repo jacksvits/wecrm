@@ -257,6 +257,8 @@ export function Chat() {
                   {chat.type === 'direct' ? (
                     <Avatar name={chat.members.find(m => m.user.id !== user?.id)?.user.name || '?'}
                       avatar={chat.members.find(m => m.user.id !== user?.id)?.user.avatar} size={48} />
+                  ) : chat.avatar ? (
+                    <img src={chat.avatar} alt='' style={{ width: 48, height: 48, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
                   ) : (
                     <div style={{
                       width: 48, height: 48, borderRadius: '50%', flexShrink: 0, color: '#fff',
@@ -359,6 +361,8 @@ export function Chat() {
                 {selected.type === 'direct' ? (
                   <Avatar name={selected.members.find(m => m.user.id !== user?.id)?.user.name || '?'}
                     avatar={selected.members.find(m => m.user.id !== user?.id)?.user.avatar} size={40} />
+                ) : selected.avatar ? (
+                  <img src={selected.avatar} alt='' style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
                 ) : (
                   <div style={{
                     width: 40, height: 40, borderRadius: '50%', flexShrink: 0, color: '#fff',
@@ -462,6 +466,7 @@ export function Chat() {
         <ChatInfoModal
           chat={chats.find(c => c.id === infoChat.id) || infoChat}
           meId={user?.id}
+          isAdmin={userRole?.name === 'admin'}
           onClose={() => setInfoChat(null)}
           onChanged={loadChats}
           onUserClick={u => setUserInfo(u)}
@@ -482,15 +487,17 @@ const plusItem: React.CSSProperties = {
 };
 
 // Модалка «Информация о чате»: участники, переименование группы, добавление/удаление участников
-function ChatInfoModal({ chat, meId, onClose, onChanged, onUserClick, onOpenDirect }: {
+function ChatInfoModal({ chat, meId, isAdmin, onClose, onChanged, onUserClick, onOpenDirect }: {
   chat: ChatSummary;
   meId?: string;
+  isAdmin?: boolean;
   onClose: () => void;
   onChanged: () => Promise<void>;
   onUserClick: (u: { id: string; name: string; avatar?: string }) => void;
   onOpenDirect: (userId: string) => Promise<void>;
 }) {
   const isCreator = chat.createdById === meId;
+  const canChangeAvatar = chat.type === 'group' && (isCreator || isAdmin);
   const [title, setTitle] = useState(chat.title || '');
   const [users, setUsers] = useState<User[]>([]);
   const [addId, setAddId] = useState('');
@@ -520,15 +527,38 @@ function ChatInfoModal({ chat, meId, onClose, onChanged, onUserClick, onOpenDire
   return (
     <div style={overlay} onClick={onClose}>
       <div style={box} onClick={e => e.stopPropagation()}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, position: 'relative' }}>
           {chat.type === 'direct' ? (
             <Avatar name={chat.members.find(m => m.user.id !== meId)?.user.name || '?'} avatar={chat.members.find(m => m.user.id !== meId)?.user.avatar} size={52} />
+          ) : chat.avatar ? (
+            <img src={chat.avatar} alt='' style={{ width: 52, height: 52, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
           ) : (
             <div style={{
               width: 52, height: 52, borderRadius: '50%', color: '#fff', flexShrink: 0,
               background: chat.type === 'support' ? 'linear-gradient(135deg, #34c759 0%, #248a3d 100%)' : 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)',
               display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22,
             }}>{chat.type === 'support' ? '🛟' : '👥'}</div>
+          )}
+          {canChangeAvatar && (
+            <>
+              <label title='Сменить аватар группы' style={{
+                position: 'absolute', left: 34, top: 32, width: 22, height: 22, borderRadius: '50%',
+                background: 'var(--accent-color)', color: '#fff', display: 'flex', alignItems: 'center',
+                justifyContent: 'center', fontSize: 12, cursor: 'pointer',
+              }}>
+                📷
+                <input type='file' accept='image/*' style={{ display: 'none' }} onChange={async e => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const uploaded = await api.uploads.upload(file, 'chat_avatar', chat.id, 'image');
+                    await api.chat.updateChat(chat.id, { avatar: uploaded.path });
+                    await onChanged();
+                  } catch { /* тихо */ }
+                }} />
+              </label>
+            </>
           )}
           <div style={{ flex: 1, minWidth: 0 }}>
             {chat.type === 'group' && isCreator ? (
