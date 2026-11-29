@@ -146,7 +146,7 @@ export function PlatformSupportAdmin() {
           />
           <button onClick={send} disabled={sending || !text.trim()}
             style={{
-              background: 'var(--accent)', border: 'none', borderRadius: '50%', width: 38, height: 38,
+              background: 'var(--accent-color)', border: 'none', borderRadius: '50%', width: 38, height: 38,
               cursor: 'pointer', fontSize: 16, color: '#fff', alignSelf: 'flex-end',
               opacity: sending || !text.trim() ? 0.5 : 1,
             }}>

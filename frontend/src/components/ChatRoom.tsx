@@ -93,6 +93,19 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSent = useRef(0);
 
+  // Закрытие меню сообщения и панели реакций по клику вне них
+  useEffect(() => {
+    if (!menuFor && !showReactsFor) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest?.('[data-msg-actions]')) {
+        setMenuFor(null);
+        setShowReactsFor(null);
+      }
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menuFor, showReactsFor]);
+
   // Участники чата (кроме меня) — для упоминаний и галочек
   const members = chat.members.map(m => m.user).filter(u => u.id !== user?.id);
   const othersCount = members.length;
@@ -472,10 +485,10 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
                 title={o.votes.length ? `Голосовали: ${o.votes.length}` : 'Голосовать'}
                 style={{
                   position: 'relative', textAlign: 'left', padding: '7px 10px', borderRadius: 8,
-                  border: `1px solid ${mine ? 'var(--accent)' : 'var(--border-color)'}`,
+                  border: `1px solid ${mine ? 'var(--accent-color)' : 'var(--border-color)'}`,
                   background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', overflow: 'hidden',
                 }}>
-                <span style={{ position: 'absolute', inset: 0, width: `${pct}%`, background: 'var(--accent)', opacity: 0.18 }} />
+                <span style={{ position: 'absolute', inset: 0, width: `${pct}%`, background: 'var(--accent-color)', opacity: 0.18 }} />
                 <span style={{ position: 'relative', display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
                   <span>{mine ? '✓ ' : ''}{o.text}</span>
                   <span style={{ opacity: 0.75 }}>{pct}% · {o.votes.length}</span>
@@ -500,7 +513,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
       ? `Прочитали: ${readers.map(r => r.name).join(', ')}`
       : 'Отправлено';
     return (
-      <span title={title} style={{ color: allRead ? 'var(--accent)' : 'inherit', fontSize: 11 }}>
+      <span title={title} style={{ color: allRead ? 'var(--accent-color)' : 'inherit', fontSize: 11 }}>
         {allRead ? '✓✓' : readers.length ? '✓✓' : '✓'}
       </span>
     );
@@ -512,7 +525,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {/* Подшапка: «печатает…», поиск */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 12px', minHeight: 30, flexShrink: 0 }}>
-        <div style={{ flex: 1, fontSize: 12, color: 'var(--accent)', minHeight: 16 }}>
+        <div style={{ flex: 1, fontSize: 12, color: 'var(--accent-color)', minHeight: 16 }}>
           {typingUsers.length > 0 && (
             <span>
               {typingUsers.map(t => t.name).join(', ')} {typingUsers.length === 1 ? 'печатает' : 'печатают'}…
@@ -574,7 +587,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
         }} onClick={() => jumpToMessage(pinned as ChatMessage)}>
           <span>📌</span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 11, color: 'var(--accent)' }}>{pinned.author?.name || 'Закреплено'}</div>
+            <div style={{ fontSize: 11, color: 'var(--accent-color)' }}>{pinned.author?.name || 'Закреплено'}</div>
             <div style={{ fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {(pinned.content || '').replace(/<[^>]+>/g, ' ')}
             </div>
@@ -632,7 +645,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
                 </div>
               )}
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', marginBottom: 10, position: 'relative' }}
-                onMouseLeave={() => { setShowReactsFor(null); setMenuFor(null); }}>
+>
                 {!isMe && (idx === 0 || messages[idx - 1].authorId !== msg.authorId) && (
                   <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 2, color: 'var(--text-secondary)', paddingLeft: 2 }}>
                     {msg.author?.name || 'Пользователь'}
@@ -652,7 +665,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
                   }}>
                     {msg.replyTo && (
                       <div style={{
-                        borderLeft: '3px solid var(--accent)', padding: '2px 8px', marginBottom: 6,
+                        borderLeft: '3px solid var(--accent-color)', padding: '2px 8px', marginBottom: 6,
                         fontSize: 12, opacity: 0.8, borderRadius: 4,
                       }}>
                         <b>{msg.replyTo.author?.name}</b>: {(msg.replyTo.content || '').replace(/<[^>]+>/g, ' ').slice(0, 80)}
@@ -692,7 +705,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
 
                   {/* Действия при наведении */}
                   {!msg.deletedAt && (
-                    <div style={{ display: 'flex', gap: 2, opacity: 0.9, marginBottom: 4 }}>
+                    <div data-msg-actions style={{ display: 'flex', gap: 2, opacity: 0.9, marginBottom: 4, position: 'relative' }}>
                       <button title='Реакция'
                         onClick={() => setShowReactsFor(showReactsFor === msg.id ? null : msg.id)}
                         style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, width: 26, height: 26, cursor: 'pointer', fontSize: 13 }}>🙂</button>
@@ -700,49 +713,48 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
                         style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, width: 26, height: 26, cursor: 'pointer', fontSize: 13 }}>↩</button>
                       <button title='Ещё' onClick={() => setMenuFor(menuFor === msg.id ? null : msg.id)}
                         style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, width: 26, height: 26, cursor: 'pointer', fontSize: 13 }}>⋯</button>
+                      {/* Панель реакций */}
+                      {showReactsFor === msg.id && (
+                        <div style={{
+                          position: 'absolute', bottom: '100%', zIndex: 25, background: 'var(--bg-card)',
+                          border: '1px solid var(--border-color)', borderRadius: 14, padding: '4px 8px', display: 'flex', gap: 4,
+                          boxShadow: '0 6px 20px rgba(0,0,0,0.25)', marginBottom: 4,
+                        }}>
+                          {REACTION_EMOJIS.map(e => (
+                            <span key={e} onClick={() => handleReact(msg.id, e)}
+                              style={{ cursor: 'pointer', fontSize: 17, padding: '0 3px' }}>{e}</span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Меню сообщения */}
+                      {menuFor === msg.id && (
+                        <div style={{
+                          position: 'absolute', zIndex: 26, background: 'var(--bg-card)', border: '1px solid var(--border-color)',
+                          borderRadius: 10, padding: '6px 0', minWidth: 190, boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
+                          [isMe ? 'right' : 'left']: 0, top: '100%', marginTop: 2,
+                        } as any}>
+                          {isMe && (
+                            <MenuItem onClick={() => handleEditStart(msg)}>✏️ Редактировать</MenuItem>
+                          )}
+                          <MenuItem onClick={() => handlePin(msg)}>📌 Закрепить / открепить</MenuItem>
+                          <MenuItem onClick={() => openForward(msg)}>↪ Переслать</MenuItem>
+                          <MenuItem onClick={() => doTaskFromMessage(msg)}>✅ Сделать задачей</MenuItem>
+                          <MenuItem onClick={() => openReminder(msg)}>⏰ Напомнить</MenuItem>
+                          <MenuItem onClick={() => {
+                            setMenuFor(null);
+                            navigator.clipboard?.writeText(msg.content.replace(/<[^>]+>/g, ' ')).catch(() => {});
+                          }}>📋 Копировать текст</MenuItem>
+                          {isMe && (
+                            <MenuItem onClick={() => handleDelete(msg)}>🗑 Удалить</MenuItem>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
-
-                {/* Панель реакций */}
-                {showReactsFor === msg.id && (
-                  <div style={{
-                    position: 'absolute', bottom: '100%', zIndex: 25, background: 'var(--bg-card)',
-                    border: '1px solid var(--border-color)', borderRadius: 14, padding: '4px 8px', display: 'flex', gap: 4,
-                    boxShadow: '0 6px 20px rgba(0,0,0,0.25)', marginBottom: 4,
-                  }}>
-                    {REACTION_EMOJIS.map(e => (
-                      <span key={e} onClick={() => handleReact(msg.id, e)}
-                        style={{ cursor: 'pointer', fontSize: 17, padding: '0 3px' }}>{e}</span>
-                    ))}
-                  </div>
-                )}
-
-                {/* Меню сообщения */}
-                {menuFor === msg.id && (
-                  <div style={{
-                    position: 'absolute', zIndex: 26, background: 'var(--bg-card)', border: '1px solid var(--border-color)',
-                    borderRadius: 10, padding: '6px 0', minWidth: 190, boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
-                    [isMe ? 'right' : 'left']: 0, top: '100%', marginTop: 2,
-                  } as any}>
-                    {isMe && (
-                      <MenuItem onClick={() => handleEditStart(msg)}>✏️ Редактировать</MenuItem>
-                    )}
-                    <MenuItem onClick={() => handlePin(msg)}>📌 Закрепить / открепить</MenuItem>
-                    <MenuItem onClick={() => openForward(msg)}>↪ Переслать</MenuItem>
-                    <MenuItem onClick={() => doTaskFromMessage(msg)}>✅ Сделать задачей</MenuItem>
-                    <MenuItem onClick={() => openReminder(msg)}>⏰ Напомнить</MenuItem>
-                    <MenuItem onClick={() => {
-                      setMenuFor(null);
-                      navigator.clipboard?.writeText(msg.content.replace(/<[^>]+>/g, ' ')).catch(() => {});
-                    }}>📋 Копировать текст</MenuItem>
-                    {isMe && (
-                      <MenuItem onClick={() => handleDelete(msg)}>🗑 Удалить</MenuItem>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
+          </div>
           );
         })}
       </div>
@@ -846,7 +858,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
           disabled={sending || uploading || (!text.trim() && !pendingAttachments.length && !pollComposer)}
           title={editing ? 'Сохранить' : 'Отправить'}
           style={{
-            background: 'var(--accent)', border: 'none', borderRadius: '50%', width: 36, height: 36,
+            background: 'var(--accent-color)', border: 'none', borderRadius: '50%', width: 36, height: 36,
             cursor: 'pointer', fontSize: 15, color: '#fff', flexShrink: 0,
             opacity: sending || uploading ? 0.5 : 1,
           }}>
@@ -1002,7 +1014,7 @@ const modalInput: React.CSSProperties = {
   fontSize: 14, outline: 'none', boxSizing: 'border-box',
 };
 const modalBtnPrimary: React.CSSProperties = {
-  background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px',
+  background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px',
   cursor: 'pointer', fontSize: 14, opacity: 1,
 };
 const modalBtnSecondary: React.CSSProperties = {

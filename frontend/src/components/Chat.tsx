@@ -176,7 +176,7 @@ export function Chat() {
               <button onClick={() => setPlusOpen(o => !o)} title='Новый чат'
                 style={{
                   width: 34, height: 34, borderRadius: '50%', border: 'none', cursor: 'pointer',
-                  background: 'var(--accent)', color: '#fff', fontSize: 22, fontWeight: 300, lineHeight: 1,
+                  background: 'var(--accent-color)', color: '#fff', fontSize: 22, fontWeight: 300, lineHeight: 1,
                 }}>+</button>
               {plusOpen && (
                 <div style={{
@@ -254,7 +254,7 @@ export function Chat() {
                       </span>
                       {chat.unreadCount > 0 && (
                         <span style={{
-                          background: 'var(--accent)', color: '#fff', borderRadius: 10,
+                          background: 'var(--accent-color)', color: '#fff', borderRadius: 10,
                           padding: '1px 7px', fontSize: 11, flexShrink: 0, fontWeight: 600,
                         }}>
                           {chat.unreadCount > 99 ? '99+' : chat.unreadCount}
@@ -396,7 +396,7 @@ export function Chat() {
               <button onClick={createChat}
                 disabled={!picked.length || (newMode === 'group' && !groupTitle.trim())}
                 style={{
-                  background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 8,
+                  background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: 8,
                   padding: '8px 16px', cursor: 'pointer', fontSize: 14,
                 }}>
                 {newMode === 'direct' ? 'Начать чат' : 'Создать группу'}
