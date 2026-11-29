@@ -16,6 +16,7 @@ interface ChatRoomProps {
   wallpaper?: boolean;
   onChatEvent?: (event: { type: 'message' | 'edited' | 'poll' | 'pinned'; chatId: string; message?: ChatMessage; pinnedMessage?: ChatSummary['pinnedMessage'] }) => void;
   onReadsChange?: (chatId: string, reads: ChatRead[]) => void;
+  onUserClick?: (user: { id: string; name: string; avatar?: string }) => void;
 }
 
 const PAGE_SIZE = 10;
@@ -39,7 +40,7 @@ const formatDayLabel = (date: string) => {
   return d.toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 };
 
-export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRoomProps) {
+export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserClick }: ChatRoomProps) {
   const { user } = useAuth();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -644,7 +645,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
                   </span>
                 </div>
               )}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', marginBottom: 10, position: 'relative' }}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', marginBottom: 10, position: 'relative', zIndex: (menuFor === msg.id || showReactsFor === msg.id) ? 30 : undefined }}
 >
                 {!isMe && (idx === 0 || messages[idx - 1].authorId !== msg.authorId) && (
                   <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 2, color: 'var(--text-secondary)', paddingLeft: 2 }}>
@@ -655,7 +656,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange }: ChatRo
                   {!isMe && (
                     <div style={{ width: 28, height: 28, flexShrink: 0, marginBottom: 2 }}>
                       {(idx === 0 || messages[idx - 1].authorId !== msg.authorId)
-                        ? <Avatar name={msg.author?.name || '?'} avatar={msg.author?.avatar} size={28} />
+                        ? <span onClick={() => msg.author && onUserClick?.(msg.author)} style={{ cursor: 'pointer' }} title={msg.author?.name}><Avatar name={msg.author?.name || '?'} avatar={msg.author?.avatar} size={28} /></span>
                         : <div style={{ width: 28 }} />}
                     </div>
                   )}

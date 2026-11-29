@@ -5587,6 +5587,7 @@ INSERT INTO public._prisma_migrations VALUES ('4c7d9e2a-8b1f-4d3c-b6a5-2e8f1c4d7
 INSERT INTO public._prisma_migrations VALUES ('9a1f63c0-4e8b-4c7d-a1d2-3b5e7f9c0a41', '543b4bff62d4a7a415e6e8fedd05a30c484a8a024e80ffd036d0b03af2725a4f', '2026-11-24 12:00:00+00', '20261124120000_organization_requisites_tax', NULL, NULL, '2026-11-24 12:00:00+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('7d2e9b4a-1c3f-4a8d-b2e5-6f0a1c3d5e78', 'c1b969021850c5476070a5b0e8f8b9a981cf5c02c545e7f7aa10eaf0f426bf98', '2026-11-24 08:30:00+00', '20261124083000_organization_requisites', NULL, NULL, '2026-11-24 08:30:00+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('8f4c2a91-3b7d-4e5f-9c1a-2d8e6f0a4b55', 'f95e762bc00b1c661244bd81d2d3790e97ff0af341c31b5ba239151d126f3238', '2026-11-23 22:55:00+00', '20261123225500_comment_edited_at', NULL, NULL, '2026-11-23 22:55:00+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('eb84bacf-faa0-4234-93dd-982598337791', '703d301bbcc5d9916ebc89fd71d6cc30dd57fee9dbc313400ac1b44c5e51a46d', '2026-11-30 01:10:00+00', '20261130011000_chat_member_cleared_at', NULL, NULL, '2026-11-30 01:10:00+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('5c8ffe2f-bca1-415b-ba5e-29ff5f5e70a8', 'f0dad8bfeb7e055ad325e51264134742c638387a8b2248dd9909b0c4462b3aa7', '2026-11-29 21:10:00+00', '20261129211000_chat_rooms', NULL, NULL, '2026-11-29 21:10:00+00', 1);
 
 
@@ -5664,3 +5665,5 @@ ALTER TABLE ONLY public.chat_members ADD CONSTRAINT chat_members_user_id_fkey FO
 ALTER TABLE ONLY public.chat_polls ADD CONSTRAINT chat_polls_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.chat_messages(id) ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE ONLY public.chat_poll_options ADD CONSTRAINT chat_poll_options_poll_id_fkey FOREIGN KEY (poll_id) REFERENCES public.chat_polls(id) ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE ONLY public.chat_poll_votes ADD CONSTRAINT chat_poll_votes_option_id_fkey FOREIGN KEY (option_id) REFERENCES public.chat_poll_options(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE public.chat_members ADD COLUMN cleared_at timestamp(3) without time zone;

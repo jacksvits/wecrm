@@ -38,7 +38,7 @@ async function callTenant(slug: string, path: string, init?: RequestInit) {
         ...(init?.headers || {}),
       },
     });
-    const body = await res.json().catch(() => ({}));
+    const body: any = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
     return body;
   } finally {

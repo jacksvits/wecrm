@@ -57,6 +57,8 @@ export function Chat() {
   const [picked, setPicked] = useState<string[]>([]);
   const [groupTitle, setGroupTitle] = useState('');
   const [muteFor, setMuteFor] = useState<string | null>(null);
+  const [infoChat, setInfoChat] = useState<ChatSummary | null>(null);
+  const [userInfo, setUserInfo] = useState<{ id: string; name: string; avatar?: string } | null>(null);
 
   const userRole = typeof user?.role === 'string' ? null : user?.role;
   const canAccessChat = userRole?.canAccessChat !== false;
@@ -112,6 +114,44 @@ export function Chat() {
     try {
       await api.chat.muteChat(chatId, until ? until.toISOString() : null);
       setChats(prev => prev.map(c => c.id === chatId ? { ...c, myMutedUntil: until ? until.toISOString() : null } : c));
+    } catch { /* тихо */ }
+  };
+
+  const doClearChat = async (chat: ChatSummary, scope: 'me' | 'all') => {
+    setMuteFor(null);
+    if (scope === 'all' && !window.confirm('Очистить историю чата для ВСЕХ участников?')) return;
+    try {
+      await api.chat.clearChat(chat.id, scope);
+      await loadChats();
+    } catch { /* тихо */ }
+  };
+
+  const doLeaveChat = async (chat: ChatSummary) => {
+    setMuteFor(null);
+    if (!window.confirm('Покинуть этот чат?')) return;
+    try {
+      await api.chat.leaveChat(chat.id);
+      await loadChats();
+    } catch { /* тихо */ }
+  };
+
+  const doDeleteChat = async (chat: ChatSummary) => {
+    setMuteFor(null);
+    if (!window.confirm('Удалить чат полностью для всех участников?')) return;
+    try {
+      await api.chat.deleteChat(chat.id);
+      await loadChats();
+    } catch { /* тихо */ }
+  };
+
+  const openDirectWith = async (userId: string) => {
+    try {
+      const chat = await api.chat.createChat('direct', [userId]);
+      setUserInfo(null);
+      setInfoChat(null);
+      await loadChats();
+      setSelectedId(chat.id);
+      if (isMobile) setMobileView('chat');
     } catch { /* тихо */ }
   };
 
@@ -280,6 +320,17 @@ export function Chat() {
                           <div key={p.label} onClick={() => setMute(chat.id, p.until())} style={plusItem}>🔕 {p.label}</div>
                         ))}
                         <div onClick={() => setMute(chat.id, null)} style={plusItem}>🔔 Включить звук</div>
+                        <div style={{ borderTop: '1px solid var(--border-color)', margin: '4px 0' }} />
+                        <div onClick={() => doClearChat(chat, 'me')} style={plusItem}>🧹 Очистить у себя</div>
+                        {chat.type !== 'global' && chat.type !== 'support' && chat.createdById === user?.id && (
+                          <div onClick={() => doClearChat(chat, 'all')} style={plusItem}>🧹 Очистить для всех</div>
+                        )}
+                        {chat.type !== 'global' && chat.type !== 'support' && !(chat.type === 'group' && chat.createdById === user?.id) && (
+                          <div onClick={() => doLeaveChat(chat)} style={plusItem}>🚪 Покинуть чат</div>
+                        )}
+                        {chat.type !== 'global' && chat.type !== 'support' && chat.createdById === user?.id && (
+                          <div onClick={() => doDeleteChat(chat)} style={{ ...plusItem, color: '#ff3b30' }}>🗑 Удалить чат</div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -319,7 +370,7 @@ export function Chat() {
                     {selected.type === 'support' ? '🛟' : '👥'}
                   </div>
                 )}
-                <div style={{ minWidth: 0 }}>
+                <div style={{ minWidth: 0, cursor: 'pointer' }} onClick={() => setInfoChat(selected)} title='Информация о чате'>
                   <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
                     {chatDisplayName(selected, user?.id)}
                   </div>
@@ -333,7 +384,7 @@ export function Chat() {
                 </div>
               </div>
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <ChatRoom chat={selected} wallpaper onChatEvent={handleRoomEvent} />
+                <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper onChatEvent={handleRoomEvent} onUserClick={setUserInfo} />
               </div>
             </>
           ) : (
@@ -405,10 +456,184 @@ export function Chat() {
           </div>
         </div>
       )}
+
+      {/* Информация о чате */}
+      {infoChat && (
+        <ChatInfoModal
+          chat={chats.find(c => c.id === infoChat.id) || infoChat}
+          meId={user?.id}
+          onClose={() => setInfoChat(null)}
+          onChanged={loadChats}
+          onUserClick={u => setUserInfo(u)}
+          onOpenDirect={openDirectWith}
+        />
+      )}
+
+      {/* Карточка пользователя */}
+      {userInfo && (
+        <UserInfoModal user={userInfo} meId={user?.id} onClose={() => setUserInfo(null)} onOpenDirect={openDirectWith} />
+      )}
     </div>
   );
 }
 
 const plusItem: React.CSSProperties = {
   padding: '9px 16px', fontSize: 14, cursor: 'pointer', whiteSpace: 'nowrap', color: 'var(--text-primary)',
+};
+
+// Модалка «Информация о чате»: участники, переименование группы, добавление/удаление участников
+function ChatInfoModal({ chat, meId, onClose, onChanged, onUserClick, onOpenDirect }: {
+  chat: ChatSummary;
+  meId?: string;
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+  onUserClick: (u: { id: string; name: string; avatar?: string }) => void;
+  onOpenDirect: (userId: string) => Promise<void>;
+}) {
+  const isCreator = chat.createdById === meId;
+  const [title, setTitle] = useState(chat.title || '');
+  const [users, setUsers] = useState<User[]>([]);
+  const [addId, setAddId] = useState('');
+
+  useEffect(() => {
+    api.users.list().then(all => setUsers(all.filter(u => {
+      const role = typeof u.role === 'string' ? null : u.role;
+      return role?.canAccessChat !== false;
+    }))).catch(() => {});
+  }, []);
+
+  const memberIds = chat.members.map(m => m.user.id);
+  const candidates = users.filter(u => !memberIds.includes(u.id));
+
+  const saveTitle = async () => {
+    if (!title.trim() || title.trim() === chat.title) return;
+    try { await api.chat.updateChat(chat.id, { title: title.trim() }); await onChanged(); } catch { /* тихо */ }
+  };
+  const addMember = async () => {
+    if (!addId) return;
+    try { await api.chat.updateChat(chat.id, { addMemberIds: [addId] }); setAddId(''); await onChanged(); } catch { /* тихо */ }
+  };
+  const removeMember = async (id: string) => {
+    try { await api.chat.updateChat(chat.id, { removeMemberIds: [id] }); await onChanged(); } catch { /* тихо */ }
+  };
+
+  return (
+    <div style={overlay} onClick={onClose}>
+      <div style={box} onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+          {chat.type === 'direct' ? (
+            <Avatar name={chat.members.find(m => m.user.id !== meId)?.user.name || '?'} avatar={chat.members.find(m => m.user.id !== meId)?.user.avatar} size={52} />
+          ) : (
+            <div style={{
+              width: 52, height: 52, borderRadius: '50%', color: '#fff', flexShrink: 0,
+              background: chat.type === 'support' ? 'linear-gradient(135deg, #34c759 0%, #248a3d 100%)' : 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22,
+            }}>{chat.type === 'support' ? '🛟' : '👥'}</div>
+          )}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {chat.type === 'group' && isCreator ? (
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input value={title} onChange={e => setTitle(e.target.value)} maxLength={60}
+                  style={{ ...input, marginBottom: 0, flex: 1 }} />
+                <button onClick={saveTitle} disabled={!title.trim()} style={btnPrimary}>OK</button>
+              </div>
+            ) : (
+              <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>{chatDisplayName(chat, meId)}</div>
+            )}
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+              {chat.type === 'direct' ? 'личный чат' : chat.type === 'support' ? 'поддержка WeLANS' : `${chat.members.length} участников`}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>УЧАСТНИКИ</div>
+        <div style={{ maxHeight: 260, overflowY: 'auto', marginBottom: 10 }} className='no-scrollbar'>
+          {chat.members.map(m => (
+            <div key={m.user.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 2px' }}>
+              <span onClick={() => { onClose(); onUserClick(m.user); }} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                <Avatar name={m.user.name} avatar={m.user.avatar} size={34} />
+                <span style={{ fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {m.user.name}{m.user.id === meId ? ' (вы)' : ''}
+                </span>
+              </span>
+              {chat.type === 'group' && isCreator && m.user.id !== meId && (
+                <button onClick={() => removeMember(m.user.id)} title='Удалить из группы'
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ff3b30', fontSize: 15 }}>✕</button>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {chat.type === 'group' && isCreator && candidates.length > 0 && (
+          <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+            <select value={addId} onChange={e => setAddId(e.target.value)} style={{ ...input, marginBottom: 0, flex: 1 }}>
+              <option value=''>Добавить участника…</option>
+              {candidates.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+            <button onClick={addMember} disabled={!addId} style={btnPrimary}>Добавить</button>
+          </div>
+        )}
+
+        {chat.type === 'direct' && (
+          <button onClick={() => onOpenDirect(chat.members.find(m => m.user.id !== meId)?.user.id || '')} style={{ ...btnSecondary, width: '100%', marginBottom: 8 }}>
+            ✉️ Написать сообщение
+          </button>
+        )}
+        <button onClick={onClose} style={{ ...btnSecondary, width: '100%' }}>Закрыть</button>
+      </div>
+    </div>
+  );
+}
+
+// Карточка пользователя
+function UserInfoModal({ user, meId, onClose, onOpenDirect }: {
+  user: { id: string; name: string; avatar?: string };
+  meId?: string;
+  onClose: () => void;
+  onOpenDirect: (userId: string) => Promise<void>;
+}) {
+  const [details, setDetails] = useState<User | null>(null);
+  useEffect(() => {
+    api.users.list().then(all => setDetails(all.find(u => u.id === user.id) || null)).catch(() => {});
+  }, [user.id]);
+
+  const roleName = details && typeof details.role !== 'string' && details.role ? (details.role as any).name : '';
+
+  return (
+    <div style={overlay} onClick={onClose}>
+      <div style={{ ...box, maxWidth: 340, textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+          <Avatar name={user.name} avatar={user.avatar} size={84} />
+        </div>
+        <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>{user.name}</div>
+        {roleName && <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>{roleName}</div>}
+        {(details as any)?.phone && <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>📞 {(details as any).phone}</div>}
+        {user.id !== meId && (
+          <button onClick={() => onOpenDirect(user.id)} style={{ ...btnPrimary, width: '100%', marginTop: 12 }}>✉️ Написать сообщение</button>
+        )}
+        <button onClick={onClose} style={{ ...btnSecondary, width: '100%', marginTop: 8 }}>Закрыть</button>
+      </div>
+    </div>
+  );
+}
+
+const overlay: React.CSSProperties = {
+  position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 100,
+  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+};
+const box: React.CSSProperties = {
+  background: 'var(--bg-card)', borderRadius: 14, padding: 18, width: '100%', maxWidth: 400,
+  boxShadow: '0 16px 48px rgba(0,0,0,0.35)', maxHeight: '85vh', overflowY: 'auto',
+};
+const input: React.CSSProperties = {
+  padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)',
+  background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: 14, outline: 'none', boxSizing: 'border-box',
+};
+const btnPrimary: React.CSSProperties = {
+  background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: 8, padding: '9px 16px',
+  cursor: 'pointer', fontSize: 14, flexShrink: 0,
+};
+const btnSecondary: React.CSSProperties = {
+  background: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-color)',
+  borderRadius: 8, padding: '9px 16px', cursor: 'pointer', fontSize: 14,
 };

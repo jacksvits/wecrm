@@ -71,14 +71,14 @@ export async function ensureSupportUser() {
   return user;
 }
 
-// Сколько непрочитанных у пользователя в чате
-async function unreadCount(chatId: string, userId: string, lastReadAt: Date) {
+// Сколько непрочитанных у пользователя в чате (с учётом очистки «у себя»)
+async function unreadCount(chatId: string, userId: string, lastReadAt: Date, clearedAt?: Date | null) {
   return prisma.chatMessage.count({
     where: {
       chatId,
       deletedAt: null,
       authorId: { not: userId },
-      createdAt: { gt: lastReadAt },
+      createdAt: { gt: clearedAt && clearedAt > lastReadAt ? clearedAt : lastReadAt },
     },
   });
 }
@@ -104,9 +104,10 @@ async function canAccessChat(chatId: string, req: AuthRequest): Promise<boolean>
   return chat?.type === 'global' || chat?.type === 'support';
 }
 
-// Загрузка сообщений чата с пагинацией (beforeId/afterId — курсоры, порядок как в legacy)
-async function loadMessages(chatId: string, afterId?: string, beforeId?: string) {
-  const baseWhere = { chatId, deletedAt: null };
+// Загрузка сообщений чата с пагинацией (beforeId/afterId — курсоры; after — не раньше очистки «у себя»)
+async function loadMessages(chatId: string, afterId?: string, beforeId?: string, clearedAt?: Date | null) {
+  const baseWhere: any = { chatId, deletedAt: null };
+  if (clearedAt) baseWhere.createdAt = { gt: clearedAt };
   let messages;
   let hasMore = false;
   if (afterId) {
@@ -161,7 +162,7 @@ async function chatSummary(chatId: string, userId: string) {
   const me = chat.members.find(m => m.userId === userId);
   const last = chat.messages[0] || null;
   const lastAttachments = last ? await attachmentsFor([last.id]) : [];
-  const unread = me ? await unreadCount(chatId, userId, me.lastReadAt) : 0;
+  const unread = me ? await unreadCount(chatId, userId, me.lastReadAt, me.clearedAt) : 0;
   return {
     id: chat.id,
     type: chat.type,
@@ -559,6 +560,114 @@ router.post('/chats/:chatId/mute', async (req: AuthRequest, res) => {
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }
+});
+
+// Редактирование чата: название группы, состав участников (создатель чата)
+router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
+  try {
+    const chat = await prisma.chat.findUnique({ where: { id: req.params.chatId }, include: { members: true } });
+    if (!chat) return res.status(404).json({ error: 'Чат не найден' });
+    if (chat.type === 'global' || chat.type === 'support') {
+      return res.status(400).json({ error: 'Этот чат нельзя редактировать' });
+    }
+    const canEdit = chat.createdById === req.user!.id || req.user?.canAccessSupportChat === true;
+    if (!canEdit) return res.status(403).json({ error: 'Редактировать может создатель чата' });
+
+    const { title, addMemberIds, removeMemberIds } = z.object({
+      title: z.string().min(1).max(60).optional(),
+      addMemberIds: z.array(z.string()).optional(),
+      removeMemberIds: z.array(z.string()).optional(),
+    }).parse(req.body);
+
+    if (chat.type === 'group' && title) {
+      await prisma.chat.update({ where: { id: chat.id }, data: { title: title.trim() } });
+    }
+    if (addMemberIds?.length) {
+      await prisma.chatMember.createMany({
+        data: addMemberIds.filter(id => !chat.members.some(m => m.userId === id)).map(id => ({ chatId: chat.id, userId: id })),
+        skipDuplicates: true,
+      });
+    }
+    if (removeMemberIds?.length) {
+      await prisma.chatMember.deleteMany({
+        where: { chatId: chat.id, userId: { in: removeMemberIds.filter(id => id !== chat.createdById) } },
+      });
+    }
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
+    broadcastToUsers('chat', memberIds, { action: 'chats_changed' });
+    res.json(await chatSummary(chat.id, req.user!.id));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Очистка чата: scope 'me' — у себя (cursor clearedAt), 'all' — для всех (мягкое удаление сообщений, создатель)
+router.post('/chats/:chatId/clear', async (req: AuthRequest, res) => {
+  try {
+    const chat = await prisma.chat.findUnique({ where: { id: req.params.chatId } });
+    if (!chat) return res.status(404).json({ error: 'Чат не найден' });
+    if (!(await canAccessChat(chat.id, req))) return res.status(403).json({ error: 'Нет доступа к чату' });
+    const { scope } = z.object({ scope: z.enum(['me', 'all']) }).parse(req.body);
+
+    if (scope === 'me') {
+      await prisma.chatMember.upsert({
+        where: { chatId_userId: { chatId: chat.id, userId: req.user!.id } },
+        update: { clearedAt: new Date(), lastReadAt: new Date() },
+        create: { chatId: chat.id, userId: req.user!.id, clearedAt: new Date(), lastReadAt: new Date() },
+      });
+      return res.json({ ok: true });
+    }
+
+    if (chat.type === 'global' || chat.type === 'support') {
+      return res.status(400).json({ error: 'Этот чат нельзя очистить для всех' });
+    }
+    if (chat.createdById !== req.user!.id && req.user?.canAccessSupportChat !== true) {
+      return res.status(403).json({ error: 'Очистить для всех может создатель чата' });
+    }
+    await prisma.chatMessage.updateMany({
+      where: { chatId: chat.id, deletedAt: null },
+      data: { deletedAt: new Date(), content: '[удалено]' },
+    });
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
+    broadcastToUsers('chat', memberIds, { action: 'chats_changed' });
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Покинуть чат (личный или группа; общий и поддержку покинуть нельзя)
+router.post('/chats/:chatId/leave', async (req: AuthRequest, res) => {
+  const chat = await prisma.chat.findUnique({ where: { id: req.params.chatId } });
+  if (!chat) return res.status(404).json({ error: 'Чат не найден' });
+  if (chat.type === 'global' || chat.type === 'support') {
+    return res.status(400).json({ error: 'Этот чат нельзя покинуть' });
+  }
+  if (chat.type === 'group' && chat.createdById === req.user!.id) {
+    return res.status(400).json({ error: 'Создатель группы не может её покинуть — удалите чат или передайте права' });
+  }
+  await prisma.chatMember.deleteMany({ where: { chatId: chat.id, userId: req.user!.id } });
+  const rest = await prisma.chatMember.count({ where: { chatId: chat.id } });
+  const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
+  broadcastToUsers('chat', [...memberIds, req.user!.id], { action: 'chats_changed' });
+  if (rest === 0) await prisma.chat.delete({ where: { id: chat.id } }).catch(() => {});
+  res.json({ ok: true });
+});
+
+// Удалить чат полностью (создатель; личный или группа)
+router.delete('/chats/:chatId', async (req: AuthRequest, res) => {
+  const chat = await prisma.chat.findUnique({ where: { id: req.params.chatId }, include: { members: true } });
+  if (!chat) return res.status(404).json({ error: 'Чат не найден' });
+  if (chat.type === 'global' || chat.type === 'support') {
+    return res.status(400).json({ error: 'Этот чат нельзя удалить' });
+  }
+  if (chat.createdById !== req.user!.id && req.user?.canAccessSupportChat !== true) {
+    return res.status(403).json({ error: 'Удалить может создатель чата' });
+  }
+  const memberIds = chat.members.map(m => m.userId);
+  await prisma.chat.delete({ where: { id: chat.id } });
+  broadcastToUsers('chat', memberIds, { action: 'chats_changed' });
+  res.json({ ok: true });
 });
 
 // Поиск по сообщениям чата

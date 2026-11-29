@@ -785,6 +785,8 @@ model ChatMember {
   lastReadAt DateTime @default(now()) @map("last_read_at")
   // Режим «не беспокоить» до момента; NULL — без mute
   mutedUntil DateTime? @map("muted_until")
+  // Очистка чата «у себя»: сообщения до этого момента не показываются
+  clearedAt  DateTime? @map("cleared_at")
 
   joinedAt DateTime @default(now()) @map("joined_at")
 
