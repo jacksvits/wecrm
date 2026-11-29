@@ -561,7 +561,9 @@ function ChatInfoModal({ chat, meId, isAdmin, onClose, onChanged, onUserClick, o
                     const uploaded = await api.uploads.upload(file, 'chat_avatar', chat.id, 'image');
                     await api.chat.updateChat(chat.id, { avatar: uploaded.path });
                     await onChanged();
-                  } catch { /* тихо */ }
+                  } catch (e: any) {
+                    window.alert('Не удалось сменить аватар: ' + (e?.message || 'ошибка'));
+                  }
                 }} />
               </label>
             </>

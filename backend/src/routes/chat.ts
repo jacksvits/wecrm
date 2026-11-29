@@ -603,12 +603,15 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
   try {
     const chat = await prisma.chat.findUnique({ where: { id: req.params.chatId }, include: { members: true } });
     if (!chat) return res.status(404).json({ error: 'Чат не найден' });
-    if (chat.type === 'global' || chat.type === 'support') {
-      return res.status(400).json({ error: 'Этот чат нельзя редактировать' });
-    }
     const isAdmin = req.user?.role === 'admin';
     const canEdit = chat.createdById === req.user!.id || req.user?.canAccessSupportChat === true;
     const canAvatar = chat.createdById === req.user!.id || isAdmin;
+    // Общий чат редактируется только администратором и только аватаром; поддержку нельзя редактировать
+    const body0 = (req.body || {}) as any;
+    const onlyAvatar = body0.avatar !== undefined && !body0.title && !(body0.addMemberIds?.length) && !(body0.removeMemberIds?.length);
+    if (chat.type === 'support' || (chat.type === 'global' && !(onlyAvatar && isAdmin))) {
+      return res.status(400).json({ error: 'Этот чат нельзя редактировать' });
+    }
     if (!canEdit && !canAvatar) return res.status(403).json({ error: 'Редактировать может создатель чата или администратор' });
 
     const { title, avatar, addMemberIds, removeMemberIds } = z.object({
