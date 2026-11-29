@@ -62,6 +62,7 @@ export function Chat() {
 
   const userRole = typeof user?.role === 'string' ? null : user?.role;
   const canAccessChat = userRole?.canAccessChat !== false;
+  const meStaff = userRole?.isEmployee === true || (user as any)?.role === 'admin';
 
   const loadChats = useCallback(async () => {
     try {
@@ -192,11 +193,18 @@ export function Chat() {
     );
   }
 
+  // Поиск по именам и тексту сообщений — на сервере, с дебаунсом
+  useEffect(() => {
+    if (!canAccessChat) return;
+    const t = setTimeout(() => {
+      api.chat.chats(search.trim()).then(setChats).catch(() => {});
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
   const selected = chats.find(c => c.id === selectedId) || null;
-  const query = search.trim().toLowerCase();
-  const visibleChats = query
-    ? chats.filter(c => chatDisplayName(c, user?.id).toLowerCase().includes(query))
-    : chats;
+  const visibleChats = chats;
 
   const previewText = (chat: ChatSummary): string => {
     const m = chat.lastMessage;
@@ -246,7 +254,7 @@ export function Chat() {
           <div style={{ flex: 1, overflowY: 'auto', padding: '0 8px 12px' }} className='no-scrollbar'>
             {visibleChats.length === 0 && (
               <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-                {query ? 'Ничего не найдено' : 'Чатов пока нет'}
+                {search.trim() ? 'Ничего не найдено' : 'Чатов пока нет'}
               </div>
             )}
             {visibleChats.map(chat => {
@@ -389,12 +397,14 @@ export function Chat() {
                       ? 'личный чат'
                       : selected.type === 'support'
                         ? 'ответим в ближайшее время'
-                        : pluralParticipants(selected.members.length)}
+                        : selected.type === 'global' && !meStaff
+                          ? 'общий чат'
+                          : pluralParticipants(selected.members.length)}
                   </div>
                 </div>
               </div>
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper onChatEvent={handleRoomEvent} onUserClick={setUserInfo} />
+                <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} />
               </div>
             </>
           ) : (
@@ -473,6 +483,7 @@ export function Chat() {
           chat={chats.find(c => c.id === infoChat.id) || infoChat}
           meId={user?.id}
           isAdmin={(user as any)?.role === 'admin'}
+          isStaff={meStaff}
           onClose={() => setInfoChat(null)}
           onChanged={loadChats}
           onUserClick={u => setUserInfo(u)}
@@ -493,10 +504,11 @@ const plusItem: React.CSSProperties = {
 };
 
 // Модалка «Информация о чате»: участники, переименование группы, добавление/удаление участников
-function ChatInfoModal({ chat, meId, isAdmin, onClose, onChanged, onUserClick, onOpenDirect }: {
+function ChatInfoModal({ chat, meId, isAdmin, isStaff, onClose, onChanged, onUserClick, onOpenDirect }: {
   chat: ChatSummary;
   meId?: string;
   isAdmin?: boolean;
+  isStaff?: boolean;
   onClose: () => void;
   onChanged: () => Promise<void>;
   onUserClick: (u: { id: string; name: string; avatar?: string }) => void;
@@ -579,7 +591,7 @@ function ChatInfoModal({ chat, meId, isAdmin, onClose, onChanged, onUserClick, o
               <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>{chatDisplayName(chat, meId)}</div>
             )}
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-              {chat.type === 'direct' ? 'личный чат' : chat.type === 'support' ? 'поддержка WeLANS' : `${chat.members.length} участников`}
+              {chat.type === 'direct' ? 'личный чат' : chat.type === 'support' ? 'поддержка WeLANS' : chat.type === 'global' && !isStaff ? 'общий чат' : `${chat.members.length} участников`}
             </div>
           </div>
         </div>

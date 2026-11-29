@@ -250,6 +250,7 @@ router.get('/chats', async (req: AuthRequest, res) => {
     memberships.push({ chatId: global.id }, { chatId: support.id });
   }
   const staff = await isStaffUser(userId);
+  const q = ((req.query.q as string) || '').trim().toLowerCase();
   const summaries = [];
   for (const m of memberships) {
     const s = await chatSummary(m.chatId, userId);
@@ -262,6 +263,18 @@ router.get('/chats', async (req: AuthRequest, res) => {
         if (!(await isStaffUser(mem.user.id))) { hasNonStaff = true; break; }
       }
       if (hasNonStaff) continue;
+    }
+    // Поиск: по имени/названию и по тексту сообщений
+    if (q) {
+      const nameMatch = (s.title || '').toLowerCase().includes(q)
+        || s.members.some(mem => mem.user.name.toLowerCase().includes(q));
+      if (!nameMatch) {
+        const inText = await prisma.chatMessage.count({
+          where: { chatId: s.id, deletedAt: null, content: { contains: q, mode: 'insensitive' } },
+          take: 1,
+        });
+        if (!inText) continue;
+      }
     }
     summaries.push(s);
   }
@@ -465,9 +478,10 @@ router.post('/chats/:chatId/messages/:messageId/pin', async (req: AuthRequest, r
   if (!chat || !message || message.chatId !== chat.id) {
     return res.status(404).json({ error: 'Сообщение не найдено' });
   }
-  const canPin = message.authorId === req.user!.id || chat.createdById === req.user!.id || req.user?.canAccessSupportChat === true;
+  const staff = await isStaffUser(req.user!.id);
+  const canPin = staff || req.user?.role === 'admin';
   if (!canPin) {
-    return res.status(403).json({ error: 'Закреплять может автор сообщения или создатель чата' });
+    return res.status(403).json({ error: 'Закреплять сообщения могут только сотрудники' });
   }
   const unpin = chat.pinnedMessageId === message.id;
   await prisma.chat.update({
@@ -775,6 +789,10 @@ router.post('/chats/:chatId/messages/:messageId/task', async (req: AuthRequest, 
     });
     if (!message || message.chatId !== req.params.chatId || message.deletedAt) {
       return res.status(404).json({ error: 'Сообщение не найдено' });
+    }
+    const staff = await isStaffUser(req.user!.id);
+    if (!staff && req.user?.canAccessSupportChat !== true) {
+      return res.status(403).json({ error: 'Создавать задачи из чата могут только сотрудники' });
     }
     const plain = message.content.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     const title = (plain.length > 100 ? plain.slice(0, 100) + '…' : plain) || 'Задача из чата';

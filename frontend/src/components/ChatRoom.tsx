@@ -7,7 +7,7 @@ import { Avatar } from './Avatar';
 import { LinkifyText } from './LinkifyText';
 import { VideoNoteRecorder } from './VideoNoteRecorder';
 import { useRealtime } from '../hooks/useRealtime';
-import type { ChatMessage, ChatSummary, ChatRead, FileAttachment } from '../types';
+import type { ChatMessage, ChatSummary, ChatRead, FileAttachment, Task } from '../types';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -17,6 +17,7 @@ interface ChatRoomProps {
   onChatEvent?: (event: { type: 'message' | 'edited' | 'poll' | 'pinned'; chatId: string; message?: ChatMessage; pinnedMessage?: ChatSummary['pinnedMessage'] }) => void;
   onReadsChange?: (chatId: string, reads: ChatRead[]) => void;
   onUserClick?: (user: { id: string; name: string; avatar?: string }) => void;
+  isStaff?: boolean;
 }
 
 const PAGE_SIZE = 10;
@@ -40,7 +41,7 @@ const formatDayLabel = (date: string) => {
   return d.toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 };
 
-export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserClick }: ChatRoomProps) {
+export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserClick, isStaff }: ChatRoomProps) {
   const { user } = useAuth();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -77,9 +78,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const [forwardChats, setForwardChats] = useState<ChatSummary[]>([]);
   const [reminderFor, setReminderFor] = useState<ChatMessage | null>(null);
   const [reminderAt, setReminderAt] = useState<string>('');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<ChatMessage[]>([]);
+  const [recentTasks, setRecentTasks] = useState<Task[]>([]);
 
   // Голосовые сообщения
   const [recording, setRecording] = useState(false);
@@ -140,8 +139,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
     setLoading(true);
     setMessages([]);
     setPinnedDismissed(false);
-    setSearchOpen(false);
-    setSearchQuery('');
     setMentionIds([]);
     setText('');
     setReplyTo(null);
@@ -183,6 +180,13 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
       }
     }, [chat.id, user?.id]);
   useRealtime(['chat'], handleSse);
+
+  // Подсказки тегов: до 5 открытых задач для вставки #номера
+  useEffect(() => {
+    api.tasks.list('status=open')
+      .then(ts => setRecentTasks((ts || []).slice(0, 5)))
+      .catch(() => {});
+  }, []);
 
   // Автопрочтение открытого чата (по фокусу окна, с задержкой)
   const scheduleMarkRead = useCallback(() => {
@@ -301,15 +305,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
     try { await api.chat.votePoll(optionId); } catch { /* тихо */ }
   };
 
-  // Поиск по чату
-  const runSearch = async (q: string) => {
-    setSearchQuery(q);
-    if (!q.trim()) { setSearchResults([]); return; }
-    try { setSearchResults(await api.chat.searchChat(chat.id, q.trim())); } catch { setSearchResults([]); }
-  };
-
   const jumpToMessage = (m: ChatMessage) => {
-    setSearchOpen(false);
     const el = document.getElementById(`chat-msg-${m.id}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -527,7 +523,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {/* Подшапка: «печатает…», поиск */}
+      {/* Подшапка: «печатает…» */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 12px', minHeight: 30, flexShrink: 0 }}>
         <div style={{ flex: 1, fontSize: 12, color: 'var(--accent-color)', minHeight: 16 }}>
           {typingUsers.length > 0 && (
@@ -536,51 +532,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             </span>
           )}
         </div>
-        <button
-          onClick={() => { setSearchOpen(o => !o); setSearchQuery(''); setSearchResults([]); }}
-          title='Поиск по чату'
-          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, color: 'var(--text-muted)', padding: '2px 6px' }}
-        >
-          🔍
-        </button>
-        {searchOpen && (
-          <div style={{ position: 'relative' }}>
-            <input
-              autoFocus
-              value={searchQuery}
-              onChange={e => runSearch(e.target.value)}
-              placeholder='Найти в чате…'
-              style={{
-                background: 'var(--bg-input)', border: '1px solid var(--border-color)', borderRadius: 8,
-                padding: '4px 10px', fontSize: 13, color: 'var(--text-primary)', width: 200, outline: 'none',
-              }}
-            />
-            {searchQuery && (
-              <div style={{
-                position: 'absolute', top: '110%', right: 0, width: 320, maxHeight: 300, overflowY: 'auto',
-                background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10,
-                boxShadow: '0 8px 24px rgba(0,0,0,0.25)', zIndex: 30,
-              }} className='no-scrollbar'>
-                {searchResults.length === 0 && (
-                  <div style={{ padding: 10, fontSize: 12, color: 'var(--text-muted)' }}>Ничего не найдено</div>
-                )}
-                {searchResults.map(m => (
-                  <div key={m.id} onClick={() => jumpToMessage(m)}
-                    style={{ padding: '8px 10px', cursor: 'pointer', borderBottom: '1px solid var(--border-color)' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
-                    onMouseLeave={e => (e.currentTarget.style.background = '')}>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      {m.author?.name} · {formatTime(m.createdAt)}
-                    </div>
-                    <div style={{ fontSize: 13, wordBreak: 'break-word' }}>
-                      {m.content.length > 120 ? m.content.slice(0, 120) + '…' : m.content}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Панель закреплённого сообщения */}
@@ -741,9 +692,13 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                           {isMe && (
                             <MenuItem onClick={() => handleEditStart(msg)}>✏️ Редактировать</MenuItem>
                           )}
-                          <MenuItem onClick={() => handlePin(msg)}>📌 Закрепить / открепить</MenuItem>
+                          {isStaff && (
+                            <MenuItem onClick={() => handlePin(msg)}>📌 Закрепить / открепить</MenuItem>
+                          )}
                           <MenuItem onClick={() => openForward(msg)}>↪ Переслать</MenuItem>
-                          <MenuItem onClick={() => doTaskFromMessage(msg)}>✅ Сделать задачей</MenuItem>
+                          {isStaff && (
+                            <MenuItem onClick={() => doTaskFromMessage(msg)}>✅ Сделать задачей</MenuItem>
+                          )}
                           <MenuItem onClick={() => openReminder(msg)}>⏰ Напомнить</MenuItem>
                           <MenuItem onClick={() => {
                             setMenuFor(null);
@@ -797,23 +752,39 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         </div>
       )}
 
-      {/* Композер */}
+      {/* Подсказки о тегах задач */}
+      {!editing && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '2px 16px 4px', flexShrink: 0 }}>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            💡 <b>#309</b> или <b>№309</b> — станет ссылкой на задачу
+          </span>
+          {recentTasks.map(t => (
+            <button key={t.id} type='button' onClick={() => setText(prev => (prev ? prev + ' ' : '') + `#${t.id} `)}
+              title={t.title}
+              style={{
+                background: 'var(--bg-input)', border: '1px solid var(--border-color)', borderRadius: 10,
+                padding: '2px 8px', fontSize: 11, cursor: 'pointer', color: 'var(--text-secondary)',
+                maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+              #{t.id} {t.title}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Композер (как в обсуждениях задач) */}
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, padding: '8px 12px', flexShrink: 0 }}>
+        <div style={{
+          flex: 1, display: 'flex', alignItems: 'flex-end', gap: 4,
+          border: '1px solid var(--border-color)', borderRadius: 22,
+          background: 'var(--bg-input)', padding: '6px 8px 6px 12px', minWidth: 0,
+        }}>
         <label title='Прикрепить файл'
-          style={{ fontSize: 24, fontWeight: 300, cursor: 'pointer', color: 'var(--text-muted)', padding: '0 6px', userSelect: 'none' }}>
+          style={{ fontSize: 22, fontWeight: 300, cursor: 'pointer', color: 'var(--text-muted)', padding: '0 2px 2px', userSelect: 'none' }}>
           +
           <input type='file' multiple style={{ display: 'none' }}
             onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
         </label>
-        <button title='Опрос' onClick={() => setPollComposer({ question: '', options: ['', ''], multiple: false })}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 17, color: 'var(--text-muted)', padding: '2px 4px' }}>📊</button>
-        <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
-          style={{
-            background: 'none', border: 'none', cursor: 'pointer', fontSize: 17, padding: '2px 4px',
-            color: recording ? '#ff3b30' : 'var(--text-muted)',
-          }}>
-          {recording ? `⏺ ${recordingSec}с` : '🎤'}
-        </button>
         <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
           <textarea
             ref={textareaRef}
@@ -826,11 +797,11 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
               }
               if (e.key === 'Escape' && editing) { setEditing(null); setText(''); }
             }}
-            placeholder={editing ? 'Отредактируйте сообщение…' : 'Сообщение'}
+            placeholder={editing ? 'Отредактируйте сообщение…' : 'Написать сообщение…'}
             rows={Math.min(4, Math.max(1, text.split('\n').length))}
             style={{
-              width: '100%', resize: 'none', padding: '10px 14px', borderRadius: 20,
-              border: '1px solid var(--border-color)', background: 'var(--bg-input)',
+              width: '100%', resize: 'none', padding: '6px 4px', borderRadius: 0,
+              border: 'none', background: 'transparent',
               color: 'var(--text-primary)', fontSize: 14, fontFamily: 'inherit', outline: 'none',
               boxSizing: 'border-box', maxHeight: 110, lineHeight: 1.4,
             }}
@@ -856,18 +827,28 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             </div>
           )}
         </div>
+        <button title='Опрос' onClick={() => setPollComposer({ question: '', options: ['', ''], multiple: false })}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '2px 3px 4px' }}>📊</button>
+        <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
+          style={{
+            background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '2px 3px 4px',
+            color: recording ? '#ff3b30' : 'var(--text-muted)',
+          }}>
+          {recording ? `⏺ ${recordingSec}с` : '🎤'}
+        </button>
         <button title='Видеокружок' onClick={() => setVideoReplyFor({ id: 'new' } as ChatMessage)}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 17, color: 'var(--text-muted)', padding: '2px 4px' }}>🎥</button>
+          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '2px 3px 4px' }}>🎥</button>
         <button onClick={() => (editing ? handleEditSave() : doSend())}
           disabled={sending || uploading || (!text.trim() && !pendingAttachments.length && !pollComposer)}
           title={editing ? 'Сохранить' : 'Отправить'}
           style={{
-            background: 'var(--accent-color)', border: 'none', borderRadius: '50%', width: 36, height: 36,
-            cursor: 'pointer', fontSize: 15, color: '#fff', flexShrink: 0,
+            background: 'var(--accent-color)', border: 'none', borderRadius: '50%', width: 30, height: 30,
+            cursor: 'pointer', fontSize: 13, color: '#fff', flexShrink: 0, marginBottom: 2,
             opacity: sending || uploading ? 0.5 : 1,
           }}>
           ➤
         </button>
+        </div>
       </div>
 
       {/* Модалка опроса */}

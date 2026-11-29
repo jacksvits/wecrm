@@ -50,7 +50,7 @@ export const api = { platformSupport: { tenants: (): Promise<Array<{ slug: strin
     delete: (id: string) => fetchApi(`/api/chat/${id}`, { method: 'DELETE' }),
     react: (messageId: string, emoji: string) => fetchApi(`/api/chat/${messageId}/react`, { method: 'POST', body: JSON.stringify({ emoji }) }),
     // Комнаты чатов: личные, группы, поддержка
-    chats: (): Promise<ChatSummary[]> => fetchApi('/api/chat/chats'),
+    chats: (q?: string): Promise<ChatSummary[]> => fetchApi(`/api/chat/chats${q ? `?q=${encodeURIComponent(q)}` : ''}`),
     createChat: (type: 'direct' | 'group', memberIds: string[], title?: string): Promise<ChatSummary> => fetchApi('/api/chat/chats', { method: 'POST', body: JSON.stringify({ type, memberIds, title }) }),
     messages: async (chatId: string, beforeId?: string): Promise<{ messages: ChatMessage[]; hasMore: boolean; reads: ChatRead[] }> => { const res = await fetch(`/api/chat/chats/${chatId}/messages${beforeId ? `?beforeId=${encodeURIComponent(beforeId)}` : ''}`, { headers: { ...(getToken() ? { 'X-Auth-Token': getToken()! } : {}) } }); if (res.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Unauthorized'); } if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || `HTTP ${res.status}`); } const data = await res.json(); return { ...data, hasMore: res.headers.get('X-Chat-Has-More') === 'true' }; },
     sendTo: (chatId: string, data: { content?: string; replyToId?: string; attachmentIds?: string[]; mentionIds?: string[]; poll?: { question: string; options: string[]; multiple?: boolean } }): Promise<ChatMessage> => fetchApi(`/api/chat/chats/${chatId}/messages`, { method: 'POST', body: JSON.stringify({ content: '', ...data }) }),
