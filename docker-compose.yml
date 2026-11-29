@@ -75,6 +75,8 @@ services:
       # Базовый домен поддоменов организаций и email для Let's Encrypt на NAS
       NAS_BASE_DOMAIN: "welans.cc"
       BEGET_PASSWORD: ${BEGET_PASSWORD:?BEGET_PASSWORD is required}
+      # Общий токен доступа платформы к чатам поддержки организаций (пусто = поддержка недоступна)
+      SUPPORT_SYNC_TOKEN: ${SUPPORT_SYNC_TOKEN:-}
       TOCHKA_CLIENT_ID: "4146da5f3ccc42d6a2e725a08062d8e7"
       TOCHKA_CLIENT_SECRET: ${TOCHKA_CLIENT_SECRET:?TOCHKA_CLIENT_SECRET is required}
       TOCHKA_REDIRECT_URI: "https://welans.cc/api/tochka/auth-url"

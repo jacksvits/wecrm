@@ -391,11 +391,6 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
     broadcastMessage(chatId, memberIds, 'new_message', { message: full });
     notifyChatMembers(chat, full, req.user!.id, mentionIds || []).catch(() => {});
 
-    // Поддержка: зеркалим обращение на платформу (env не настроен — молча пропускаем)
-    if (chat.type === 'support') {
-      syncSupportToPlatform(full).catch(() => {});
-    }
-
     res.status(201).json(full);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -667,25 +662,6 @@ router.post('/chats/:chatId/messages/:messageId/task', async (req: AuthRequest, 
 // ============================================================
 // Support: зеркалирование на платформу и служебный токен-роутер
 // ============================================================
-
-// Поддержка: tenant → платформа (fire-and-forget; без env молча пропускаем)
-async function syncSupportToPlatform(message: any) {
-  const url = process.env.SUPPORT_SYNC_URL;
-  const token = process.env.SUPPORT_SYNC_TOKEN;
-  if (!url || !token) return;
-  const tenant = currentTenant();
-  await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-support-token': token },
-    body: JSON.stringify({
-      tenant: tenant ? (tenant.isMain ? 'main' : tenant.slug) : 'main',
-      tenantName: tenant?.name || '',
-      fromUser: { id: message.author?.id, name: message.author?.name },
-      content: message.content,
-      at: message.createdAt,
-    }),
-  });
-}
 
 // Роутер служебного доступа платформы к чату поддержки (без сессии, по общему токену).
 // Платформа проксирует сюда запросы с заголовком Host соответствующего tenant'а.
