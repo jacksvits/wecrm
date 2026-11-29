@@ -71,7 +71,7 @@ SELECT 'cm-' || "id", 'global-chat', "id", CURRENT_TIMESTAMP, CURRENT_TIMESTAMP 
 -- CreateIndex
 CREATE INDEX "chats_type_idx" ON "chats"("type");
 CREATE INDEX "chat_members_user_id_idx" ON "chat_members"("user_id");
-CREATE INDEX "chat_messages_chat_id_created_at_idx" ON "chat_messages"("chat_id", "created_at");
+CREATE INDEX "chat_messages_chat_id_created_at_idx" ON "chat_messages"("chat_id", "createdAt");
 
 -- AddForeignKey
 ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_chat_id_fkey" FOREIGN KEY ("chat_id") REFERENCES "chats"("id") ON DELETE CASCADE ON UPDATE CASCADE;
