@@ -105,7 +105,7 @@ function VideoNotePlayer({ src }: { src: string }) {
   );
 }
 
-export function GlobalChat() {
+export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
   const { user } = useAuth();
   const userRole = typeof user?.role === 'string' ? null : user?.role;
   const canAccessChat = userRole?.canAccessChat !== false;
@@ -356,6 +356,18 @@ export function GlobalChat() {
     return `${d.toLocaleDateString('ru')} ${d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}`;
   };
 
+  // Метка разделителя дня: «Сегодня», «Вчера» или «12 ноября»
+  const formatDayLabel = (date: string) => {
+    const d = new Date(date);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+    if (sameDay(d, today)) return 'Сегодня';
+    if (sameDay(d, yesterday)) return 'Вчера';
+    return d.toLocaleDateString('ru', { day: 'numeric', month: 'long' });
+  };
+
   const handleFileUpload = async (attachment: FileAttachment) => {
     setPendingAttachments((prev) => [...prev, attachment]);
   };
@@ -461,7 +473,7 @@ export function GlobalChat() {
           padding: '12px 8px',
           minHeight: 0,
         }}
-        className="no-scrollbar"
+        className={'no-scrollbar' + (wallpaper ? ' chat-wallpaper' : '')}
       >
         {loadingMore && (
           <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 12, padding: '2px 0 6px' }}>
@@ -493,6 +505,9 @@ export function GlobalChat() {
             && !msg.replyTo;
           const recipientNames = msg.recipients?.map(r => r.user?.name).filter(Boolean) || [];
           const showAvatar = !isMe && (idx === 0 || messages[idx - 1].authorId !== msg.authorId);
+          // Разделитель даты: показываем чип, когда день сообщения отличается от предыдущего
+          const showDateChip = idx === 0
+            || new Date(messages[idx - 1].createdAt).toDateString() !== new Date(msg.createdAt).toDateString();
 
           return (
             <div
@@ -506,6 +521,22 @@ export function GlobalChat() {
                 position: 'relative',
               }}
             >
+              {showDateChip && (
+                <div style={{ display: 'flex', justifyContent: 'center', width: '100%', margin: '8px 0 4px' }}>
+                  <span style={{
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 8,
+                    padding: '4px 14px',
+                    fontSize: 12,
+                    fontWeight: 500,
+                    color: 'var(--text-secondary)',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.10)',
+                  }}>
+                    {formatDayLabel(msg.createdAt)}
+                  </span>
+                </div>
+              )}
               {recipientNames.length > 0 && (
                 <div
                   title={isMe ? `→ ${recipientNames.join(', ')}` : `Лично для ${recipientNames.join(', ')}`}

@@ -1783,3 +1783,15 @@ button.ad-legend-item:hover { background: #f6f3ff; }
 
 /* Левое меню: подсветка пунктов при наведении */
 .sidebar-nav-btn:hover { background: var(--bg-hover); }
+
+
+/* Общий чат: фон-«обои» области сообщений (страница /chat, вид WhatsApp) */
+.chat-wallpaper {
+  background-color: var(--bg-secondary);
+  background-image: radial-gradient(rgba(120, 140, 180, 0.10) 1.2px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+[data-theme="dark"] .chat-wallpaper {
+  background-color: #232333;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1.2px, transparent 1.2px);
+}
