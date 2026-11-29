@@ -5587,6 +5587,7 @@ INSERT INTO public._prisma_migrations VALUES ('4c7d9e2a-8b1f-4d3c-b6a5-2e8f1c4d7
 INSERT INTO public._prisma_migrations VALUES ('9a1f63c0-4e8b-4c7d-a1d2-3b5e7f9c0a41', '543b4bff62d4a7a415e6e8fedd05a30c484a8a024e80ffd036d0b03af2725a4f', '2026-11-24 12:00:00+00', '20261124120000_organization_requisites_tax', NULL, NULL, '2026-11-24 12:00:00+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('7d2e9b4a-1c3f-4a8d-b2e5-6f0a1c3d5e78', 'c1b969021850c5476070a5b0e8f8b9a981cf5c02c545e7f7aa10eaf0f426bf98', '2026-11-24 08:30:00+00', '20261124083000_organization_requisites', NULL, NULL, '2026-11-24 08:30:00+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('8f4c2a91-3b7d-4e5f-9c1a-2d8e6f0a4b55', 'f95e762bc00b1c661244bd81d2d3790e97ff0af341c31b5ba239151d126f3238', '2026-11-23 22:55:00+00', '20261123225500_comment_edited_at', NULL, NULL, '2026-11-23 22:55:00+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5c8ffe2f-bca1-415b-ba5e-29ff5f5e70a8', 'f0dad8bfeb7e055ad325e51264134742c638387a8b2248dd9909b0c4462b3aa7', '2026-11-29 21:10:00+00', '20261129211000_chat_rooms', NULL, NULL, '2026-11-29 21:10:00+00', 1);
 
 
 --
@@ -5595,3 +5596,71 @@ INSERT INTO public._prisma_migrations VALUES ('8f4c2a91-3b7d-4e5f-9c1a-2d8e6f0a4
 
 \unrestrict UfYPcTOeflO81B1FQFISggHVBiIdPTl4BGInVKDaMfLpdlNfOvdQkPDRx7XIJkJ
 
+
+
+-- ---------------------------------------------------------------------------
+-- 20261129211000_chat_rooms: чаты (global/direct/group/support), участники, опросы
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.chats (
+    id text NOT NULL,
+    type text NOT NULL DEFAULT 'direct'::text,
+    title text,
+    "created_at" timestamp(3) without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by_id text,
+    pinned_message_id text
+);
+
+CREATE TABLE public.chat_members (
+    id text NOT NULL,
+    chat_id text NOT NULL,
+    user_id text NOT NULL,
+    last_read_at timestamp(3) without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    muted_until timestamp(3) without time zone,
+    "joined_at" timestamp(3) without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE public.chat_polls (
+    id text NOT NULL,
+    message_id text NOT NULL,
+    question text NOT NULL,
+    multiple boolean NOT NULL DEFAULT false,
+    "created_at" timestamp(3) without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE public.chat_poll_options (
+    id text NOT NULL,
+    poll_id text NOT NULL,
+    text text NOT NULL
+);
+
+CREATE TABLE public.chat_poll_votes (
+    id text NOT NULL,
+    option_id text NOT NULL,
+    user_id text NOT NULL
+);
+
+ALTER TABLE public.chat_messages ADD COLUMN chat_id text;
+ALTER TABLE public.chat_messages ADD COLUMN edited_at timestamp(3) without time zone;
+ALTER TABLE public.chat_messages ADD COLUMN mentions text[] NOT NULL DEFAULT '{}'::text[];
+
+INSERT INTO public.chats (id, type, title, created_at) VALUES ('global-chat', 'global', 'Общий чат', CURRENT_TIMESTAMP);
+
+CREATE INDEX chats_type_idx ON public.chats USING btree (type);
+CREATE INDEX chat_members_user_id_idx ON public.chat_members USING btree (user_id);
+CREATE INDEX chat_messages_chat_id_created_at_idx ON public.chat_messages USING btree (chat_id, "createdAt");
+CREATE UNIQUE INDEX chats_pinned_message_id_key ON public.chats USING btree (pinned_message_id);
+CREATE UNIQUE INDEX chat_members_chat_id_user_id_key ON public.chat_members USING btree (chat_id, user_id);
+CREATE UNIQUE INDEX chat_polls_message_id_key ON public.chat_polls USING btree (message_id);
+CREATE UNIQUE INDEX chat_poll_votes_option_id_user_id_key ON public.chat_poll_votes USING btree (option_id, user_id);
+
+ALTER TABLE ONLY public.chats ADD CONSTRAINT chats_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.chat_members ADD CONSTRAINT chat_members_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.chat_polls ADD CONSTRAINT chat_polls_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.chat_poll_options ADD CONSTRAINT chat_poll_options_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.chat_poll_votes ADD CONSTRAINT chat_poll_votes_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.chat_messages ADD CONSTRAINT chat_messages_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE ONLY public.chat_members ADD CONSTRAINT chat_members_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE ONLY public.chat_members ADD CONSTRAINT chat_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE ONLY public.chat_polls ADD CONSTRAINT chat_polls_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.chat_messages(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE ONLY public.chat_poll_options ADD CONSTRAINT chat_poll_options_poll_id_fkey FOREIGN KEY (poll_id) REFERENCES public.chat_polls(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE ONLY public.chat_poll_votes ADD CONSTRAINT chat_poll_votes_option_id_fkey FOREIGN KEY (option_id) REFERENCES public.chat_poll_options(id) ON UPDATE CASCADE ON DELETE CASCADE;

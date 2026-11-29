@@ -32,6 +32,18 @@ async function countActiveTasks(req: AuthRequest): Promise<number> {
   return prisma.task.count({ where }) ;
 }
 
+// Непрочитанные сообщения во всех чатах пользователя
+async function countChatUnread(userId: string): Promise<number> {
+  const memberships = await prisma.chatMember.findMany({ where: { userId }, select: { chatId: true, lastReadAt: true } });
+  let total = 0;
+  for (const m of memberships) {
+    total += await prisma.chatMessage.count({
+      where: { chatId: m.chatId, deletedAt: null, authorId: { not: userId }, createdAt: { gt: m.lastReadAt } },
+    });
+  }
+  return total;
+}
+
 // Активные напоминания: не завершённые, свои или расшаренные текущему пользователю
 async function countActiveReminders(req: AuthRequest): Promise<number> {
   const userId = req.user!.id ;
@@ -83,10 +95,10 @@ router.get('/', async (req: AuthRequest, res) => {
     const cacheKey = req.user!.id ;
     const cached = badgesCache.get(cacheKey) ;
     if (cached && cached.expiry > Date.now()) return res.json(cached.data) ;
-    const [tasks, reminders] = await Promise.all([countActiveTasks(req), countActiveReminders(req)]) ;
+    const [tasks, reminders, chat] = await Promise.all([countActiveTasks(req), countActiveReminders(req), countChatUnread(req.user!.id)]) ;
     // почта — отдельно: IMAP может отвечать долго, не блокируем остальные счётчики
     const mailUnread = await countMailUnread(req.user!.id) ;
-    const data = { tasks, reminders, mailUnread } ;
+    const data = { tasks, reminders, mailUnread, chat } ;
     badgesCache.set(cacheKey, { data, expiry: Date.now() + CACHE_TTL_MS }) ;
     res.json(data) ;
   } catch (err: any) {

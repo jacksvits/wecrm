@@ -1,12 +1,745 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import crypto from 'crypto';
 import { prisma } from '../lib/prisma.js';
+import { currentTenant } from '../lib/tenant.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { sendPushToAllUsers, sendPushToUser } from '../lib/push.js';
 import { broadcast, broadcastToUsers } from '../lib/events.js';
 
 const router = Router();
 router.use(authMiddleware);
+
+// Размер страницы: сколько сообщений отдаём при первой загрузке и при прокрутке вверх
+const PAGE_SIZE = 10;
+
+// Стандартная выборка сообщения с авторами, вложениями, реакциями, реплаем и опросом
+const messageInclude = {
+  author: { select: { id: true, name: true, avatar: true } },
+  replyTo: { include: { author: { select: { id: true, name: true } } } },
+  recipients: { include: { user: { select: { id: true, name: true, avatar: true } } } },
+  reactions: { include: { user: { select: { id: true, name: true } } } },
+  poll: { include: { options: { include: { votes: { select: { userId: true } } } } } },
+} as const;
+
+// Тип чата для подписи пушей и подзаголовков
+function chatLabel(chat: { type: string; title: string | null }): string {
+  if (chat.type === 'global') return 'общий чат';
+  if (chat.type === 'support') return 'Поддержка WeLANS';
+  if (chat.type === 'group') return `«${chat.title || 'Группа'}»`;
+  return 'личное сообщение';
+}
+
+// Общий чат: один на организацию, создаётся миграцией (id 'global-chat')
+async function ensureGlobalChat() {
+  let chat = await prisma.chat.findFirst({ where: { type: 'global' } });
+  if (!chat) {
+    chat = await prisma.chat.create({ data: { id: 'global-chat', type: 'global', title: 'Общий чат' } });
+  }
+  return chat;
+}
+
+// Чат поддержки платформы: один на организацию, участники — все с доступом к чату;
+// создаётся лениво при первом обращении
+async function ensureSupportChat() {
+  let chat = await prisma.chat.findFirst({ where: { type: 'support' } });
+  if (chat) return chat;
+  const users = await prisma.user.findMany({ include: { role: true } });
+  const eligible = users.filter(u => {
+    const role = typeof u.role === 'string' ? null : u.role;
+    return role?.canAccessChat !== false;
+  });
+  chat = await prisma.chat.create({
+    data: {
+      type: 'support',
+      title: 'Поддержка WeLANS',
+      members: { create: eligible.map(u => ({ userId: u.id })) },
+    },
+  });
+  return chat;
+}
+
+// Системный пользователь «Поддержка WeLANS» — автор ответов платформы
+export async function ensureSupportUser() {
+  const email = 'support@platform.welans.local';
+  let user = await prisma.user.findUnique({ where: { email } });
+  if (!user) {
+    user = await prisma.user.create({
+      data: { email, name: 'Поддержка WeLANS', password: crypto.randomUUID() + 'X1!' },
+    });
+  }
+  return user;
+}
+
+// Сколько непрочитанных у пользователя в чате
+async function unreadCount(chatId: string, userId: string, lastReadAt: Date) {
+  return prisma.chatMessage.count({
+    where: {
+      chatId,
+      deletedAt: null,
+      authorId: { not: userId },
+      createdAt: { gt: lastReadAt },
+    },
+  });
+}
+
+// Вложения пачки сообщений одним запросом
+async function attachmentsFor(messageIds: string[]) {
+  if (!messageIds.length) return [];
+  return prisma.fileAttachment.findMany({
+    where: { entityType: 'chat', entityId: { in: messageIds } },
+    select: { id: true, originalName: true, mimeType: true, size: true, path: true, createdAt: true, entityId: true },
+    orderBy: { createdAt: 'asc' },
+  });
+}
+
+// Проверка доступа к чату: участник ИЛИ (для общего/поддержки) любой с canAccessChat
+async function canAccessChat(chatId: string, req: AuthRequest): Promise<boolean> {
+  if (req.user?.canAccessChat === false) return false;
+  const member = await prisma.chatMember.findUnique({
+    where: { chatId_userId: { chatId, userId: req.user!.id } },
+  });
+  if (member) return true;
+  const chat = await prisma.chat.findUnique({ where: { id: chatId }, select: { type: true } });
+  return chat?.type === 'global' || chat?.type === 'support';
+}
+
+// Загрузка сообщений чата с пагинацией (beforeId/afterId — курсоры, порядок как в legacy)
+async function loadMessages(chatId: string, afterId?: string, beforeId?: string) {
+  const baseWhere = { chatId, deletedAt: null };
+  let messages;
+  let hasMore = false;
+  if (afterId) {
+    messages = await prisma.chatMessage.findMany({
+      where: { ...baseWhere, id: { gt: afterId } },
+      include: messageInclude,
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+    });
+  } else if (beforeId) {
+    const batch = await prisma.chatMessage.findMany({
+      where: { ...baseWhere, id: { lt: beforeId } },
+      include: messageInclude,
+      orderBy: { createdAt: 'desc' },
+      take: PAGE_SIZE + 1,
+    });
+    hasMore = batch.length > PAGE_SIZE;
+    messages = batch.slice(0, PAGE_SIZE).reverse();
+  } else {
+    const batch = await prisma.chatMessage.findMany({
+      where: baseWhere,
+      include: messageInclude,
+      orderBy: { createdAt: 'desc' },
+      take: PAGE_SIZE + 1,
+    });
+    hasMore = batch.length > PAGE_SIZE;
+    messages = batch.slice(0, PAGE_SIZE).reverse();
+  }
+  const atts = await attachmentsFor(messages.map(m => m.id));
+  return { messages: messages.map(m => ({ ...m, attachments: atts.filter(a => a.entityId === m.id) })), hasMore };
+}
+
+// Сводка по чату для списка слева: участники, превью, непрочитанные, pin, прочтения
+async function chatSummary(chatId: string, userId: string) {
+  const chat = await prisma.chat.findUnique({
+    where: { id: chatId },
+    include: {
+      members: {
+        include: { user: { select: { id: true, name: true, avatar: true } } },
+        orderBy: { joinedAt: 'asc' },
+      },
+      messages: {
+        where: { deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        include: messageInclude,
+      },
+      pinnedMessage: { include: { author: { select: { id: true, name: true } } } },
+    },
+  });
+  if (!chat) return null;
+  const me = chat.members.find(m => m.userId === userId);
+  const last = chat.messages[0] || null;
+  const lastAttachments = last ? await attachmentsFor([last.id]) : [];
+  const unread = me ? await unreadCount(chatId, userId, me.lastReadAt) : 0;
+  return {
+    id: chat.id,
+    type: chat.type,
+    title: chat.title,
+    createdAt: chat.createdAt,
+    createdById: chat.createdById,
+    members: chat.members.map(m => ({ user: m.user, lastReadAt: m.lastReadAt, mutedUntil: m.mutedUntil })),
+    lastMessage: last ? { ...last, attachments: lastAttachments.filter(a => a.entityId === last.id) } : null,
+    unreadCount: unread,
+    myMutedUntil: me?.mutedUntil ?? null,
+    pinnedMessage: chat.pinnedMessage,
+  };
+}
+
+// Пуши участникам чата с учётом mute и @упоминаний (упомянутым — даже при mute)
+async function notifyChatMembers(chat: { id: string; type: string; title: string | null }, message: any, authorId: string, mentionIds: string[]) {
+  const members = await prisma.chatMember.findMany({ where: { chatId: chat.id } });
+  const authorName = message.author?.name || 'Пользователь';
+  const body = (message.content || '').length > 100 ? message.content.slice(0, 100) + '...' : (message.content || 'Вложение');
+  const now = new Date();
+  const mentioned = new Set(mentionIds);
+  for (const m of members) {
+    if (m.userId === authorId) continue;
+    const muted = m.mutedUntil && m.mutedUntil > now && !mentioned.has(m.userId);
+    if (muted) continue;
+    const prefix = chat.type === 'direct' ? '' : chat.type === 'global' ? 'общий чат: ' : chat.type === 'support' ? 'поддержка: ' : `${chatLabel(chat)}: `;
+    sendPushToUser(
+      m.userId,
+      { title: mentioned.has(m.userId) ? `${authorName} упомянул вас` : authorName, body: prefix + body, url: '/', kind: 'chat' },
+      'chat'
+    ).catch(err => console.error(`[Chat Push] Failed to send push to ${m.userId}:`, err));
+  }
+}
+
+// SSE-рассылка нового сообщения участникам чата
+function broadcastMessage(chatId: string, userIds: string[], action: string, payload: any) {
+  broadcastToUsers('chat', userIds, { action, ...payload });
+}
+
+// ============================================================
+// Список чатов и создание (личные / группы)
+// ============================================================
+
+// Мои чаты: общий и поддержка сверху, остальные по активности
+router.get('/chats', async (req: AuthRequest, res) => {
+  if (req.user?.canAccessChat === false) {
+    return res.status(403).json({ error: 'Доступ к чату запрещён' });
+  }
+  const userId = req.user!.id;
+  await ensureGlobalChat();
+  await ensureSupportChat();
+  const memberships = await prisma.chatMember.findMany({
+    where: { userId },
+    select: { chatId: true },
+  });
+  // Пользователи без членства (свежие) — добавляем в общий чат и поддержку
+  if (memberships.length === 0) {
+    const global = await ensureGlobalChat();
+    const support = await ensureSupportChat();
+    await prisma.chatMember.createMany({
+      data: [
+        { chatId: global.id, userId },
+        { chatId: support.id, userId },
+      ],
+      skipDuplicates: true,
+    });
+    memberships.push({ chatId: global.id }, { chatId: support.id });
+  }
+  const summaries = [];
+  for (const m of memberships) {
+    const s = await chatSummary(m.chatId, userId);
+    if (s) summaries.push(s);
+  }
+  summaries.sort((a, b) => {
+    const rank = (t: string) => (t === 'global' ? 0 : t === 'support' ? 1 : 2);
+    const ra = rank(a.type);
+    const rb = rank(b.type);
+    if (ra !== rb) return ra - rb;
+    const ta = a.lastMessage?.createdAt ? new Date(a.lastMessage.createdAt).getTime() : 0;
+    const tb = b.lastMessage?.createdAt ? new Date(b.lastMessage.createdAt).getTime() : 0;
+    return tb - ta;
+  });
+  res.json(summaries);
+});
+
+const createChatSchema = z.object({
+  type: z.enum(['direct', 'group']),
+  memberIds: z.array(z.string()).min(1, 'Выберите хотя бы одного участника').max(50),
+  title: z.string().min(1).max(60).optional(),
+});
+
+// Создать личный чат (вернёт существующий, если он уже есть) или группу
+router.post('/chats', async (req: AuthRequest, res) => {
+  try {
+    if (req.user?.canAccessChat === false) {
+      return res.status(403).json({ error: 'Доступ к чату запрещён' });
+    }
+    const { type, memberIds, title } = createChatSchema.parse(req.body);
+    const userId = req.user!.id;
+    const ids = [...new Set(memberIds)].filter(id => id !== userId);
+
+    if (type === 'direct') {
+      if (ids.length !== 1) {
+        return res.status(400).json({ error: 'Личный чат — ровно с одним собеседником' });
+      }
+      // Ищем существующий direct-чат ровно с этой парой участников
+      const candidates = await prisma.chat.findMany({
+        where: { type: 'direct', members: { some: { userId } } },
+        include: { members: { select: { userId: true } } },
+      });
+      const existing = candidates.find(c => c.members.length === 2 && c.members.some(m => m.userId === ids[0]));
+      if (existing) {
+        return res.json(await chatSummary(existing.id, userId));
+      }
+      const chat = await prisma.chat.create({
+        data: {
+          type: 'direct',
+          createdById: userId,
+          members: { create: [{ userId }, { userId: ids[0] }] },
+        },
+      });
+      broadcastToUsers('chat', [ids[0]], { action: 'chats_changed' });
+      return res.status(201).json(await chatSummary(chat.id, userId));
+    }
+
+    // Группа
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'У группы должно быть название' });
+    }
+    const chat = await prisma.chat.create({
+      data: {
+        type: 'group',
+        title: title.trim(),
+        createdById: userId,
+        members: { create: [{ userId }, ...ids.map(id => ({ userId: id }))] },
+      },
+    });
+    broadcastToUsers('chat', ids, { action: 'chats_changed' });
+    res.status(201).json(await chatSummary(chat.id, userId));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ============================================================
+// Сообщения внутри чата
+// ============================================================
+
+router.get('/chats/:chatId/messages', async (req: AuthRequest, res) => {
+  if (!(await canAccessChat(req.params.chatId, req))) {
+    return res.status(403).json({ error: 'Нет доступа к чату' });
+  }
+  const { afterId, beforeId } = req.query;
+  const { messages, hasMore } = await loadMessages(req.params.chatId, afterId as string | undefined, beforeId as string | undefined);
+  const reads = await prisma.chatMember.findMany({
+    where: { chatId: req.params.chatId },
+    select: { userId: true, lastReadAt: true },
+  });
+  res.setHeader('X-Chat-Has-More', hasMore ? 'true' : 'false');
+  res.json({ messages, reads });
+});
+
+const sendSchema = z.object({
+  content: z.string().max(2000).default(''),
+  replyToId: z.string().optional(),
+  attachmentIds: z.array(z.string()).optional(),
+  mentionIds: z.array(z.string()).optional(),
+  poll: z.object({
+    question: z.string().min(1).max(200),
+    options: z.array(z.string().min(1).max(100)).min(2).max(10),
+    multiple: z.boolean().optional(),
+  }).optional(),
+});
+
+// Отправить сообщение в чат
+router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
+  try {
+    const chatId = req.params.chatId;
+    if (!(await canAccessChat(chatId, req))) {
+      return res.status(403).json({ error: 'Нет доступа к чату' });
+    }
+    // Неучастник общего/поддержки — становимся участником для прочтений
+    await prisma.chatMember.upsert({
+      where: { chatId_userId: { chatId, userId: req.user!.id } },
+      update: {},
+      create: { chatId, userId: req.user!.id },
+    });
+    const { content, replyToId, attachmentIds, mentionIds, poll } = sendSchema.parse(req.body);
+    if (!content.trim() && !attachmentIds?.length && !poll) {
+      return res.status(400).json({ error: 'Сообщение не может быть пустым' });
+    }
+
+    const message = await prisma.chatMessage.create({
+      data: {
+        content,
+        chatId,
+        authorId: req.user!.id,
+        replyToId: replyToId || null,
+        mentions: mentionIds || [],
+        poll: poll
+          ? { create: { question: poll.question, multiple: poll.multiple ?? false, options: { create: poll.options.map(text => ({ text })) } } }
+          : undefined,
+      },
+      include: messageInclude,
+    });
+
+    if (attachmentIds && attachmentIds.length > 0) {
+      await prisma.fileAttachment.updateMany({
+        where: { id: { in: attachmentIds }, entityType: 'chat' },
+        data: { entityId: message.id },
+      });
+    }
+    const messageAttachments = await prisma.fileAttachment.findMany({
+      where: { entityType: 'chat', entityId: message.id },
+      include: { author: { select: { id: true, name: true, avatar: true } } },
+    });
+    const full = { ...message, attachments: messageAttachments };
+
+    // Своё сообщение сразу «прочитано»
+    await prisma.chatMember.update({
+      where: { chatId_userId: { chatId, userId: req.user!.id } },
+      data: { lastReadAt: new Date() },
+    });
+
+    const chat = await prisma.chat.findUniqueOrThrow({ where: { id: chatId } });
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
+    broadcastMessage(chatId, memberIds, 'new_message', { message: full });
+    notifyChatMembers(chat, full, req.user!.id, mentionIds || []).catch(() => {});
+
+    // Поддержка: зеркалим обращение на платформу (env не настроен — молча пропускаем)
+    if (chat.type === 'support') {
+      syncSupportToPlatform(full).catch(() => {});
+    }
+
+    res.status(201).json(full);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Редактирование сообщения (только автор; «(ред.)» ставит фронтенд по editedAt)
+router.patch('/chats/:chatId/messages/:messageId', async (req: AuthRequest, res) => {
+  try {
+    const { content } = z.object({ content: z.string().min(1).max(2000) }).parse(req.body);
+    const message = await prisma.chatMessage.findUnique({ where: { id: req.params.messageId } });
+    if (!message || message.chatId !== req.params.chatId) {
+      return res.status(404).json({ error: 'Сообщение не найдено' });
+    }
+    if (message.authorId !== req.user!.id) {
+      return res.status(403).json({ error: 'Редактировать можно только своё сообщение' });
+    }
+    const updated = await prisma.chatMessage.update({
+      where: { id: message.id },
+      data: { content, editedAt: new Date() },
+      include: messageInclude,
+    });
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId: message.chatId! }, select: { userId: true } })).map(m => m.userId);
+    broadcastMessage(message.chatId!, memberIds, 'edit_message', { message: { ...updated, attachments: await attachmentsFor([updated.id]).then(a => a.filter(x => x.entityId === updated.id)) } });
+    res.json(updated);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Закрепить / открепить сообщение (автор сообщения, создатель чата, платформенный админ)
+router.post('/chats/:chatId/messages/:messageId/pin', async (req: AuthRequest, res) => {
+  const chat = await prisma.chat.findUnique({ where: { id: req.params.chatId } });
+  const message = await prisma.chatMessage.findUnique({ where: { id: req.params.messageId } });
+  if (!chat || !message || message.chatId !== chat.id) {
+    return res.status(404).json({ error: 'Сообщение не найдено' });
+  }
+  const canPin = message.authorId === req.user!.id || chat.createdById === req.user!.id || req.user?.canAccessSupportChat === true;
+  if (!canPin) {
+    return res.status(403).json({ error: 'Закреплять может автор сообщения или создатель чата' });
+  }
+  const unpin = chat.pinnedMessageId === message.id;
+  await prisma.chat.update({
+    where: { id: chat.id },
+    data: { pinnedMessageId: unpin ? null : message.id },
+  });
+  const pinnedMessage = unpin ? null : await prisma.chatMessage.findUnique({
+    where: { id: message.id },
+    include: { author: { select: { id: true, name: true } } },
+  });
+  const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
+  broadcastMessage(chat.id, memberIds, 'chat_pinned', { chatId: chat.id, pinnedMessage });
+  res.json({ pinnedMessage });
+});
+
+// Пересылка сообщения в другие чаты
+router.post('/chats/:chatId/messages/:messageId/forward', async (req: AuthRequest, res) => {
+  try {
+    const { toChatIds } = z.object({ toChatIds: z.array(z.string()).min(1).max(10) }).parse(req.body);
+    const original = await prisma.chatMessage.findUnique({ where: { id: req.params.messageId } });
+    if (!original || original.chatId !== req.params.chatId || original.deletedAt) {
+      return res.status(404).json({ error: 'Сообщение не найдено' });
+    }
+    const originalAttachments = await prisma.fileAttachment.findMany({
+      where: { entityType: 'chat', entityId: original.id },
+    });
+    const created = [];
+    for (const targetId of [...new Set(toChatIds)]) {
+      if (!(await canAccessChat(targetId, req))) continue;
+      await prisma.chatMember.upsert({
+        where: { chatId_userId: { chatId: targetId, userId: req.user!.id } },
+        update: {},
+        create: { chatId: targetId, userId: req.user!.id },
+      });
+      const message = await prisma.chatMessage.create({
+        data: {
+          content: original.content,
+          chatId: targetId,
+          authorId: req.user!.id,
+        },
+        include: messageInclude,
+      });
+      // Копии вложений со ссылкой на те же файлы
+      for (const att of originalAttachments) {
+        await prisma.fileAttachment.create({
+          data: {
+            filename: att.filename,
+            originalName: att.originalName,
+            mimeType: att.mimeType,
+            size: att.size,
+            path: att.path,
+            entityType: 'chat',
+            entityId: message.id,
+            authorId: req.user!.id,
+          },
+        });
+      }
+      const attachments = await prisma.fileAttachment.findMany({ where: { entityType: 'chat', entityId: message.id } });
+      const full = { ...message, attachments };
+      const memberIds = (await prisma.chatMember.findMany({ where: { chatId: targetId }, select: { userId: true } })).map(m => m.userId);
+      broadcastMessage(targetId, memberIds, 'new_message', { message: full });
+      const chat = await prisma.chat.findUniqueOrThrow({ where: { id: targetId } });
+      notifyChatMembers(chat, full, req.user!.id, []).catch(() => {});
+      created.push(full);
+    }
+    res.status(201).json(created);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Отметить прочтённым (до последнего или до указанного сообщения)
+router.post('/chats/:chatId/read', async (req: AuthRequest, res) => {
+  const chatId = req.params.chatId;
+  if (!(await canAccessChat(chatId, req))) {
+    return res.status(403).json({ error: 'Нет доступа к чату' });
+  }
+  let at = new Date();
+  const messageId = (req.body as any)?.messageId as string | undefined;
+  if (messageId) {
+    const msg = await prisma.chatMessage.findUnique({ where: { id: messageId }, select: { createdAt: true } });
+    if (msg) at = msg.createdAt;
+  }
+  const me = await prisma.chatMember.upsert({
+    where: { chatId_userId: { chatId, userId: req.user!.id } },
+    update: { lastReadAt: at },
+    create: { chatId, userId: req.user!.id, lastReadAt: at },
+  });
+  const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
+  broadcastToUsers('chat', memberIds.filter(id => id !== req.user!.id), {
+    action: 'chat_read',
+    chatId,
+    userId: req.user!.id,
+    lastReadAt: me.lastReadAt,
+  });
+  res.json({ lastReadAt: me.lastReadAt });
+});
+
+// Индикатор «печатает…» — без persist, просто SSE-событие
+router.post('/chats/:chatId/typing', async (req: AuthRequest, res) => {
+  const chatId = req.params.chatId;
+  if (!(await canAccessChat(chatId, req))) return res.json({ ok: true });
+  const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
+  broadcastToUsers('chat', memberIds.filter(id => id !== req.user!.id), {
+    action: 'chat_typing',
+    chatId,
+    user: { id: req.user!.id, name: req.user!.name },
+  });
+  res.json({ ok: true });
+});
+
+// Mute: { mutedUntil: ISO | null }
+router.post('/chats/:chatId/mute', async (req: AuthRequest, res) => {
+  try {
+    const { mutedUntil } = z.object({ mutedUntil: z.string().datetime().nullable() }).parse(req.body);
+    const chatId = req.params.chatId;
+    if (!(await canAccessChat(chatId, req))) {
+      return res.status(403).json({ error: 'Нет доступа к чату' });
+    }
+    await prisma.chatMember.upsert({
+      where: { chatId_userId: { chatId, userId: req.user!.id } },
+      update: { mutedUntil: mutedUntil ? new Date(mutedUntil) : null },
+      create: { chatId, userId: req.user!.id, mutedUntil: mutedUntil ? new Date(mutedUntil) : null },
+    });
+    res.json({ mutedUntil });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Поиск по сообщениям чата
+router.get('/chats/:chatId/search', async (req: AuthRequest, res) => {
+  const q = ((req.query.q as string) || '').trim();
+  if (!q) return res.json([]);
+  if (!(await canAccessChat(req.params.chatId, req))) {
+    return res.status(403).json({ error: 'Нет доступа к чату' });
+  }
+  const messages = await prisma.chatMessage.findMany({
+    where: { chatId: req.params.chatId, deletedAt: null, content: { contains: q, mode: 'insensitive' } },
+    include: messageInclude,
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  const atts = await attachmentsFor(messages.map(m => m.id));
+  res.json(messages.map(m => ({ ...m, attachments: atts.filter(a => a.entityId === m.id) })));
+});
+
+// Голосование в опросе (toggle; в одиночном опросе снимает прочие голоса)
+router.post('/polls/:optionId/vote', async (req: AuthRequest, res) => {
+  const userId = req.user!.id;
+  const option = await prisma.chatPollOption.findUnique({
+    where: { id: req.params.optionId },
+    include: { poll: { include: { message: { select: { chatId: true } } } } },
+  });
+  if (!option?.poll.message.chatId || !(await canAccessChat(option.poll.message.chatId, req))) {
+    return res.status(403).json({ error: 'Нет доступа к опросу' });
+  }
+  const existing = await prisma.chatPollVote.findFirst({
+    where: { optionId: option.id, userId },
+  });
+  if (existing) {
+    await prisma.chatPollVote.delete({ where: { id: existing.id } });
+  } else {
+    if (!option.poll.multiple) {
+      await prisma.chatPollVote.deleteMany({
+        where: { userId, option: { pollId: option.pollId } },
+      });
+    }
+    await prisma.chatPollVote.create({ data: { optionId: option.id, userId } });
+  }
+  const message = await prisma.chatMessage.findUnique({
+    where: { id: option.poll.messageId ?? undefined },
+    include: messageInclude,
+  });
+  if (message?.chatId) {
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId: message.chatId }, select: { userId: true } })).map(m => m.userId);
+    broadcastMessage(message.chatId, memberIds, 'update_poll', { message });
+  }
+  res.json(message);
+});
+
+// Превратить сообщение в задачу CRM (текст + копии вложений)
+router.post('/chats/:chatId/messages/:messageId/task', async (req: AuthRequest, res) => {
+  try {
+    const message = await prisma.chatMessage.findUnique({
+      where: { id: req.params.messageId },
+      include: { chat: true },
+    });
+    if (!message || message.chatId !== req.params.chatId || message.deletedAt) {
+      return res.status(404).json({ error: 'Сообщение не найдено' });
+    }
+    const plain = message.content.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const title = (plain.length > 100 ? plain.slice(0, 100) + '…' : plain) || 'Задача из чата';
+    const chatTitle = message.chat?.type === 'group' ? `«${message.chat.title}»` : message.chat?.type === 'global' ? 'Общий чат' : message.chat?.type === 'support' ? 'Поддержка WeLANS' : 'личный чат';
+    const task = await prisma.task.create({
+      data: {
+        title,
+        description: `Сообщение из чата ${chatTitle}:\n\n${message.content}`,
+        status: 'open',
+        priority: 'medium',
+        creatorId: req.user!.id,
+      },
+    });
+    // Копии вложений сообщения — на задачу
+    const attachments = await prisma.fileAttachment.findMany({
+      where: { entityType: 'chat', entityId: message.id },
+    });
+    for (const att of attachments) {
+      await prisma.fileAttachment.create({
+        data: {
+          filename: att.filename,
+          originalName: att.originalName,
+          mimeType: att.mimeType,
+          size: att.size,
+          path: att.path,
+          entityType: 'task',
+          entityId: task.id,
+          authorId: req.user!.id,
+        },
+      });
+    }
+    await prisma.activity.create({ data: { action: 'created', entity: 'task', entityId: task.id, userId: req.user!.id } });
+    res.status(201).json({ taskId: task.id });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ============================================================
+// Support: зеркалирование на платформу и служебный токен-роутер
+// ============================================================
+
+// Поддержка: tenant → платформа (fire-and-forget; без env молча пропускаем)
+async function syncSupportToPlatform(message: any) {
+  const url = process.env.SUPPORT_SYNC_URL;
+  const token = process.env.SUPPORT_SYNC_TOKEN;
+  if (!url || !token) return;
+  const tenant = currentTenant();
+  await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-support-token': token },
+    body: JSON.stringify({
+      tenant: tenant ? (tenant.isMain ? 'main' : tenant.slug) : 'main',
+      tenantName: tenant?.name || '',
+      fromUser: { id: message.author?.id, name: message.author?.name },
+      content: message.content,
+      at: message.createdAt,
+    }),
+  });
+}
+
+// Роутер служебного доступа платформы к чату поддержки (без сессии, по общему токену).
+// Платформа проксирует сюда запросы с заголовком Host соответствующего tenant'а.
+export const supportTokenRouter = Router();
+
+function supportTokenOk(req: any): boolean {
+  const token = process.env.SUPPORT_SYNC_TOKEN;
+  return !!token && req.get('x-support-token') === token;
+}
+
+// Переписка поддержки (для админки платформы)
+supportTokenRouter.get('/support/thread', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const chat = await ensureSupportChat();
+    const { messages } = await loadMessages(chat.id);
+    const tenant = currentTenant();
+    res.json({
+      tenant: tenant ? (tenant.isMain ? 'main' : tenant.slug) : 'main',
+      tenantName: tenant?.name || '',
+      chatId: chat.id,
+      messages,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Ответ платформы: сообщение от имени «Поддержка WeLANS»
+supportTokenRouter.post('/support/reply', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const { content } = z.object({ content: z.string().min(1).max(2000) }).parse(req.body);
+    const chat = await ensureSupportChat();
+    const supportUser = await ensureSupportUser();
+    const message = await prisma.chatMessage.create({
+      data: { content, chatId: chat.id, authorId: supportUser.id },
+      include: messageInclude,
+    });
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
+    broadcastMessage(chat.id, memberIds, 'new_message', { message: { ...message, attachments: [] } });
+    for (const uid of memberIds) {
+      if (uid === supportUser.id) continue;
+      sendPushToUser(uid, { title: 'Поддержка WeLANS', body: content.length > 100 ? content.slice(0, 100) + '...' : content, url: '/', kind: 'chat' }, 'chat').catch(() => {});
+    }
+    res.status(201).json(message);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ============================================================
+// Legacy-эндпоинты общего чата (совместимость с виджетом FloatingGlobalChat)
+// ============================================================
 
 const createSchema = z.object({
   content: z.string().min(1, 'Сообщение не может быть пустым').max(2000),
@@ -15,22 +748,22 @@ const createSchema = z.object({
   attachmentIds: z.array(z.string()).optional(),
 });
 
-// Размер страницы: сколько сообщений отдаём при первой загрузке и при прокрутке вверх
-const PAGE_SIZE = 10;
-
-// Получить сообщения (пагинация по курсору):
-// - без параметров — последние PAGE_SIZE сообщений (первая загрузка чата)
-// - beforeId — PAGE_SIZE сообщений старше указанного (подгрузка при прокрутке вверх)
-// - afterId — новые сообщения после указанного (polling)
-// Показываем: общие сообщения (без получателей) + личные для текущего пользователя
+// Получить сообщения общего чата (пагинация по курсору; личные через recipients — legacy)
 router.get('/', async (req: AuthRequest, res) => {
   const { afterId, beforeId } = req.query;
   const userId = req.user!.id;
   if (req.user?.canAccessChat === false) {
     return res.status(403).json({ error: 'Доступ к чату запрещён' });
   }
+  const global = await ensureGlobalChat();
+  await prisma.chatMember.upsert({
+    where: { chatId_userId: { chatId: global.id, userId } },
+    update: {},
+    create: { chatId: global.id, userId },
+  });
 
   const baseWhere = {
+    chatId: global.id,
     deletedAt: null,
     OR: [
       { recipients: { none: {} } },
@@ -39,39 +772,29 @@ router.get('/', async (req: AuthRequest, res) => {
     ],
   };
 
-  const include = {
-    author: { select: { id: true, name: true, avatar: true } },
-    replyTo: { include: { author: { select: { id: true, name: true } } } },
-    recipients: { include: { user: { select: { id: true, name: true, avatar: true } } } },
-    reactions: { include: { user: { select: { id: true, name: true } } } },
-  };
-
   let messages;
   let hasMore = false;
 
   if (afterId) {
-    // Новые сообщения после afterId — для polling, порядок хронологический
     messages = await prisma.chatMessage.findMany({
       where: { ...baseWhere, id: { gt: afterId as string } },
-      include,
+      include: messageInclude,
       orderBy: { createdAt: 'asc' },
       take: 100,
     });
   } else if (beforeId) {
-    // Более старые сообщения: берём на 1 больше страницы, чтобы определить hasMore
     const batch = await prisma.chatMessage.findMany({
       where: { ...baseWhere, id: { lt: beforeId as string } },
-      include,
+      include: messageInclude,
       orderBy: { createdAt: 'desc' },
       take: PAGE_SIZE + 1,
     });
     hasMore = batch.length > PAGE_SIZE;
     messages = batch.slice(0, PAGE_SIZE).reverse();
   } else {
-    // Первая загрузка: последние PAGE_SIZE сообщений в хронологическом порядке
     const batch = await prisma.chatMessage.findMany({
       where: baseWhere,
-      include,
+      include: messageInclude,
       orderBy: { createdAt: 'desc' },
       take: PAGE_SIZE + 1,
     });
@@ -79,177 +802,127 @@ router.get('/', async (req: AuthRequest, res) => {
     messages = batch.slice(0, PAGE_SIZE).reverse();
   }
 
-  const messageIds = messages.map(m => m.id);
-  const attachments = await prisma.fileAttachment.findMany({
-    where: { entityType: 'chat', entityId: { in: messageIds } },
-    select: { id: true, originalName: true, mimeType: true, size: true, path: true, createdAt: true, entityId: true },
-    orderBy: { createdAt: 'asc' },
-  });
-
-  const withAttachments = messages.map(m => ({
-    ...m,
-    attachments: attachments.filter(a => a.entityId === m.id),
-  }));
-
-  // Флаг наличия более старых сообщений — фронтенд читает его из заголовка
+  const atts = await attachmentsFor(messages.map(m => m.id));
   res.setHeader('X-Chat-Has-More', hasMore ? 'true' : 'false');
-  res.json(withAttachments);
+  res.json(messages.map(m => ({ ...m, attachments: atts.filter(a => a.entityId === m.id) })));
 });
 
-// Отправить сообщение
+// Отправить в общий чат (legacy: личные сообщения через recipientIds)
 router.post('/', async (req: AuthRequest, res) => {
   try {
     const { content, replyToId, recipientIds, attachmentIds } = createSchema.parse(req.body);
     if (req.user?.canAccessChat === false) {
       return res.status(403).json({ error: 'Доступ к чату запрещён' });
     }
+    const global = await ensureGlobalChat();
+    await prisma.chatMember.upsert({
+      where: { chatId_userId: { chatId: global.id, userId: req.user!.id } },
+      update: {},
+      create: { chatId: global.id, userId: req.user!.id },
+    });
 
     const message = await prisma.chatMessage.create({
       data: {
         content,
+        chatId: global.id,
         authorId: req.user!.id,
         replyToId: replyToId || null,
         recipients: recipientIds && recipientIds.length > 0
           ? { create: recipientIds.map(uid => ({ userId: uid })) }
           : undefined,
       },
-      include: {
-        author: { select: { id: true, name: true, avatar: true } },
-        replyTo: { include: { author: { select: { id: true, name: true } } } },
-        recipients: { include: { user: { select: { id: true, name: true, avatar: true } } } },
-        reactions: { include: { user: { select: { id: true, name: true } } } },
-      },
+      include: messageInclude,
     });
 
-    // Привязываем вложения к сообщению чата
     if (attachmentIds && attachmentIds.length > 0) {
       await prisma.fileAttachment.updateMany({
         where: { id: { in: attachmentIds }, entityType: 'chat' },
         data: { entityId: message.id },
       });
     }
-
-    // Получаем вложения для ответа
     const messageAttachments = await prisma.fileAttachment.findMany({
       where: { entityType: 'chat', entityId: message.id },
       include: { author: { select: { id: true, name: true, avatar: true } } },
     });
+    const full = { ...message, attachments: messageAttachments };
 
-    const messageWithAttachments = { ...message, attachments: messageAttachments };
+    await prisma.chatMember.update({
+      where: { chatId_userId: { chatId: global.id, userId: req.user!.id } },
+      data: { lastReadAt: new Date() },
+    });
 
-    // Отправляем push-уведомления всем для общих сообщений (без получателей)
+    // Отправляем push: общим — всем, личным — получателям
     const isGeneralMessage = !recipientIds || recipientIds.length === 0;
+    const authorName = message.author?.name || 'Пользователь';
     if (isGeneralMessage) {
-      const authorName = message.author?.name || 'Пользователь';
-      // Отправляем push всем, кроме автора
       sendPushToAllUsers(
-        {
-          title: `${authorName} в общем чате`,
-          body: content.length > 100 ? content.slice(0, 100) + '...' : content,
-          url: '/',
-          kind: 'chat',
-        },
+        { title: `${authorName} в общем чате`, body: content.length > 100 ? content.slice(0, 100) + '...' : content, url: '/', kind: 'chat' },
         req.user!.id
-      ).catch(err => {
-        console.error('[Chat Push] Failed to send push notifications:', err);
-      });
+      ).catch(err => console.error('[Chat Push] Failed:', err));
     } else {
-      // Отправляем push-уведомления получателям личного сообщения
-      const authorName = message.author?.name || 'Пользователь';
       for (const recipientId of recipientIds) {
         if (recipientId === req.user!.id) continue;
         sendPushToUser(
           recipientId,
-          {
-            title: `Личное сообщение от ${authorName}`,
-            body: content.length > 100 ? content.slice(0, 100) + '...' : content,
-            url: '/',
-            kind: 'chat',
-          },
+          { title: `Личное сообщение от ${authorName}`, body: content.length > 100 ? content.slice(0, 100) + '...' : content, url: '/', kind: 'chat' },
           'chat'
-        ).catch(err => {
-          console.error(`[Chat Push] Failed to send private push to ${recipientId}:`, err);
-        });
+        ).catch(err => console.error('[Chat Push] Failed:', err));
       }
     }
 
-    // Broadcast через SSE для обновления чата
-    // Для общих сообщений — всем, для личных — только автору и получателям
-    // Шлём messageWithAttachments, иначе у других пользователей вложения
-    // (в т.ч. видеокружочки) не появляются до перезагрузки страницы
+    // SSE: общим — всем, личным — автору и получателям
     if (isGeneralMessage) {
-      broadcast('chat', { action: 'new_message', message: messageWithAttachments });
+      broadcast('chat', { action: 'new_message', message: full });
     } else {
       const targetUserIds = [...new Set([req.user!.id, ...(recipientIds || [])])];
-      broadcastToUsers('chat', targetUserIds, { action: 'new_message', message: messageWithAttachments });
+      broadcastToUsers('chat', targetUserIds, { action: 'new_message', message: full });
     }
 
-    res.status(201).json(messageWithAttachments);
+    res.status(201).json(full);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }
 });
 
-// Добавить/убрать реакцию
+// Реакция (legacy-путь, работает для сообщений любого чата)
 router.post('/:id/react', async (req: AuthRequest, res) => {
   const { emoji } = z.object({ emoji: z.string().min(1).max(10) }).parse(req.body);
   const messageId = req.params.id;
   const userId = req.user!.id;
-
   if (req.user?.canAccessChat === false) {
     return res.status(403).json({ error: 'Доступ к чату запрещён' });
   }
 
   const message = await prisma.chatMessage.findUnique({ where: { id: messageId } });
-  if (!message) {
-    return res.status(404).json({ error: 'Сообщение не найдено' });
-  }
+  if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
 
-  const existing = await prisma.chatReaction.findFirst({
-    where: { messageId, userId, emoji },
-  });
-
+  const existing = await prisma.chatReaction.findFirst({ where: { messageId, userId, emoji } });
   if (existing) {
     await prisma.chatReaction.delete({ where: { id: existing.id } });
   } else {
     await prisma.chatReaction.create({ data: { messageId, userId, emoji } });
   }
 
-  const updated = await prisma.chatMessage.findUnique({
-    where: { id: messageId },
-    include: {
-      author: { select: { id: true, name: true, avatar: true } },
-      replyTo: { include: { author: { select: { id: true, name: true } } } },
-      recipients: { include: { user: { select: { id: true, name: true, avatar: true } } } },
-      reactions: { include: { user: { select: { id: true, name: true } } } },
-    },
-  });
-
-  // Broadcast через SSE для обновления реакций
-  // Для личных сообщений — только автору и получателям
-  const isPrivateMessage = updated && updated.recipients && updated.recipients.length > 0;
-  if (isPrivateMessage) {
-    const targetUserIds = [...new Set([updated!.authorId, ...updated!.recipients.map(r => r.userId)])];
-    broadcastToUsers('chat', targetUserIds, { action: 'update_reaction', message: updated });
-  } else {
-    broadcast('chat', { action: 'update_reaction', message: updated });
+  const updated = await prisma.chatMessage.findUnique({ where: { id: messageId }, include: messageInclude });
+  if (updated?.chatId) {
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId: updated.chatId }, select: { userId: true } })).map(m => m.userId);
+    const isPrivate = (updated.recipients?.length ?? 0) > 0;
+    if (isPrivate) {
+      broadcastToUsers('chat', memberIds, { action: 'update_reaction', message: { ...updated, attachments: await attachmentsFor([updated.id]).then(a => a.filter(x => x.entityId === updated.id)) } });
+    } else {
+      broadcast('chat', { action: 'update_reaction', message: { ...updated, attachments: await attachmentsFor([updated.id]).then(a => a.filter(x => x.entityId === updated.id)) } });
+    }
   }
-
   res.json(updated);
 });
 
-// Удалить своё сообщение (мягкое удаление)
+// Удалить своё сообщение (мягкое удаление, любой чат)
 router.delete('/:id', async (req: AuthRequest, res) => {
   if (req.user?.canAccessChat === false) {
     return res.status(403).json({ error: 'Доступ к чату запрещён' });
   }
-
-  const message = await prisma.chatMessage.findUnique({
-    where: { id: req.params.id },
-  });
-  if (!message) {
-    return res.status(404).json({ error: 'Сообщение не найдено' });
-  }
+  const message = await prisma.chatMessage.findUnique({ where: { id: req.params.id } });
+  if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
   if (message.authorId !== req.user!.id) {
     return res.status(403).json({ error: 'Нет прав на удаление' });
   }

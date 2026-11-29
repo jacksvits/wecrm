@@ -28,7 +28,8 @@ import menuBadgesRoutes from './routes/menu-badges.js';
 import commentRoutes from './routes/comments.js';
 import pushRoutes from './routes/push.js';
 import notificationRoutes from './routes/notifications.js';
-import chatRoutes from './routes/chat.js';
+import chatRoutes, { supportTokenRouter } from './routes/chat.js';
+import platformSupportRoutes from './routes/platform-support.js';
 import supportChatRoutes from './routes/support-chat.js';
 import uploadRoutes from './routes/uploads.js';
 import newsRoutes from './routes/news.js';
@@ -276,7 +277,11 @@ app.use('/api/menu-badges', menuBadgesRoutes);
 app.use('/api/tasks', commentRoutes);
 app.use('/api/push', pushRoutes);
 app.use('/api/notifications', notificationRoutes);
+// Служебный доступ платформы к чату поддержки (общий токен, без сессии) — раньше сессионного роутера
+app.use('/api/chat', supportTokenRouter);
 app.use('/api/chat', chatRoutes);
+// Админка платформы: прокси в чаты поддержки организаций
+app.use('/api/platform-support', platformSupportRoutes);
 app.use('/api/support-chat', supportChatRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/news', newsRoutes);

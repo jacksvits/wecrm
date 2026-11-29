@@ -121,6 +121,7 @@ model User {
   chatMessages    ChatMessage[] @relation("AuthoredMessages")
   messageRecipients ChatMessageRecipient[]
   chatReactions    ChatReaction[]
+  chatMemberships  ChatMember[]
   attachments     FileAttachment[]
   telephonySettings TelephonySettings[]
   maxUserChats      MaxUserChat[]
@@ -753,14 +754,61 @@ model PushSubscription {
   @@map("push_subscriptions")
 }
 
+// Чат: общий (global), личка (direct), группа (group), поддержка платформы (support)
+model Chat {
+  id        String   @id @default(cuid())
+  type      String   @default("direct") // global | direct | group | support
+  title     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  createdById String? @map("created_by_id")
+
+  // Закреплённое сообщение (одно на чат, как в Telegram/WhatsApp)
+  pinnedMessageId String? @unique @map("pinned_message_id")
+  pinnedMessage   ChatMessage? @relation("ChatPinned", fields: [pinnedMessageId], references: [id])
+
+  messages  ChatMessage[]
+  members   ChatMember[]
+
+  @@index([type])
+  @@map("chats")
+}
+
+// Участник чата: прочтённые сообщения и настройки уведомлений
+model ChatMember {
+  id       String   @id @default(cuid())
+  chatId   String   @map("chat_id")
+  chat     Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  userId   String   @map("user_id")
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Прочтено до (включительно) — для счётчиков непрочитанных и галочек ✓✓
+  lastReadAt DateTime @default(now()) @map("last_read_at")
+  // Режим «не беспокоить» до момента; NULL — без mute
+  mutedUntil DateTime? @map("muted_until")
+
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  @@unique([chatId, userId])
+  @@index([userId])
+  @@map("chat_members")
+}
+
 model ChatMessage {
   id        String   @id @default(cuid())
   content   String
   createdAt DateTime @default(now())
   deletedAt DateTime? @map("deleted_at")
+  editedAt  DateTime? @map("edited_at") // редактирование сообщения («(ред.)»)
 
   authorId  String
   author    User     @relation("AuthoredMessages", fields: [authorId], references: [id])
+
+  // Чат-владелец; NULL — legacy-сообщения до появления чатов (не должно остаться после бэкфилла)
+  chatId    String?  @map("chat_id")
+  chat      Chat?    @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  // Пользователи, упомянутые через @имя (для подсветки и пушей)
+  mentions  String[] @default([])
 
   replyToId String?  @map("reply_to_id")
   replyTo   ChatMessage? @relation("ReplyTo", fields: [replyToId], references: [id])
@@ -768,10 +816,48 @@ model ChatMessage {
 
   recipients ChatMessageRecipient[]
   reactions ChatReaction[]
+  poll      ChatPoll?
+  pinnedIn  Chat?    @relation("ChatPinned")
 
   @@index([replyToId])
   @@index([deletedAt])
+  @@index([chatId, createdAt])
   @@map("chat_messages")
+}
+
+// Опрос, прикреплённый к сообщению чата
+model ChatPoll {
+  id        String   @id @default(cuid())
+  messageId String   @unique @map("message_id")
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  question  String
+  multiple  Boolean  @default(false) // можно голосовать за несколько вариантов
+  createdAt DateTime @default(now()) @map("created_at")
+
+  options   ChatPollOption[]
+
+  @@map("chat_polls")
+}
+
+model ChatPollOption {
+  id     String @id @default(cuid())
+  pollId String @map("poll_id")
+  poll   ChatPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  text   String
+
+  votes  ChatPollVote[]
+
+  @@map("chat_poll_options")
+}
+
+model ChatPollVote {
+  id       String @id @default(cuid())
+  optionId String @map("option_id")
+  option   ChatPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  userId   String @map("user_id")
+
+  @@unique([optionId, userId])
+  @@map("chat_poll_votes")
 }
 
 model ChatMessageRecipient {

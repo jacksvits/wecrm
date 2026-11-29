@@ -5,8 +5,8 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-// # и цифры задачи; не захватывает #fff (цвета), ##309, #309abc
-export const TASK_TAG_REGEX = /(^|[^#\w])#(\d{1,7})(?![\w])/g;
+// # и цифры задачи; не захватывает #fff (цвета), ##309, #309abc; поддержка «№309» / «№ 309»
+export const TASK_TAG_REGEX = /(^|[^\w#№])([#№]\s?)(\d{1,7})(?![\w])/g;
 
 // Голые URL в текстовом фрагменте; не захватывает < и кавычки (атрибуты тегов)
 export const PLAIN_URL_REGEX = /(https?:\/\/[^\s<>"']+)/g;
@@ -21,8 +21,8 @@ function linkifyUrlSegment(text: string): string {
 // Оборачивает #ID и голые URL в ссылку внутри текстового фрагмента
 function linkifyTagSegment(text: string): string {
   const withUrls = linkifyUrlSegment(text);
-  return withUrls.replace(TASK_TAG_REGEX, (m, prefix: string, id: string) =>
-    `${prefix}<a href="/tasks/${id}" class="task-hashtag">#${id}</a>`
+  return withUrls.replace(TASK_TAG_REGEX, (m, prefix: string, marker: string, id: string) =>
+    `${prefix}<a href="/tasks/${id}" class="task-hashtag">${marker.trim()}${id}</a>`
   );
 }
 
