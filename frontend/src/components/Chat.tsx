@@ -91,9 +91,15 @@ export function Chat() {
     setGroupTitle('');
     try {
       const all = await api.users.list();
+      const meStaff = userRole?.isEmployee === true;
       setUsers(all.filter(u => {
         const role = typeof u.role === 'string' ? null : u.role;
-        return role?.canAccessChat !== false && u.id !== user?.id;
+        if (role?.canAccessChat === false) return false;
+        if (u.id === user?.id) return false;
+        if (u.email === 'support@platform.welans.local') return false;
+        // Клиенты (не сотрудники) могут писать только сотрудникам и не видят других пользователей
+        if (!meStaff && role?.isEmployee !== true) return false;
+        return true;
       }));
     } catch { setUsers([]); }
   };
@@ -497,7 +503,7 @@ function ChatInfoModal({ chat, meId, isAdmin, onClose, onChanged, onUserClick, o
   onOpenDirect: (userId: string) => Promise<void>;
 }) {
   const isCreator = chat.createdById === meId;
-  const canChangeAvatar = chat.type === 'group' && (isCreator || isAdmin);
+  const canChangeAvatar = (chat.type === 'group' && (isCreator || isAdmin)) || (chat.type === 'global' && isAdmin);
   const [title, setTitle] = useState(chat.title || '');
   const [users, setUsers] = useState<User[]>([]);
   const [addId, setAddId] = useState('');

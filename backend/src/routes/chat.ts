@@ -71,6 +71,15 @@ export async function ensureSupportUser() {
   return user;
 }
 
+const SUPPORT_EMAIL = 'support@platform.welans.local';
+
+// Сотрудник = роль с флагом isEmployee
+async function isStaffUser(userId: string): Promise<boolean> {
+  const u = await prisma.user.findUnique({ where: { id: userId }, include: { role: true } });
+  const role = u && typeof u.role === 'object' ? u.role : null;
+  return !!role && (role as any).isEmployee === true;
+}
+
 // Сколько непрочитанных у пользователя в чате (с учётом очистки «у себя»)
 async function unreadCount(chatId: string, userId: string, lastReadAt: Date, clearedAt?: Date | null) {
   return prisma.chatMessage.count({
@@ -146,7 +155,7 @@ async function chatSummary(chatId: string, userId: string) {
     where: { id: chatId },
     include: {
       members: {
-        include: { user: { select: { id: true, name: true, avatar: true } } },
+        include: { user: { select: { id: true, name: true, avatar: true, email: true } } },
         orderBy: { joinedAt: 'asc' },
       },
       messages: {
@@ -159,6 +168,10 @@ async function chatSummary(chatId: string, userId: string) {
     },
   });
   if (!chat) return null;
+  // В общем чате системные пользователи (Поддержка) не отображаются среди участников
+  const visibleMembers = chat.type === 'global'
+    ? chat.members.filter(m => (m.user as any).email !== SUPPORT_EMAIL)
+    : chat.members;
   const me = chat.members.find(m => m.userId === userId);
   const last = chat.messages[0] || null;
   const lastAttachments = last ? await attachmentsFor([last.id]) : [];
@@ -170,7 +183,7 @@ async function chatSummary(chatId: string, userId: string) {
     avatar: chat.avatar,
     createdAt: chat.createdAt,
     createdById: chat.createdById,
-    members: chat.members.map(m => ({ user: m.user, lastReadAt: m.lastReadAt, mutedUntil: m.mutedUntil })),
+    members: visibleMembers.map(m => ({ user: { id: m.user.id, name: m.user.name, avatar: m.user.avatar }, lastReadAt: m.lastReadAt, mutedUntil: m.mutedUntil })),
     lastMessage: last ? { ...last, attachments: lastAttachments.filter(a => a.entityId === last.id) } : null,
     unreadCount: unread,
     myMutedUntil: me?.mutedUntil ?? null,
@@ -232,10 +245,21 @@ router.get('/chats', async (req: AuthRequest, res) => {
     });
     memberships.push({ chatId: global.id }, { chatId: support.id });
   }
+  const staff = await isStaffUser(userId);
   const summaries = [];
   for (const m of memberships) {
     const s = await chatSummary(m.chatId, userId);
-    if (s) summaries.push(s);
+    if (!s) continue;
+    // Клиентам (не сотрудникам) не показываем переписки с другими клиентами
+    if (!staff && (s.type === 'direct' || s.type === 'group')) {
+      let hasNonStaff = false;
+      for (const mem of s.members) {
+        if (mem.user.id === userId) continue;
+        if (!(await isStaffUser(mem.user.id))) { hasNonStaff = true; break; }
+      }
+      if (hasNonStaff) continue;
+    }
+    summaries.push(s);
   }
   summaries.sort((a, b) => {
     const rank = (t: string) => (t === 'global' ? 0 : t === 'support' ? 1 : 2);
@@ -265,9 +289,16 @@ router.post('/chats', async (req: AuthRequest, res) => {
     const userId = req.user!.id;
     const ids = [...new Set(memberIds)].filter(id => id !== userId);
 
+    const creatorStaff = await isStaffUser(userId);
+    if (!creatorStaff && type === 'group') {
+      return res.status(400).json({ error: 'Создавать группы могут только сотрудники' });
+    }
     if (type === 'direct') {
       if (ids.length !== 1) {
         return res.status(400).json({ error: 'Личный чат — ровно с одним собеседником' });
+      }
+      if (!creatorStaff && !(await isStaffUser(ids[0]))) {
+        return res.status(400).json({ error: 'Клиенты могут писать личные сообщения только сотрудникам' });
       }
       // Ищем существующий direct-чат ровно с этой парой участников
       const candidates = await prisma.chat.findMany({
@@ -586,7 +617,7 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
     if (chat.type === 'group' && title && canEdit) {
       await prisma.chat.update({ where: { id: chat.id }, data: { title: title.trim() } });
     }
-    if (avatar !== undefined && chat.type === 'group' && canAvatar) {
+    if (avatar !== undefined && (chat.type === 'group' || chat.type === 'global') && canAvatar) {
       await prisma.chat.update({ where: { id: chat.id }, data: { avatar: avatar || null } });
     }
     if (addMemberIds?.length) {
