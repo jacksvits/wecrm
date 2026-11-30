@@ -267,13 +267,17 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const openTaskPicker = async () => {
     setTaskPickerOpen(true);
     setTaskFilter('');
-    try { setTaskList(await api.tasks.list('status=open')); } catch { setTaskList([]); }
+    try {
+      // Все задачи кроме неактивных (Завершена, СПАМ)
+      const all = await api.tasks.list();
+      setTaskList((all || []).filter(t => t.status !== 'cancelled' && t.status !== 'spam'));
+    } catch { setTaskList([]); }
   };
 
   const sendTaskMessage = async (t: Task) => {
     setTaskPickerOpen(false);
     try {
-      await api.chat.sendTo(chat.id, { content: `#${t.id} ${t.title}` });
+      await api.chat.sendTo(chat.id, { content: `#${t.ticketNumber ?? t.id} ${t.title}` });
     } catch (e: any) {
       window.alert('Не удалось отправить: ' + (e?.message || 'ошибка'));
     }
@@ -959,17 +963,23 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 10 }}>Отправить номер задачи</div>
             <input autoFocus value={taskFilter} onChange={e => setTaskFilter(e.target.value)} placeholder='Поиск по задачам…' style={modalInput} />
             <div style={{ maxHeight: 320, overflowY: 'auto' }} className='no-scrollbar'>
-              {taskList.filter(t => !taskFilter || t.title.toLowerCase().includes(taskFilter.toLowerCase()) || String(t.id).includes(taskFilter)).length === 0 && (
-                <div style={{ padding: 12, fontSize: 13, color: 'var(--text-muted)' }}>Открытых задач не найдено</div>
+              {taskList.filter(t => {
+                const num = String(t.ticketNumber ?? '');
+                return !taskFilter || t.title.toLowerCase().includes(taskFilter.toLowerCase()) || num.includes(taskFilter);
+              }).length === 0 && (
+                <div style={{ padding: 12, fontSize: 13, color: 'var(--text-muted)' }}>Задач не найдено</div>
               )}
               {taskList
-                .filter(t => !taskFilter || t.title.toLowerCase().includes(taskFilter.toLowerCase()) || String(t.id).includes(taskFilter))
+                .filter(t => {
+                  const num = String(t.ticketNumber ?? '');
+                  return !taskFilter || t.title.toLowerCase().includes(taskFilter.toLowerCase()) || num.includes(taskFilter);
+                })
                 .map(t => (
                   <div key={t.id} onClick={() => sendTaskMessage(t)}
                     style={{ padding: '9px 6px', cursor: 'pointer', borderRadius: 8, display: 'flex', gap: 8, alignItems: 'baseline' }}
                     onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                     onMouseLeave={e => (e.currentTarget.style.background = '')}>
-                    <span style={{ color: 'var(--accent-color)', fontWeight: 700, fontSize: 13, flexShrink: 0 }}>#{t.id}</span>
+                    <span style={{ color: 'var(--accent-color)', fontWeight: 700, fontSize: 13, flexShrink: 0 }}>#{t.ticketNumber ?? t.id}</span>
                     <span style={{ fontSize: 14, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
                   </div>
                 ))}
