@@ -42,6 +42,23 @@ function formatPreviewTime(date: string) {
   return d.toLocaleDateString('ru', { day: 'numeric', month: 'numeric' });
 }
 
+// «был(а) в сети …» для шапки чата
+function formatLastSeen(date: string | null | undefined): string {
+  if (!date) return 'давно не был в сети';
+  const d = new Date(date);
+  const now = new Date();
+  const diffMin = (now.getTime() - d.getTime()) / 60000;
+  if (diffMin < 2) return 'онлайн';
+  const hm = d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+  if (sameDay(d, today)) return `был в сети сегодня в ${hm}`;
+  if (sameDay(d, yesterday)) return `был в сети вчера в ${hm}`;
+  return `был в сети ${d.toLocaleDateString('ru')} в ${hm}`;
+}
+
 const MUTE_PRESETS: Array<{ label: string; until: () => Date }> = [
   { label: 'На 1 час', until: () => new Date(Date.now() + 3600e3) },
   { label: 'На 8 часов', until: () => new Date(Date.now() + 8 * 3600e3) },
@@ -63,6 +80,8 @@ export function Chat() {
   const [groupTitle, setGroupTitle] = useState('');
   const [muteFor, setMuteFor] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
+  const [userActivity, setUserActivity] = useState<Record<string, string>>({});
   const [infoChat, setInfoChat] = useState<ChatSummary | null>(null);
   const [userInfo, setUserInfo] = useState<{ id: string; name: string; avatar?: string } | null>(null);
 
@@ -82,6 +101,23 @@ export function Chat() {
     if (!canAccessChat) return;
     loadChats();
   }, [canAccessChat, loadChats]);
+
+  // Онлайн-статусы: раз в 30 секунд (heartbeat фронта обновляет lastActiveAt на бэке)
+  useEffect(() => {
+    if (!canAccessChat) return;
+    let alive = true;
+    const loadOnline = async () => {
+      try {
+        const list = await api.users.online();
+        if (!alive) return;
+        setOnlineIds(new Set((list || []).map((u: any) => u.id)));
+        setUserActivity(Object.fromEntries((list || []).map((u: any) => [u.id, u.lastActiveAt])));
+      } catch { /* тихо */ }
+    };
+    loadOnline();
+    const t = setInterval(loadOnline, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, [canAccessChat]);
 
   // Пункт меню «Тех. поддержка» открывает сразу чат поддержки (/chat?open=support)
   useEffect(() => {
@@ -296,7 +332,8 @@ export function Chat() {
                   }}>
                   {chat.type === 'direct' ? (
                     <Avatar name={chat.members.find(m => m.user.id !== user?.id)?.user.name || '?'}
-                      avatar={chat.members.find(m => m.user.id !== user?.id)?.user.avatar} size={48} />
+                      avatar={chat.members.find(m => m.user.id !== user?.id)?.user.avatar} size={48}
+                      online={onlineIds.has(chat.members.find(m => m.user.id !== user?.id)?.user.id || '')} />
                   ) : chat.avatar ? (
                     <img src={chat.avatar} alt='' style={{ width: 48, height: 48, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
                   ) : (
@@ -420,7 +457,14 @@ export function Chat() {
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                     {selected.type === 'direct'
-                      ? 'личный чат'
+                      ? (() => {
+                          const peer = selected.members.find(m => m.user.id !== user?.id);
+                          const role = peer?.roleName || '';
+                          const lastSeen = onlineIds.has(peer?.user.id || '')
+                            ? 'онлайн'
+                            : formatLastSeen(peer?.user.lastActiveAt);
+                          return `${role ? role + ' · ' : ''}${lastSeen}`;
+                        })()
                       : selected.type === 'support'
                         ? 'ответим в ближайшее время'
                         : selected.type === 'global' && !meStaff
@@ -430,7 +474,7 @@ export function Chat() {
                 </div>
               </div>
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} />
+                <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} />
               </div>
             </>
           ) : (
@@ -508,6 +552,7 @@ export function Chat() {
         <ChatInfoModal
           chat={chats.find(c => c.id === infoChat.id) || infoChat}
           meId={user?.id}
+          onlineIds={onlineIds}
           isAdmin={(user as any)?.role === 'admin'}
           isStaff={meStaff}
           onClose={() => setInfoChat(null)}
@@ -519,7 +564,7 @@ export function Chat() {
 
       {/* Карточка пользователя */}
       {userInfo && (
-        <UserInfoModal user={userInfo} meId={user?.id} onClose={() => setUserInfo(null)} onOpenDirect={openDirectWith} />
+        <UserInfoModal user={userInfo} meId={user?.id} onlineIds={onlineIds} lastSeenAt={userActivity[userInfo.id]} onClose={() => setUserInfo(null)} onOpenDirect={openDirectWith} />
       )}
     </div>
   );
@@ -530,9 +575,10 @@ const plusItem: React.CSSProperties = {
 };
 
 // Модалка «Информация о чате»: участники, переименование группы, добавление/удаление участников
-function ChatInfoModal({ chat, meId, isAdmin, isStaff, onClose, onChanged, onUserClick, onOpenDirect }: {
+function ChatInfoModal({ chat, meId, isAdmin, isStaff, onlineIds, onClose, onChanged, onUserClick, onOpenDirect }: {
   chat: ChatSummary;
   meId?: string;
+  onlineIds?: Set<string>;
   isAdmin?: boolean;
   isStaff?: boolean;
   onClose: () => void;
@@ -627,9 +673,12 @@ function ChatInfoModal({ chat, meId, isAdmin, isStaff, onClose, onChanged, onUse
           {chat.members.map(m => (
             <div key={m.user.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 2px' }}>
               <span onClick={() => { onClose(); onUserClick(m.user); }} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
-                <Avatar name={m.user.name} avatar={m.user.avatar} size={34} />
+                <Avatar name={m.user.name} avatar={m.user.avatar} size={34} online={onlineIds?.has(m.user.id)} />
                 <span style={{ fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {m.user.name}{m.user.id === meId ? ' (вы)' : ''}
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 6 }}>
+                    {onlineIds?.has(m.user.id) ? 'онлайн' : ''}
+                  </span>
                 </span>
               </span>
               {chat.type === 'group' && isCreator && m.user.id !== meId && (
@@ -662,9 +711,11 @@ function ChatInfoModal({ chat, meId, isAdmin, isStaff, onClose, onChanged, onUse
 }
 
 // Карточка пользователя
-function UserInfoModal({ user, meId, onClose, onOpenDirect }: {
+function UserInfoModal({ user, meId, onlineIds, lastSeenAt, onClose, onOpenDirect }: {
   user: { id: string; name: string; avatar?: string };
   meId?: string;
+  onlineIds?: Set<string>;
+  lastSeenAt?: string;
   onClose: () => void;
   onOpenDirect: (userId: string) => Promise<void>;
 }) {
@@ -684,6 +735,9 @@ function UserInfoModal({ user, meId, onClose, onOpenDirect }: {
         <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>{user.name}</div>
         {roleName && <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>{roleName}</div>}
         {(details as any)?.phone && <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>📞 {(details as any).phone}</div>}
+        <div style={{ fontSize: 13, color: onlineIds?.has(user.id) ? '#4cd964' : 'var(--text-muted)', marginBottom: 4 }}>
+          {onlineIds?.has(user.id) ? '🟢 онлайн' : formatLastSeen(lastSeenAt)}
+        </div>
         {user.id !== meId && (
           <button onClick={() => onOpenDirect(user.id)} style={{ ...btnPrimary, width: '100%', marginTop: 12 }}>✉️ Написать сообщение</button>
         )}

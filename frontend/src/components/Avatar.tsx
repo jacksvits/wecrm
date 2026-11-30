@@ -5,29 +5,52 @@ interface AvatarProps {
   avatar?: string | null;
   size?: number;
   style?: React.CSSProperties;
+  online?: boolean;
 }
 
-export function Avatar({ name, avatar, size = 32, style }: AvatarProps) {
+// Зелёная точка «онлайн» у аватарки
+function OnlineDot({ size }: { size: number }) {
+  const dot = Math.max(8, Math.min(14, size * 0.28));
+  return (
+    <span style={{
+      position: 'absolute',
+      right: -1,
+      bottom: -1,
+      width: dot,
+      height: dot,
+      borderRadius: '50%',
+      background: '#4cd964',
+      border: '2px solid var(--bg-body, #fff)',
+      boxShadow: '0 0 0 1px rgba(0,0,0,0.08)',
+    }} />
+  );
+}
+
+export function Avatar({ name, avatar, size = 32, style, online }: AvatarProps) {
   const [error, setError] = useState(false);
+
+  const dot = online ? <OnlineDot size={size} /> : null;
 
   if (avatar && !error) {
     const src = avatar.startsWith('data:') || avatar.startsWith('http')
       ? avatar
       : `${window.location.origin}${avatar}`;
     return (
-      <img
-        src={src}
-        alt={name}
-        onError={() => setError(true)}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: '50%',
-          objectFit: 'cover',
-          flexShrink: 0,
-          ...style,
-        }}
-      />
+      <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0, ...style }}>
+        <img
+          src={src}
+          alt={name}
+          onError={() => setError(true)}
+          style={{
+            width: size,
+            height: size,
+            borderRadius: '50%',
+            objectFit: 'cover',
+            flexShrink: 0,
+          }}
+        />
+        {dot}
+      </span>
     );
   }
 
@@ -47,23 +70,25 @@ export function Avatar({ name, avatar, size = 32, style }: AvatarProps) {
   const color = colors[colorIdx % colors.length];
 
   return (
-    <div
-      style={{
-        width: size,
-        height: size,
-        borderRadius: '50%',
-        background: color.bg,
-        color: color.text,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontSize: size * 0.45,
-        fontWeight: 600,
-        flexShrink: 0,
-        ...style,
-      }}
-    >
-      {initial}
-    </div>
+    <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0, ...style }}>
+      <div
+        style={{
+          width: size,
+          height: size,
+          borderRadius: '50%',
+          background: color.bg,
+          color: color.text,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: size * 0.45,
+          fontWeight: 600,
+          flexShrink: 0,
+        }}
+      >
+        {initial}
+      </div>
+      {dot}
+    </span>
   );
 }

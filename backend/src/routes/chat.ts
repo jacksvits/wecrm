@@ -163,7 +163,7 @@ async function chatSummary(chatId: string, userId: string) {
     where: { id: chatId },
     include: {
       members: {
-        include: { user: { select: { id: true, name: true, avatar: true, email: true } } },
+        include: { user: { select: { id: true, name: true, avatar: true, email: true, lastActiveAt: true }, include: { role: { select: { name: true } } } } },
         orderBy: { joinedAt: 'asc' },
       },
       messages: {
@@ -191,7 +191,12 @@ async function chatSummary(chatId: string, userId: string) {
     avatar: chat.avatar,
     createdAt: chat.createdAt,
     createdById: chat.createdById,
-    members: visibleMembers.map(m => ({ user: { id: m.user.id, name: m.user.name, avatar: m.user.avatar }, lastReadAt: m.lastReadAt, mutedUntil: m.mutedUntil })),
+    members: visibleMembers.map(m => ({
+      user: { id: m.user.id, name: m.user.name, avatar: m.user.avatar, lastActiveAt: (m.user as any).lastActiveAt },
+      roleName: (m.user as any).role?.name || '',
+      lastReadAt: m.lastReadAt,
+      mutedUntil: m.mutedUntil,
+    })),
     lastMessage: last ? { ...last, attachments: lastAttachments.filter(a => a.entityId === last.id) } : null,
     unreadCount: unread,
     myMutedUntil: me?.mutedUntil ?? null,

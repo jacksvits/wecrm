@@ -18,6 +18,7 @@ interface ChatRoomProps {
   onReadsChange?: (chatId: string, reads: ChatRead[]) => void;
   onUserClick?: (user: { id: string; name: string; avatar?: string }) => void;
   isStaff?: boolean;
+  onlineIds?: Set<string>;
 }
 
 const PAGE_SIZE = 10;
@@ -41,7 +42,7 @@ const formatDayLabel = (date: string) => {
   return d.toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 };
 
-export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserClick, isStaff }: ChatRoomProps) {
+export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserClick, isStaff, onlineIds }: ChatRoomProps) {
   const { user } = useAuth();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -644,7 +645,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                   {!isMe && (
                     <div style={{ width: 28, height: 28, flexShrink: 0, marginBottom: 2 }}>
                       {(idx === 0 || messages[idx - 1].authorId !== msg.authorId)
-                        ? <span onClick={() => msg.author && onUserClick?.(msg.author)} style={{ cursor: 'pointer' }} title={msg.author?.name}><Avatar name={msg.author?.name || '?'} avatar={msg.author?.avatar} size={28} /></span>
+                        ? <span onClick={() => msg.author && onUserClick?.(msg.author)} style={{ cursor: 'pointer' }} title={msg.author?.name}><Avatar name={msg.author?.name || '?'} avatar={msg.author?.avatar} size={28} online={onlineIds?.has(msg.author?.id || '')} /></span>
                         : <div style={{ width: 28 }} />}
                     </div>
                   )}
@@ -837,7 +838,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                     style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', cursor: 'pointer', fontSize: 13 }}
                     onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                     onMouseLeave={e => (e.currentTarget.style.background = '')}>
-                    <Avatar name={m.name} avatar={m.avatar} size={22} /> {m.name}
+                    <Avatar name={m.name} avatar={m.avatar} size={22} online={onlineIds?.has(m.id)} /> {m.name}
                   </div>
                 ))}
             </div>
