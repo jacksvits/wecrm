@@ -12,6 +12,15 @@ import type { ChatMessage, ChatSummary, ChatRead, FileAttachment, Task } from '.
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
+// Контурные SVG-иконки композера (Lucide-style) — рисуются в цвет кнопки отправки
+const svgIcon = (path: React.ReactNode) => (
+  <svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>{path}</svg>
+);
+const IconPoll = () => svgIcon(<><line x1='18' y1='20' x2='18' y2='10'/><line x1='12' y1='20' x2='12' y2='4'/><line x1='6' y1='20' x2='6' y2='14'/></>);
+const IconMic = () => svgIcon(<><path d='M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z'/><path d='M19 10v2a7 7 0 0 1-14 0v-2'/><line x1='12' y1='19' x2='12' y2='23'/><line x1='8' y1='23' x2='16' y2='23'/></>);
+const IconVideoNote = () => svgIcon(<><circle cx='12' cy='12' r='10'/><polygon points='10 8 16 12 10 16 10 8' fill='currentColor' stroke='none'/></>);
+const IconSend = () => svgIcon(<><line x1='22' y1='2' x2='11' y2='13'/><polygon points='22 2 15 22 11 13 2 9 22 2'/></>);
+
 interface ChatRoomProps {
   chat: ChatSummary; // мета комнаты (участники, закреп, mute)
   wallpaper?: boolean;
@@ -792,7 +801,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         <div style={{
           flex: 1, display: 'flex', alignItems: 'center', gap: 4,
           border: '1px solid var(--border-color)', borderRadius: 22,
-          background: 'var(--bg-input)', padding: '4px 8px 4px 12px', minWidth: 0,
+          background: 'var(--bg-input)', padding: '7px 8px 7px 12px', minWidth: 0,
         }}>
         <label title='Прикрепить файл'
           style={{ fontSize: 19, fontWeight: 300, lineHeight: 1, cursor: 'pointer', color: 'var(--text-muted)', padding: '0 2px', userSelect: 'none' }}>
@@ -805,7 +814,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, fontWeight: 700, color: 'var(--accent-color)', padding: '0 4px' }}>#</button>
         )}
         <button title='Опрос' onClick={() => setPollComposer({ question: '', options: ['', ''], multiple: false })}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 4px', color: 'var(--text-muted)' }}>📊</button>
+          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 4px', color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}><IconPoll /></button>
         <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
           <textarea
             ref={textareaRef}
@@ -849,20 +858,21 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           )}
         </div>
         <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 4px', color: recording ? '#ff3b30' : 'var(--text-muted)' }}>
-          {recording ? `⏺ ${recordingSec}с` : '🎤'}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 4px', color: recording ? '#ff3b30' : 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>
+          {recording ? <span style={{ fontSize: 14, whiteSpace: 'nowrap' }}>⏺ {recordingSec}с</span> : <IconMic />}
         </button>
         <button title='Видеокружок' onClick={() => setVideoReplyFor({ id: 'new' } as ChatMessage)}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 2px 0 4px', color: 'var(--text-muted)' }}>🎥</button>
+          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px 0 4px', color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}><IconVideoNote /></button>
         <button onClick={() => (editing ? handleEditSave() : doSend())}
           disabled={sending || uploading || (!text.trim() && !pendingAttachments.length && !pollComposer)}
           title={editing ? 'Сохранить' : 'Отправить'}
           style={{
-            background: 'none', border: 'none', cursor: 'pointer', fontSize: 17,
-            color: 'var(--text-muted)', flexShrink: 0, padding: '0 4px',
+            background: 'none', border: 'none', cursor: 'pointer',
+            color: 'var(--accent-color)', flexShrink: 0, padding: '0 4px',
+            display: 'inline-flex', alignItems: 'center',
             opacity: sending || uploading ? 0.5 : 1,
           }}>
-          ➤
+          <IconSend />
         </button>
         </div>
       </div>
