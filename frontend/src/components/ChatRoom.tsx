@@ -14,7 +14,7 @@ const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 // Контурные SVG-иконки композера (Lucide-style) — рисуются в цвет кнопки отправки
 const svgIcon = (path: React.ReactNode) => (
-  <svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>{path}</svg>
+  <svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>{path}</svg>
 );
 const IconPoll = () => svgIcon(<><line x1='18' y1='20' x2='18' y2='10'/><line x1='12' y1='20' x2='12' y2='4'/><line x1='6' y1='20' x2='6' y2='14'/></>);
 const IconMic = () => svgIcon(<><path d='M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z'/><path d='M19 10v2a7 7 0 0 1-14 0v-2'/><line x1='12' y1='19' x2='12' y2='23'/><line x1='8' y1='23' x2='16' y2='23'/></>);
@@ -801,17 +801,17 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         <div style={{
           flex: 1, display: 'flex', alignItems: 'center', gap: 4,
           border: '1px solid var(--border-color)', borderRadius: 22,
-          background: 'var(--bg-input)', padding: '7px 8px 7px 12px', minWidth: 0,
+          background: 'var(--bg-input)', padding: '10px 8px 10px 12px', minWidth: 0,
         }}>
         <label title='Прикрепить файл'
-          style={{ fontSize: 19, fontWeight: 300, lineHeight: 1, cursor: 'pointer', color: 'var(--accent-color)', padding: '0 2px', userSelect: 'none' }}>
+          style={{ fontSize: 22, fontWeight: 300, lineHeight: 1, cursor: 'pointer', color: 'var(--accent-color)', padding: '0 4px', userSelect: 'none' }}>
           +
           <input type='file' multiple style={{ display: 'none' }}
             onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
         </label>
         {isStaff && (
           <button title='Отправить номер задачи' onClick={openTaskPicker}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, fontWeight: 700, color: 'var(--accent-color)', padding: '0 4px' }}>#</button>
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 19, fontWeight: 700, color: 'var(--accent-color)', padding: '0 4px' }}>#</button>
         )}
         <button title='Опрос' onClick={() => setPollComposer({ question: '', options: ['', ''], multiple: false })}
           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 4px', color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}><IconPoll /></button>
