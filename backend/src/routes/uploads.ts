@@ -76,6 +76,7 @@ router.post('/', authMiddleware, (req: AuthRequest, res, next) => {
 
     let filename = req.file.filename;
     let dbPath: string;
+    let mimeType = req.file.mimetype;
 
     // Determine subfolder by entityType
     if (entityType === 'comment') {
@@ -151,6 +152,24 @@ router.post('/', authMiddleware, (req: AuthRequest, res, next) => {
             console.error('[uploads] video_note transcode failed, keep webm:', e?.message);
           }
         }
+        // Голосовые: iOS пишет AAC, но сохраняет как .webm — Safari не играет.
+        // Конвертируем в m4a (AAC), играет везде
+        if (!isVideoNote) {
+          const isVoice = (req.file.mimetype || '').startsWith('audio/');
+          if (isVoice && /\.(webm|ogg|oga)$/i.test(destPath)) {
+            const m4aPath = destPath.replace(/\.(webm|ogg|oga)$/i, '.m4a');
+            try {
+              execFileSync('ffmpeg', ['-y', '-i', destPath, '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', m4aPath], { stdio: 'ignore' });
+              fs.unlinkSync(destPath);
+              destPath = m4aPath;
+              filename = path.basename(m4aPath);
+              mimeType = 'audio/mp4';
+              console.log('[uploads] voice -> m4a:', m4aPath);
+            } catch (e: any) {
+              console.error('[uploads] voice transcode failed:', e?.message);
+            }
+          }
+        }
         console.log('[uploads] moved to', isVideoNote ? 'video_notes' : 'global_chat', ':', destPath);
       }
       dbPath = `${tenantPfx || '/uploads'}/global_chat${isVideoNote ? '/video_notes' : ''}/${filename}`;
@@ -213,7 +232,7 @@ router.post('/', authMiddleware, (req: AuthRequest, res, next) => {
       data: {
         filename,
         originalName: Buffer.from(req.file.originalname, 'latin1').toString('utf8'),
-        mimeType: req.file.mimetype,
+        mimeType,
         size: req.file.size,
         path: dbPath,
         entityType,
