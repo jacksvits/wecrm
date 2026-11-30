@@ -690,9 +690,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                   <button title='Реакция' onClick={() => setShowReactsFor(showReactsFor === msg.id ? null : msg.id)} style={underBtn}>🙂</button>
                   <button title='Ещё' onClick={() => setMenuFor(menuFor === msg.id ? null : msg.id)} style={underBtn}>⋯</button>
                   {isMe && renderReceipts(msg)}
-                  {isMe && (
-                    <button onClick={() => handleDelete(msg)} style={{ ...underBtn, color: '#ff3b30' }}>Удалить</button>
-                  )}
 
                   {/* Панель реакций */}
                   {showReactsFor === msg.id && (
@@ -705,7 +702,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
 
                   {/* Меню сообщения */}
                   {menuFor === msg.id && (
-                    <div style={{ position: 'absolute', top: '110%', left: 0, zIndex: 26, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '6px 0', minWidth: 190, boxShadow: '0 8px 24px rgba(0,0,0,0.25)' } as any}>
+                    <div style={{ position: 'absolute', bottom: '110%', left: 0, zIndex: 26, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '6px 0', minWidth: 190, boxShadow: '0 8px 24px rgba(0,0,0,0.25)' } as any}>
                       {isMe && (
                         <MenuItem onClick={() => handleEditStart(msg)}>✏️ Редактировать</MenuItem>
                       )}
@@ -720,6 +717,14 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                         setMenuFor(null);
                         navigator.clipboard?.writeText(msg.content.replace(/<[^>]+>/g, ' ')).catch(() => {});
                       }}>📋 Копировать текст</MenuItem>
+                      {isMe && (
+                        <div onClick={() => handleDelete(msg)}
+                          style={{ padding: '8px 14px', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', color: '#ff3b30' }}
+                          onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                          onMouseLeave={e => (e.currentTarget.style.background = '')}>
+                          🗑 Удалить
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
