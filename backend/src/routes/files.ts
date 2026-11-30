@@ -181,10 +181,10 @@ router.post('/transfer', authMiddleware, async (req, res) => {
 
   // Перемещение меняет и источник — значит источник тоже должен быть доступен на запись
   const src = mode === 'move'
-    ? mutateTarget(req, res, sourceTab, sourcePath)
+    ? await mutateTarget(req, res, sourceTab, sourcePath)
     : accessTarget(req, res, sourceTab, sourcePath);
   if (!src) return;
-  const destFolder = mutateTarget(req, res, targetTab, targetPath, { allowRoot: true });
+  const destFolder = await mutateTarget(req, res, targetTab, targetPath, { allowRoot: true });
   if (!destFolder) return;
 
   let srcStat: fs.Stats;
@@ -493,7 +493,7 @@ router.get('/browse', optionalAuthMiddleware, async (req, res) => {
     const countMap = new Map(counts.map((c) => [path.basename(c.filePath), c.count]));
     const itemsWithCounts = items.map((it) => ({ ...it, downloads: countMap.get(it.name) || 0 }));
     // Флаг записи: NFS-шары архивов могут быть read-only — фронт скроет операции записи
-    res.json({ items: itemsWithCounts, currentPath: subPath, writable: isWritableDir(targetDir) });
+    res.json({ items: itemsWithCounts, currentPath: subPath, writable: isWritableDir(targetDir) && !(await isTabReadOnly(tabKey)) });
   } catch (e: any) {
     console.error('[Files/Browse] Error reading folder:', e?.message || e);
     res.status(500).json({ error: 'Ошибка чтения папки' });
@@ -739,6 +739,18 @@ const sanitizeName = (raw: any): string | null => {
   return cleaned || null;
 };
 
+// Флаг readOnly вкладки из настроек ТЕКУЩЕЙ организации (тенанты могут держать общие
+// NFS-шары смонтированными rw, но блокировать запись только у себя)
+const isTabReadOnly = async (tabKey: string): Promise<boolean> => {
+  if (!tabKey || tabKey === 'system') return false;
+  try {
+    const row = await prisma.fileTabSetting.findUnique({ where: { tabKey } });
+    return !!row?.readOnly;
+  } catch {
+    return false;
+  }
+};
+
 // Доступна ли папка на запись (NFS-шары архивов могут быть read-only)
 const isWritableDir = (dir: string): boolean => {
   try {
@@ -775,11 +787,11 @@ const accessTarget = (req: any, res: any, tabKey: string, subPath: string, opts?
 
 // Общий предохранитель мутаций: роль admin + валидная вкладка + путь внутри хранилища + вкладка доступна на запись.
 // Вернёт null и ответит ошибкой, если проверка не пройдена.
-const mutateTarget = (req: any, res: any, tabKey: string, subPath: string, opts?: { allowRoot?: boolean }): string | null => {
+const mutateTarget = async (req: any, res: any, tabKey: string, subPath: string, opts?: { allowRoot?: boolean }): Promise<string | null> => {
   const target = accessTarget(req, res, tabKey, subPath, opts);
   if (!target) return null;
   const baseDir = resolveTabDir(tabKey)!;
-  if (!isWritableDir(baseDir)) {
+  if (!isWritableDir(baseDir) || (await isTabReadOnly(tabKey))) {
     res.status(409).json({ error: 'Вкладка доступна только для чтения' });
     return null;
   }
@@ -792,7 +804,7 @@ router.post('/mkdir', authMiddleware, async (req, res) => {
   const folderPath = String(req.body?.path || '');
   const name = sanitizeName(req.body?.name);
   if (!name) return res.status(400).json({ error: 'Неверное имя папки' });
-  const parent = mutateTarget(req, res, tabKey, folderPath, { allowRoot: true });
+  const parent = await mutateTarget(req, res, tabKey, folderPath, { allowRoot: true });
   if (!parent) return;
   try {
     if (!fs.existsSync(parent) || !fs.statSync(parent).isDirectory()) {
@@ -838,11 +850,12 @@ const tabFileStorage = multer.diskStorage({
 });
 const tabFileUpload = multer({ storage: tabFileStorage, limits: { fileSize: 2 * 1024 * 1024 * 1024 } });
 
-router.post('/upload', authMiddleware, (req, res, next) => {
+router.post('/upload', authMiddleware, async (req, res, next) => {
   if ((req as any).user?.role !== 'admin') return res.status(403).json({ error: 'Доступ запрещен' });
-  const baseDir = resolveTabDir(String((req.query.tab as string) || ''));
+  const tabKey = String((req.query.tab as string) || '');
+  const baseDir = resolveTabDir(tabKey);
   const dir = baseDir ? resolveInside(baseDir, String((req.query.path as string) || '')) : null;
-  if (!dir || !isWritableDir(dir)) return res.status(409).json({ error: 'Вкладка доступна только для чтения' });
+  if (!dir || !isWritableDir(dir) || (await isTabReadOnly(tabKey))) return res.status(409).json({ error: 'Вкладка доступна только для чтения' });
   next();
 }, tabFileUpload.array('files', 20), async (req, res) => {
   try {
@@ -861,7 +874,7 @@ router.post('/rename', authMiddleware, async (req, res) => {
   const itemPath = String(req.body?.path || '');
   const newName = sanitizeName(req.body?.newName);
   if (!newName) return res.status(400).json({ error: 'Неверное имя' });
-  const target = mutateTarget(req, res, tabKey, itemPath);
+  const target = await mutateTarget(req, res, tabKey, itemPath);
   if (!target) return;
   try {
     if (!fs.existsSync(target)) return res.status(404).json({ error: 'Объект не найден' });
@@ -879,7 +892,7 @@ router.post('/rename', authMiddleware, async (req, res) => {
 router.delete('/item', authMiddleware, async (req, res) => {
   const tabKey = String(req.query.tab || '');
   const itemPath = String(req.query.path || '');
-  const target = mutateTarget(req, res, tabKey, itemPath);
+  const target = await mutateTarget(req, res, tabKey, itemPath);
   if (!target) return;
   try {
     if (!fs.existsSync(target)) return res.status(404).json({ error: 'Объект не найден' });
@@ -892,13 +905,13 @@ router.delete('/item', authMiddleware, async (req, res) => {
 });
 
 // Копирование/перемещение объекта: from — относительный путь объекта, to — папка назначения
-const transferItem = (req: any, res: any, mode: 'copy' | 'move') => {
+const transferItem = async (req: any, res: any, mode: 'copy' | 'move') => {
   const tabKey = String(req.body?.tabKey || '');
   const from = String(req.body?.from || '');
   const to = String(req.body?.to || '');
-  const target = mutateTarget(req, res, tabKey, from);
+  const target = await mutateTarget(req, res, tabKey, from);
   if (!target) return;
-  const destFolder = mutateTarget(req, res, tabKey, to, { allowRoot: true });
+  const destFolder = await mutateTarget(req, res, tabKey, to, { allowRoot: true });
   if (!destFolder) return;
   try {
     if (!fs.existsSync(target)) return res.status(404).json({ error: 'Объект не найден' });
@@ -936,8 +949,8 @@ const transferItem = (req: any, res: any, mode: 'copy' | 'move') => {
   }
 };
 
-router.post('/copy', authMiddleware, async (req, res) => transferItem(req, res, 'copy'));
-router.post('/move', authMiddleware, async (req, res) => transferItem(req, res, 'move'));
+router.post('/copy', authMiddleware, async (req, res) => await transferItem(req, res, 'copy'));
+router.post('/move', authMiddleware, async (req, res) => await transferItem(req, res, 'move'));
 
 // === Контекстное меню вида «Две панели»: сжатие, распаковка, создание текстового файла ===
 
@@ -960,7 +973,7 @@ const uniqueSiblingPath = (dir: string, name: string): string => {
 router.post('/zip', authMiddleware, async (req, res) => {
   const tabKey = String(req.body?.tabKey || '');
   const itemPath = String(req.body?.path || '');
-  const target = mutateTarget(req, res, tabKey, itemPath);
+  const target = await mutateTarget(req, res, tabKey, itemPath);
   if (!target) return;
   try {
     if (!fs.existsSync(target)) return res.status(404).json({ error: 'Объект не найден' });
@@ -991,7 +1004,7 @@ router.post('/zip', authMiddleware, async (req, res) => {
 router.post('/unzip', authMiddleware, async (req, res) => {
   const tabKey = String(req.body?.tabKey || '');
   const itemPath = String(req.body?.path || '');
-  const target = mutateTarget(req, res, tabKey, itemPath);
+  const target = await mutateTarget(req, res, tabKey, itemPath);
   if (!target) return;
   try {
     if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
@@ -1036,7 +1049,7 @@ router.post('/create-file', authMiddleware, async (req, res) => {
   let name = sanitizeName(req.body?.name);
   if (!name) return res.status(400).json({ error: 'Неверное имя файла' });
   if (!path.extname(name)) name += '.txt';
-  const parent = mutateTarget(req, res, tabKey, folderPath, { allowRoot: true });
+  const parent = await mutateTarget(req, res, tabKey, folderPath, { allowRoot: true });
   if (!parent) return;
   try {
     if (!fs.existsSync(parent) || !fs.statSync(parent).isDirectory()) {
@@ -1092,7 +1105,7 @@ router.get('/text', authMiddleware, async (req, res) => {
 router.put('/text', authMiddleware, async (req, res) => {
   const tabKey = String(req.body?.tabKey || '');
   const itemPath = String(req.body?.path || '');
-  const target = mutateTarget(req, res, tabKey, itemPath);
+  const target = await mutateTarget(req, res, tabKey, itemPath);
   if (!target) return;
   const content = String(req.body?.content ?? '');
   const requestedEncoding = String(req.body?.encoding || 'utf-8').toLowerCase();
