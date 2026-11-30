@@ -1021,7 +1021,8 @@ export function TaskDetail() {
     );
   // Внешний клиент, привязанный к контакту по телефону: только просмотр —
   // без смены статуса, без записи в завершённые задачи, без инкогнито
-  const isLinkedViewer = !!(user as any)?.linkedContact;
+  // Просмотр от linked-контакта — только если это НЕ сотрудник (у сотрудника может быть связанная контактная карточка)
+  const isLinkedViewer = !!(user as any)?.linkedContact && !((user as any)?.role === 'admin' || (typeof (user as any)?.role === 'object' && (user as any)?.role?.isEmployee === true));
   const currentStatus = statuses.find((s) => s.name === task.status);
   const taskCompleted = !!currentStatus && currentStatus.isActive === false;
   const st = getStatusStyle(task.status);
