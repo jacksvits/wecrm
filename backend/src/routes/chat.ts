@@ -113,7 +113,19 @@ async function canAccessChat(chatId: string, req: AuthRequest): Promise<boolean>
     });
     return !!member;
   }
-  if (req.user?.canAccessChat === false) return false;
+  if (req.user?.canAccessChat === false) {
+    // Клиенту доступна личка, начатая сотрудником (то же правило, что и в списке чатов):
+    // участник direct-чата, где второй участник — сотрудник
+    if (chat?.type === 'direct') {
+      const member = await prisma.chatMember.findUnique({
+        where: { chatId_userId: { chatId, userId: req.user!.id } },
+      });
+      if (!member) return false;
+      const peer = await prisma.chatMember.findFirst({ where: { chatId, userId: { not: req.user!.id } } });
+      return !!peer && (await isStaffUser(peer.userId));
+    }
+    return false;
+  }
   const member = await prisma.chatMember.findUnique({
     where: { chatId_userId: { chatId, userId: req.user!.id } },
   });
