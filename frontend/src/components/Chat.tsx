@@ -202,7 +202,9 @@ export function Chat() {
     }));
   };
 
-  if (!canAccessChat) {
+  const allowGeneral = userRole?.canAccessChat !== false;
+  const allowSupport = userRole?.canAccessSupportChat !== false;
+  if (!allowGeneral && !allowSupport) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)' }}>
         Доступ к чату запрещён
@@ -220,8 +222,8 @@ export function Chat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
-  const selected = chats.find(c => c.id === selectedId) || null;
-  const visibleChats = chats;
+  const visibleChats = chats.filter(c => (c.type === 'support' ? allowSupport : allowGeneral));
+  const selected = visibleChats.find(c => c.id === selectedId) || null;
 
   const previewText = (chat: ChatSummary): string => {
     const m = chat.lastMessage;
@@ -243,6 +245,7 @@ export function Chat() {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 12px 10px' }}>
             <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary)', paddingLeft: 6 }}>Чаты</span>
+            {allowGeneral && (
             <div style={{ position: 'relative' }}>
               <button onClick={() => setPlusOpen(o => !o)} title='Новый чат'
                 style={{
@@ -260,6 +263,7 @@ export function Chat() {
                 </div>
               )}
             </div>
+            )}
           </div>
           <div style={{ padding: '0 12px 10px' }}>
             <input type='text' value={search} onChange={e => setSearch(e.target.value)} placeholder='Найти'

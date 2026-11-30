@@ -106,15 +106,16 @@ async function attachmentsFor(messageIds: string[]) {
   });
 }
 
-// Проверка доступа к чату: участник ИЛИ (для общего/поддержки) любой с canAccessChat
+// Проверка доступа к чату: поддержка — по флагу canAccessSupportChat, остальные — canAccessChat + членство
 async function canAccessChat(chatId: string, req: AuthRequest): Promise<boolean> {
+  const chat = await prisma.chat.findUnique({ where: { id: chatId }, select: { type: true } });
+  if (chat?.type === 'support') return req.user?.canAccessSupportChat !== false;
   if (req.user?.canAccessChat === false) return false;
   const member = await prisma.chatMember.findUnique({
     where: { chatId_userId: { chatId, userId: req.user!.id } },
   });
   if (member) return true;
-  const chat = await prisma.chat.findUnique({ where: { id: chatId }, select: { type: true } });
-  return chat?.type === 'global' || chat?.type === 'support';
+  return chat?.type === 'global';
 }
 
 // Загрузка сообщений чата с пагинацией (beforeId/afterId — курсоры; after — не раньше очистки «у себя»)
@@ -226,10 +227,10 @@ function broadcastMessage(chatId: string, userIds: string[], action: string, pay
 
 // Мои чаты: общий и поддержка сверху, остальные по активности
 router.get('/chats', async (req: AuthRequest, res) => {
-  if (req.user?.canAccessChat === false) {
-    return res.status(403).json({ error: 'Доступ к чату запрещён' });
-  }
   const userId = req.user!.id;
+  // Раздельные флаги: общий/личные/группы — canAccessChat, поддержка — canAccessSupportChat
+  const allowGeneral = req.user?.canAccessChat !== false;
+  const allowSupport = req.user?.canAccessSupportChat !== false;
   const global = await ensureGlobalChat();
   const support = await ensureSupportChat();
   // Гарантируем членство в общем чате и поддержке (на случай появления пользователя после создания чатов)
@@ -250,6 +251,10 @@ router.get('/chats', async (req: AuthRequest, res) => {
   for (const m of memberships) {
     const s = await chatSummary(m.chatId, userId);
     if (!s) continue;
+    // Фильтр по раздельным флагам доступа
+    if (s.type === 'support') {
+      if (!allowSupport) continue;
+    } else if (!allowGeneral) continue;
     // Клиентам (не сотрудникам) не показываем переписки с другими клиентами
     if (!staff && (s.type === 'direct' || s.type === 'group')) {
       let hasNonStaff = false;
