@@ -88,7 +88,8 @@ export function LinkifyText({ text, style, linkStyle }: LinkifyTextProps) {
         subResult.push(...processUrls(plainText.slice(segLastIndex, tagMatch.index)));
       }
       const prefix = tagMatch[1]; // символ перед «#» (пустой в начале строки)
-      const id = tagMatch[2];
+      const marker = tagMatch[2]; // «#» или «№»
+      const id = tagMatch[3];
       if (prefix) subResult.push(prefix);
       subResult.push(
         <a
@@ -108,7 +109,7 @@ export function LinkifyText({ text, style, linkStyle }: LinkifyTextProps) {
             navigate(`/tasks/${id}`);
           }}
         >
-          #{id}
+          {marker.trim()}{id}
         </a>
       );
       segLastIndex = tagMatch.index + tagMatch[0].length;
