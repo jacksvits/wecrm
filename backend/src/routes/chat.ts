@@ -925,17 +925,18 @@ supportTokenRouter.get('/support/thread', async (req, res) => {
 supportTokenRouter.post('/support/reply', async (req, res) => {
   try {
     if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
-    const { chatId, content, attachmentIds } = z.object({
+    const { chatId, content, attachmentIds, replyToId } = z.object({
       chatId: z.string().min(1),
       content: z.string().max(2000).default(''),
       attachmentIds: z.array(z.string()).optional(),
+      replyToId: z.string().optional(),
     }).parse(req.body);
     if (!content.trim() && !attachmentIds?.length) return res.status(400).json({ error: 'Пустой ответ' });
     const chat = await prisma.chat.findFirst({ where: { id: chatId, type: 'support' } });
     if (!chat) return res.status(404).json({ error: 'Обращение не найдено' });
     const supportUser = await ensureSupportUser();
     const message = await prisma.chatMessage.create({
-      data: { content: content || '📎 Вложение', chatId: chat.id, authorId: supportUser.id },
+      data: { content: content || '📎 Вложение', chatId: chat.id, authorId: supportUser.id, replyToId: replyToId || null },
       include: messageInclude,
     });
     if (attachmentIds?.length) {

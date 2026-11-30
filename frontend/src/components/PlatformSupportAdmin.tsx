@@ -26,6 +26,11 @@ export function PlatformSupportAdmin() {
   const [sending, setSending] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<Array<{ id: string; originalName?: string; mimeType?: string; path: string }>>([]);
   const [uploading, setUploading] = useState(false);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [error, setError] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -94,13 +99,46 @@ export function PlatformSupportAdmin() {
     setUploading(false);
   };
 
+  const toggleRecording = async () => {
+    if (recording) {
+      mediaRecorderRef.current?.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = e => chunks.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        setRecording(false);
+        if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        if (blob.size < 200) return;
+        setUploading(true);
+        try {
+          const file = new File([blob], `Голосовое сообщение (${new Date().toLocaleString('ru')}).webm`, { type: blob.type });
+          const uploaded = await api.uploads.upload(file, 'chat', 'new', 'file');
+          setPendingAttachments(prev => [...prev, uploaded]);
+        } catch { /* тихо */ }
+        setUploading(false);
+      };
+      mediaRecorderRef.current = rec;
+      rec.start();
+      setRecording(true);
+      setRecordingSec(0);
+      recordTimerRef.current = setInterval(() => setRecordingSec(x => x + 1), 1000);
+    } catch { /* нет доступа к микрофону */ }
+  };
+
   const send = async () => {
     if (!slug || !active || (!text.trim() && !pendingAttachments.length)) return;
     setSending(true);
     try {
-      await api.platformSupport.reply(slug, active.chatId, text.trim(), pendingAttachments.map(a => a.id));
+      await api.platformSupport.reply(slug, active.chatId, text.trim(), pendingAttachments.map(a => a.id), replyTo?.id);
       setText('');
       setPendingAttachments([]);
+      setReplyTo(null);
       await loadThread(slug, active.chatId);
       await loadThreads(slug);
     } catch (err: any) {
@@ -191,13 +229,25 @@ export function PlatformSupportAdmin() {
             const fromSupport = m.author?.name === 'Поддержка WeLANS';
             return (
               <div key={m.id} style={{ display: 'flex', justifyContent: fromSupport ? 'flex-end' : 'flex-start', marginBottom: 10 }}>
-                <div style={{
-                  maxWidth: '70%', background: fromSupport
-                    ? 'linear-gradient(135deg, #34c759 0%, #248a3d 100%)'
-                    : 'var(--bg-card)',
-                  color: fromSupport ? '#fff' : 'var(--text-primary)',
-                  borderRadius: 12, padding: '8px 12px 6px',
-                }}>
+                <div
+                  onClick={() => !fromSupport && setReplyTo(m)}
+                  title={fromSupport ? undefined : 'Ответить на это сообщение'}
+                  style={{
+                    maxWidth: '70%', background: fromSupport
+                      ? 'linear-gradient(135deg, #34c759 0%, #248a3d 100%)'
+                      : 'var(--bg-card)',
+                    color: fromSupport ? '#fff' : 'var(--text-primary)',
+                    borderRadius: 12, padding: '8px 12px 6px',
+                    cursor: fromSupport ? 'default' : 'pointer',
+                  }}>
+                  {m.replyTo && (
+                    <div style={{
+                      background: fromSupport ? 'rgba(255,255,255,0.18)' : 'var(--bg-input)',
+                      borderRadius: 10, padding: '4px 10px', marginBottom: 6, fontSize: 12, opacity: 0.9,
+                    }}>
+                      <b>{m.replyTo.author?.name}</b>: {(m.replyTo.content || '').replace(/<[^>]+>/g, ' ').slice(0, 80)}
+                    </div>
+                  )}
                   <div style={{ fontSize: 14, lineHeight: 1.45, wordBreak: 'break-word' }}>{m.content}</div>
                   {(m.attachments || []).length > 0 && (
                     <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -226,6 +276,19 @@ export function PlatformSupportAdmin() {
             );
           })}
         </div>
+        {replyTo && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', flexShrink: 0,
+            borderTop: '1px solid var(--border-color)', background: 'var(--bg-hover)',
+          }}>
+            <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
+              <b>Ответить: {(replyTo.author?.name || '')}</b>
+              <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{(replyTo.content || '').replace(/<[^>]+>/g, ' ')}</div>
+            </div>
+            <button onClick={() => setReplyTo(null)}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 15 }}>✕</button>
+          </div>
+        )}
         {pendingAttachments.length > 0 && (
           <div style={{ display: 'flex', gap: 6, padding: '6px 12px 0', flexWrap: 'wrap', flexShrink: 0 }}>
             {pendingAttachments.map(a => (
@@ -249,6 +312,13 @@ export function PlatformSupportAdmin() {
             +
             <input type='file' multiple style={{ display: 'none' }} onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
           </label>
+          <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
+            style={{
+              background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '6px 4px 0',
+              color: recording ? '#ff3b30' : 'var(--text-muted)',
+            }}>
+            {recording ? `⏺ ${recordingSec}с` : '🎤'}
+          </button>
           <textarea
             value={text}
             onChange={e => setText(e.target.value)}
