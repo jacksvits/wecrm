@@ -253,6 +253,14 @@ export function TaskList() {
     }
   }, [isMobile]);
 
+  const [statusMenuFor, setStatusMenuFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!statusMenuFor) return;
+    const close = () => setStatusMenuFor(null);
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, [statusMenuFor]);
+
   const getStatusLabel = (name: string) =>
     statuses.find((s) => s.name === name)?.label || name;
   const getStatusStyle = (name: string) => {
@@ -533,6 +541,8 @@ export function TaskList() {
               <div style={{ display: "flex", gap: 4, flexShrink: 0, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                 {" "}
                 <span
+                  onClick={(e) => { e.stopPropagation(); setStatusMenuFor(statusMenuFor === task.id ? null : task.id); }}
+                  title="Сменить статус"
                   style={{
                     padding: "2px 8px",
                     borderRadius: 10,
@@ -540,9 +550,55 @@ export function TaskList() {
                     background: st.bg,
                     color: st.text,
                     whiteSpace: "nowrap",
+                    cursor: "pointer",
+                    position: "relative",
                   }}
                 >
                   {getStatusLabel(task.status)}
+                  {statusMenuFor === task.id && (
+                    <span
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        position: "absolute",
+                        top: "110%",
+                        right: 0,
+                        zIndex: 60,
+                        background: "var(--bg-card)",
+                        border: "1px solid var(--border-color)",
+                        borderRadius: 10,
+                        padding: "4px 0",
+                        minWidth: 160,
+                        boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+                        display: "flex",
+                        flexDirection: "column",
+                      }}
+                    >
+                      {(statuses as any[]).filter((x) => x.isActive !== false).map((x) => (
+                        <span
+                          key={x.name}
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            setStatusMenuFor(null);
+                            try {
+                              await api.tasks.update(task.id, { status: x.name });
+                              loadTasks();
+                            } catch { /* тихо */ }
+                          }}
+                          style={{
+                            padding: "7px 12px",
+                            fontSize: 12,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                            background: x.name === task.status ? "var(--bg-hover)" : "transparent",
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-hover)")}
+                          onMouseLeave={(e) => (e.currentTarget.style.background = x.name === task.status ? "var(--bg-hover)" : "transparent")}
+                        >
+                          {x.label}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </span>{" "}
                 <span
                   style={{
