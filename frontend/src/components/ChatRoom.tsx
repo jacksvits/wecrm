@@ -78,7 +78,10 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const [forwardChats, setForwardChats] = useState<ChatSummary[]>([]);
   const [reminderFor, setReminderFor] = useState<ChatMessage | null>(null);
   const [reminderAt, setReminderAt] = useState<string>('');
-  const [recentTasks, setRecentTasks] = useState<Task[]>([]);
+  const [taskPickerOpen, setTaskPickerOpen] = useState(false);
+  const [taskList, setTaskList] = useState<Task[]>([]);
+  const [taskFilter, setTaskFilter] = useState('');
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 
   // Голосовые сообщения
   const [recording, setRecording] = useState(false);
@@ -93,6 +96,16 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const skipNextScroll = useRef(false);
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSent = useRef(0);
+
+  // Закрытие меню вложений по клику вне
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest?.('[data-attach-menu]')) setAttachMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [attachMenuOpen]);
 
   // Закрытие меню сообщения и панели реакций по клику вне них
   useEffect(() => {
@@ -181,13 +194,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
     }, [chat.id, user?.id]);
   useRealtime(['chat'], handleSse);
 
-  // Подсказки тегов: до 5 открытых задач для вставки #номера
-  useEffect(() => {
-    api.tasks.list('status=open')
-      .then(ts => setRecentTasks((ts || []).slice(0, 5)))
-      .catch(() => {});
-  }, []);
-
   // Автопрочтение открытого чата (по фокусу окна, с задержкой)
   const scheduleMarkRead = useCallback(() => {
     if (readTimer.current) clearTimeout(readTimer.current);
@@ -253,6 +259,21 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const handleDelete = async (msg: ChatMessage) => {
     setMenuFor(null);
     try { await api.chat.delete(msg.id); } catch { /* тихо */ }
+  };
+
+  const openTaskPicker = async () => {
+    setTaskPickerOpen(true);
+    setTaskFilter('');
+    try { setTaskList(await api.tasks.list('status=open')); } catch { setTaskList([]); }
+  };
+
+  const sendTaskMessage = async (t: Task) => {
+    setTaskPickerOpen(false);
+    try {
+      await api.chat.sendTo(chat.id, { content: `#${t.id} ${t.title}` });
+    } catch (e: any) {
+      window.alert('Не удалось отправить: ' + (e?.message || 'ошибка'));
+    }
   };
 
   const openForward = async (msg: ChatMessage) => {
@@ -752,26 +773,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         </div>
       )}
 
-      {/* Подсказки о тегах задач */}
-      {!editing && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '2px 16px 4px', flexShrink: 0 }}>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            💡 <b>#309</b> или <b>№309</b> — станет ссылкой на задачу
-          </span>
-          {recentTasks.map(t => (
-            <button key={t.id} type='button' onClick={() => setText(prev => (prev ? prev + ' ' : '') + `#${t.id} `)}
-              title={t.title}
-              style={{
-                background: 'var(--bg-input)', border: '1px solid var(--border-color)', borderRadius: 10,
-                padding: '2px 8px', fontSize: 11, cursor: 'pointer', color: 'var(--text-secondary)',
-                maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}>
-              #{t.id} {t.title}
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* Композер (как в обсуждениях задач) */}
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, padding: '8px 12px', flexShrink: 0 }}>
         <div style={{
@@ -785,6 +786,10 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           <input type='file' multiple style={{ display: 'none' }}
             onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
         </label>
+        {isStaff && (
+          <button title='Отправить номер задачи' onClick={openTaskPicker}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, fontWeight: 700, color: 'var(--accent-color)', padding: '2px 4px 4px' }}>#</button>
+        )}
         <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
           <textarea
             ref={textareaRef}
@@ -827,17 +832,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             </div>
           )}
         </div>
-        <button title='Опрос' onClick={() => setPollComposer({ question: '', options: ['', ''], multiple: false })}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '2px 3px 4px' }}>📊</button>
-        <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
-          style={{
-            background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '2px 3px 4px',
-            color: recording ? '#ff3b30' : 'var(--text-muted)',
-          }}>
-          {recording ? `⏺ ${recordingSec}с` : '🎤'}
-        </button>
-        <button title='Видеокружок' onClick={() => setVideoReplyFor({ id: 'new' } as ChatMessage)}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '2px 3px 4px' }}>🎥</button>
         <button onClick={() => (editing ? handleEditSave() : doSend())}
           disabled={sending || uploading || (!text.trim() && !pendingAttachments.length && !pollComposer)}
           title={editing ? 'Сохранить' : 'Отправить'}
@@ -848,6 +842,23 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           }}>
           ➤
         </button>
+        <div data-attach-menu style={{ position: 'relative', flexShrink: 0 }}>
+          <button title='Ещё' onClick={() => setAttachMenuOpen(o => !o)}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '2px 4px 4px' }}>⋯</button>
+          {attachMenuOpen && (
+            <div style={{
+              position: 'absolute', bottom: '110%', right: 0, zIndex: 40, background: 'var(--bg-card)',
+              border: '1px solid var(--border-color)', borderRadius: 12, padding: '6px 0', minWidth: 200,
+              boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+            }}>
+              <div onClick={() => { setAttachMenuOpen(false); toggleRecording(); }} style={attachItem}>
+                {recording ? `⏺ Остановить запись (${recordingSec}с)` : '🎤 Голосовое сообщение'}
+              </div>
+              <div onClick={() => { setAttachMenuOpen(false); setVideoReplyFor({ id: 'new' } as ChatMessage); }} style={attachItem}>🎥 Видеокружок</div>
+              <div onClick={() => { setAttachMenuOpen(false); setPollComposer({ question: '', options: ['', ''], multiple: false }); }} style={attachItem}>📊 Опрос</div>
+            </div>
+          )}
+        </div>
         </div>
       </div>
 
@@ -942,6 +953,35 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         </div>
       )}
 
+      {/* Выбор задачи для отправки #номера */}
+      {taskPickerOpen && (
+        <div style={modalOverlay} onClick={() => setTaskPickerOpen(false)}>
+          <div style={{ ...modalBox, maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+            <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 10 }}>Отправить номер задачи</div>
+            <input autoFocus value={taskFilter} onChange={e => setTaskFilter(e.target.value)} placeholder='Поиск по задачам…' style={modalInput} />
+            <div style={{ maxHeight: 320, overflowY: 'auto' }} className='no-scrollbar'>
+              {taskList.filter(t => !taskFilter || t.title.toLowerCase().includes(taskFilter.toLowerCase()) || String(t.id).includes(taskFilter)).length === 0 && (
+                <div style={{ padding: 12, fontSize: 13, color: 'var(--text-muted)' }}>Открытых задач не найдено</div>
+              )}
+              {taskList
+                .filter(t => !taskFilter || t.title.toLowerCase().includes(taskFilter.toLowerCase()) || String(t.id).includes(taskFilter))
+                .map(t => (
+                  <div key={t.id} onClick={() => sendTaskMessage(t)}
+                    style={{ padding: '9px 6px', cursor: 'pointer', borderRadius: 8, display: 'flex', gap: 8, alignItems: 'baseline' }}
+                    onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                    onMouseLeave={e => (e.currentTarget.style.background = '')}>
+                    <span style={{ color: 'var(--accent-color)', fontWeight: 700, fontSize: 13, flexShrink: 0 }}>#{t.id}</span>
+                    <span style={{ fontSize: 14, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
+                  </div>
+                ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+              <button onClick={() => setTaskPickerOpen(false)} style={modalBtnSecondary}>Отмена</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {videoReplyFor && (
         <VideoNoteRecorder
           isDark={isDark}
@@ -973,6 +1013,10 @@ function chatDisplayName(chat: ChatSummary, myId?: string): string {
 function chatTitle(chat: ChatSummary): string {
   return chatDisplayName(chat, undefined);
 }
+
+const attachItem: React.CSSProperties = {
+  padding: '9px 14px', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', color: 'var(--text-primary)',
+};
 
 function MenuItem({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
