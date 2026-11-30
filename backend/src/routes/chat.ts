@@ -865,6 +865,170 @@ function supportTokenOk(req: any): boolean {
   return !!token && req.get('x-support-token') === token;
 }
 
+// ===== Служебные операции платформы в тредах поддержки (зеркало функций чата) =====
+
+// Реакция на сообщение обращения
+supportTokenRouter.post('/support/react', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const { chatId, messageId, emoji } = z.object({
+      chatId: z.string().min(1),
+      messageId: z.string().min(1),
+      emoji: z.string().min(1).max(10),
+    }).parse(req.body);
+    const message = await prisma.chatMessage.findFirst({ where: { id: messageId, chatId, deletedAt: null } });
+    if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
+    const supportUser = await ensureSupportUser();
+    const existing = await prisma.chatReaction.findFirst({ where: { messageId, userId: supportUser.id, emoji } });
+    if (existing) await prisma.chatReaction.delete({ where: { id: existing.id } });
+    else await prisma.chatReaction.create({ data: { messageId, userId: supportUser.id, emoji } });
+    const updated = await prisma.chatMessage.findUnique({ where: { id: messageId }, include: messageInclude });
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
+    broadcastMessage(chatId, memberIds, 'update_reaction', { message: { ...updated, attachments: await attachmentsFor([messageId]).then(a => a.filter(x => x.entityId === messageId)) } });
+    res.json(updated);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Редактирование сообщения поддержки
+supportTokenRouter.patch('/support/message', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const { chatId, messageId, content } = z.object({
+      chatId: z.string().min(1),
+      messageId: z.string().min(1),
+      content: z.string().min(1).max(2000),
+    }).parse(req.body);
+    const supportUser = await ensureSupportUser();
+    const message = await prisma.chatMessage.findFirst({ where: { id: messageId, chatId, authorId: supportUser.id, deletedAt: null } });
+    if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
+    const updated = await prisma.chatMessage.update({
+      where: { id: messageId },
+      data: { content, editedAt: new Date() },
+      include: messageInclude,
+    });
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
+    broadcastMessage(chatId, memberIds, 'edit_message', { message: { ...updated, attachments: await attachmentsFor([messageId]).then(a => a.filter(x => x.entityId === messageId)) } });
+    res.json(updated);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Удаление сообщения поддержки (мягкое)
+supportTokenRouter.post('/support/delete', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const { chatId, messageId } = z.object({ chatId: z.string().min(1), messageId: z.string().min(1) }).parse(req.body);
+    const supportUser = await ensureSupportUser();
+    const message = await prisma.chatMessage.findFirst({ where: { id: messageId, chatId, authorId: supportUser.id, deletedAt: null } });
+    if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
+    await prisma.chatMessage.update({ where: { id: messageId }, data: { deletedAt: new Date(), content: '[удалено]' } });
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
+    broadcastMessage(chatId, memberIds, 'delete_message', { chatId, messageId });
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Закреп/откреп в треде поддержки
+supportTokenRouter.post('/support/pin', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const { chatId, messageId } = z.object({ chatId: z.string().min(1), messageId: z.string().min(1) }).parse(req.body);
+    const chat = await prisma.chat.findFirst({ where: { id: chatId, type: 'support' } });
+    const message = await prisma.chatMessage.findFirst({ where: { id: messageId, chatId, deletedAt: null } });
+    if (!chat || !message) return res.status(404).json({ error: 'Не найдено' });
+    const unpin = chat.pinnedMessageId === messageId;
+    await prisma.chat.update({ where: { id: chatId }, data: { pinnedMessageId: unpin ? null : messageId } });
+    const pinnedMessage = unpin ? null : await prisma.chatMessage.findUnique({ where: { id: messageId }, include: { author: { select: { id: true, name: true } } } });
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
+    broadcastMessage(chatId, memberIds, 'chat_pinned', { chatId, pinnedMessage });
+    res.json({ pinnedMessage });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Сообщение обращения -> задача в CRM тенанта (автор — служебная поддержка)
+supportTokenRouter.post('/support/task', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const { chatId, messageId } = z.object({ chatId: z.string().min(1), messageId: z.string().min(1) }).parse(req.body);
+    const message = await prisma.chatMessage.findFirst({ where: { id: messageId, chatId, deletedAt: null }, include: { author: true } });
+    if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
+    const supportUser = await ensureSupportUser();
+    const plain = message.content.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const title = (plain.length > 100 ? plain.slice(0, 100) + '…' : plain) || 'Обращение в поддержку';
+    const task = await prisma.task.create({
+      data: {
+        title,
+        description: `Обращение в поддержку от ${message.author?.name || 'пользователя'}:\n\n${message.content}`,
+        status: 'open',
+        priority: 'medium',
+        creatorId: supportUser.id,
+      },
+    });
+    const attachments = await prisma.fileAttachment.findMany({ where: { entityType: 'chat', entityId: message.id } });
+    for (const att of attachments) {
+      await prisma.fileAttachment.create({
+        data: { filename: att.filename, originalName: att.originalName, mimeType: att.mimeType, size: att.size, path: att.path, entityType: 'task', entityId: task.id, authorId: supportUser.id },
+      });
+    }
+    await prisma.activity.create({ data: { action: 'created', entity: 'task', entityId: task.id, userId: supportUser.id } });
+    res.status(201).json({ taskId: task.id });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Напоминание из сообщения обращения (напомнить платформе перезвонить/проверить)
+supportTokenRouter.post('/support/reminder', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const { chatId, messageId, remindAt } = z.object({
+      chatId: z.string().min(1),
+      messageId: z.string().min(1),
+      remindAt: z.string().datetime(),
+    }).parse(req.body);
+    const message = await prisma.chatMessage.findFirst({ where: { id: messageId, chatId, deletedAt: null }, include: { author: true } });
+    if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
+    const supportUser = await ensureSupportUser();
+    const plain = message.content.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const title = (plain.length > 80 ? plain.slice(0, 80) + '…' : plain) || 'Напоминание из поддержки';
+    const reminder = await prisma.reminder.create({
+      data: {
+        title,
+        content: `Из обращения в поддержку (${message.author?.name || 'пользователь'}):\n\n${message.content}`,
+        remindAt: new Date(remindAt),
+        userId: supportUser.id,
+      },
+    });
+    res.status(201).json({ id: reminder.id });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Отметка прочтения треда (клиент прочитал ответ — для ✓✓ у платформы)
+supportTokenRouter.post('/support/read', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const { chatId } = z.object({ chatId: z.string().min(1) }).parse(req.body);
+    const supportUser = await ensureSupportUser();
+    await prisma.chatMember.upsert({
+      where: { chatId_userId: { chatId, userId: supportUser.id } },
+      update: { lastReadAt: new Date() },
+      create: { chatId, userId: supportUser.id, lastReadAt: new Date() },
+    });
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // Список обращений в поддержку (для админки платформы) — по одному треду на пользователя
 supportTokenRouter.get('/support/threads', async (req, res) => {
   try {
@@ -905,16 +1069,27 @@ supportTokenRouter.get('/support/thread', async (req, res) => {
   try {
     if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
     const chatId = String(req.query.chatId || '');
-    const chat = await prisma.chat.findFirst({ where: { id: chatId, type: 'support' }, include: { members: { include: { user: { select: { id: true, name: true, email: true } } } } } });
+    const chat = await prisma.chat.findFirst({
+      where: { id: chatId, type: 'support' },
+      include: {
+        members: { include: { user: { select: { id: true, name: true, email: true } } } },
+        pinnedMessage: { include: { author: { select: { id: true, name: true } } } },
+      },
+    });
     if (!chat) return res.status(404).json({ error: 'Обращение не найдено' });
     const { messages } = await loadMessages(chat.id);
+    const supportUserRow = await prisma.user.findUnique({ where: { email: 'support@platform.welans.local' } });
+    const memberReads = await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true, lastReadAt: true } });
     const tenant = currentTenant();
     res.json({
       tenant: tenant ? (tenant.isMain ? 'main' : tenant.slug) : 'main',
       tenantName: tenant?.name || '',
       chatId: chat.id,
       user: chat.members[0]?.user || null,
+      pinnedMessage: chat.pinnedMessage,
       messages,
+      supportUserId: supportUserRow?.id || null,
+      reads: memberReads,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });

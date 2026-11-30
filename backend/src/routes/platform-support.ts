@@ -81,6 +81,34 @@ router.get('/thread', requirePlatformAdmin, async (req, res) => {
   }
 });
 
+// Универсальный прокси операций платформы в тредах поддержки
+function proxyOp(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', suffix: string) {
+  router[method.toLowerCase() as 'get' | 'post' | 'patch' | 'delete'](`/${suffix}`, requirePlatformAdmin, async (req, res) => {
+    try {
+      const slug = String((req.query.slug || req.body?.slug) || '');
+      if (!slug) return res.status(400).json({ error: 'Не указана организация' });
+      const query = Object.entries(req.query)
+        .filter(([k]) => k !== 'slug')
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+        .join('&');
+      const path = `/api/chat/support/${suffix}${query ? `?${query}` : ''}`;
+      const init: RequestInit | undefined = method === 'GET' || method === 'DELETE'
+        ? undefined
+        : { method, body: JSON.stringify(req.body) };
+      res.json(await callTenant(slug, path, init));
+    } catch (err: any) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+}
+proxyOp('POST', 'react');
+proxyOp('PATCH', 'message');
+proxyOp('POST', 'delete');
+proxyOp('POST', 'pin');
+proxyOp('POST', 'task');
+proxyOp('POST', 'reminder');
+proxyOp('POST', 'read');
+
 // Ответ платформы в конкретное обращение
 router.post('/reply', requirePlatformAdmin, async (req, res) => {
   try {
