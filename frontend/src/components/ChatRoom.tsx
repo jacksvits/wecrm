@@ -558,17 +558,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {/* Подшапка: «печатает…» */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 12px', minHeight: 30, flexShrink: 0 }}>
-        <div style={{ flex: 1, fontSize: 12, color: 'var(--accent-color)', minHeight: 16 }}>
-          {typingUsers.length > 0 && (
-            <span>
-              {typingUsers.map(t => t.name).join(', ')} {typingUsers.length === 1 ? 'печатает' : 'печатают'}…
-            </span>
-          )}
-        </div>
-      </div>
-
       {/* Панель закреплённого сообщения */}
       {pinned && (
         <div style={{
@@ -776,6 +765,13 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         </div>
       )}
 
+      {/* «Печатает…» — тонкая строка над полем ввода */}
+      {typingUsers.length > 0 && (
+        <div style={{ padding: '0 18px 2px', fontSize: 12, color: 'var(--accent-color)', flexShrink: 0 }}>
+          {typingUsers.map(t => t.name).join(', ')} {typingUsers.length === 1 ? 'печатает' : 'печатают'}…
+        </div>
+      )}
+
       {/* Композер (как в обсуждениях задач) */}
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, padding: '8px 12px', flexShrink: 0 }}>
         <div style={{
@@ -784,7 +780,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           background: 'var(--bg-input)', padding: '4px 8px 4px 12px', minWidth: 0,
         }}>
         <label title='Прикрепить файл'
-          style={{ fontSize: 22, fontWeight: 300, cursor: 'pointer', color: 'var(--text-muted)', padding: '0 2px', userSelect: 'none' }}>
+          style={{ fontSize: 19, fontWeight: 300, lineHeight: 1, cursor: 'pointer', color: 'var(--text-muted)', padding: '0 2px', userSelect: 'none' }}>
           +
           <input type='file' multiple style={{ display: 'none' }}
             onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
