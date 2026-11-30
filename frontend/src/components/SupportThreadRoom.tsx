@@ -357,9 +357,12 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
                               <img src={a.path} alt={a.originalName} style={{ maxWidth: 220, maxHeight: 220, borderRadius: 10, display: 'block' }} />
                             </a>
                           ))}
-                          {(msg.attachments || []).filter(a => (a.mimeType || '').startsWith('video/')).map(a => (a.path.includes('/video_notes/') || ((a.originalName || a.filename || '').startsWith('video_note')))
-                            ? <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer' style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.18)', color: '#fff', borderRadius: 10, padding: '4px 10px', fontSize: 13, textDecoration: 'none', width: 'fit-content' }}>🎥 Видеокружок</a>
-                            : <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />)}
+                          {(msg.attachments || []).filter(a => (a.path || '').includes('/video_notes/') || ((a.originalName || a.filename || '') as string).startsWith('video_note')).map(a => (
+                        <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer' style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.18)', color: '#fff', borderRadius: 10, padding: '4px 10px', fontSize: 13, textDecoration: 'none', width: 'fit-content' }}>🎥 Видеокружок</a>
+                      ))}
+                      {(msg.attachments || []).filter(a => (a.mimeType || '').startsWith('video/') && !(a.path || '').includes('/video_notes/') && !((a.originalName || a.filename || '') as string).startsWith('video_note')).map(a => (
+                        <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />
+                      ))}
                           {(msg.attachments || []).filter(a => (a.mimeType || '').startsWith('audio/')).map(a => (
                             <audio key={a.id} src={a.path} controls style={{ maxWidth: '100%', minWidth: 200 }} />
                           ))}

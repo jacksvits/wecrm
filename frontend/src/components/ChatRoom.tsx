@@ -475,13 +475,18 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   };
 
   // Вспомогательные элементы рендера
+  // Видеокружки распознаём по имени/пути независимо от MIME (у части файлов text/plain)
+  const isVideoNote = (a: any) => (a.path || '').includes('/video_notes/') || ((a.originalName || a.filename || '') as string).startsWith('video_note');
+
   const renderAttachments = (msg: ChatMessage) => {
     const atts = msg.attachments || [];
     if (!atts.length) return null;
-    const images = atts.filter(a => (a.mimeType || '').startsWith('image/'));
-    const videos = atts.filter(a => (a.mimeType || '').startsWith('video/'));
-    const audios = atts.filter(a => (a.mimeType || '').startsWith('audio/'));
-    const files = atts.filter(a => !images.includes(a) && !videos.includes(a) && !audios.includes(a));
+    const videoNotes = atts.filter(isVideoNote);
+    const rest = atts.filter(a => !videoNotes.includes(a));
+    const images = rest.filter(a => (a.mimeType || '').startsWith('image/'));
+    const videos = rest.filter(a => (a.mimeType || '').startsWith('video/'));
+    const audios = rest.filter(a => (a.mimeType || '').startsWith('audio/'));
+    const files = rest.filter(a => !images.includes(a) && !videos.includes(a) && !audios.includes(a));
     return (
       <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
         {images.length > 0 && (
@@ -493,16 +498,15 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             ))}
           </div>
         )}
-        {videos.map(a => a.path.includes('/video_notes/') || ((a.originalName || a.filename || '').startsWith('video_note'))
-          ? (
-            <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer'
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.18)', color: '#fff', borderRadius: 10, padding: '4px 10px', fontSize: 13, textDecoration: 'none', width: 'fit-content' }}>
-              🎥 Видеокружок
-            </a>
-          )
-          : (
-            <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />
-          ))}
+        {videoNotes.map(a => (
+          <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer'
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.18)', color: '#fff', borderRadius: 10, padding: '4px 10px', fontSize: 13, textDecoration: 'none', width: 'fit-content' }}>
+            🎥 Видеокружок
+          </a>
+        ))}
+        {videos.map(a => (
+          <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />
+        ))}
         {audios.map(a => (
           <audio key={a.id} src={a.path} controls style={{ maxWidth: '100%', minWidth: 220 }} />
         ))}
