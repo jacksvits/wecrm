@@ -724,7 +724,7 @@ function UserInfoModal({ user, meId, onlineIds, lastSeenAt, onClose, onOpenDirec
     api.users.list().then(all => setDetails(all.find(u => u.id === user.id) || null)).catch(() => {});
   }, [user.id]);
 
-  const roleName = details && typeof details.role !== 'string' && details.role ? (details.role as any).name : '';
+  const roleName = details && typeof details.role !== 'string' && details.role ? ((details.role as any).label || (details.role as any).name || '') : '';
 
   return (
     <div style={overlay} onClick={onClose}>

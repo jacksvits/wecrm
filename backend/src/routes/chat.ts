@@ -163,7 +163,7 @@ async function chatSummary(chatId: string, userId: string) {
     where: { id: chatId },
     include: {
       members: {
-        include: { user: { select: { id: true, name: true, avatar: true, email: true, lastActiveAt: true, role: { select: { name: true } } } } },
+        include: { user: { select: { id: true, name: true, avatar: true, email: true, lastActiveAt: true, role: { select: { label: true } } } } },
         orderBy: { joinedAt: 'asc' },
       },
       messages: {
@@ -193,7 +193,7 @@ async function chatSummary(chatId: string, userId: string) {
     createdById: chat.createdById,
     members: visibleMembers.map(m => ({
       user: { id: m.user.id, name: m.user.name, avatar: m.user.avatar, lastActiveAt: (m.user as any).lastActiveAt },
-      roleName: (m.user as any).role?.name || '',
+      roleName: (m.user as any).role?.label || '',
       lastReadAt: m.lastReadAt,
       mutedUntil: m.mutedUntil,
     })),
