@@ -55,27 +55,40 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
   res.json(tenants.map(t => ({ ...t, url: tenantUrl(t.slug) })));
 });
 
-// Переписка поддержки организации
-router.get('/thread', requirePlatformAdmin, async (req, res) => {
+// Список обращений в поддержку организации
+router.get('/threads', requirePlatformAdmin, async (req, res) => {
   const slug = String(req.query.slug || '');
   if (!slug) return res.status(400).json({ error: 'Не указана организация' });
   try {
-    res.json(await callTenant(slug, '/api/chat/support/thread'));
+    res.json(await callTenant(slug, '/api/chat/support/threads'));
   } catch (err: any) {
     res.status(502).json({ error: err.message });
   }
 });
 
-// Ответ платформы в чат поддержки организации
+// Переписка конкретного обращения
+router.get('/thread', requirePlatformAdmin, async (req, res) => {
+  const slug = String(req.query.slug || '');
+  const chatId = String(req.query.chatId || '');
+  if (!slug || !chatId) return res.status(400).json({ error: 'Не указана организация или обращение' });
+  try {
+    res.json(await callTenant(slug, `/api/chat/support/thread?chatId=${encodeURIComponent(chatId)}`));
+  } catch (err: any) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+// Ответ платформы в конкретное обращение
 router.post('/reply', requirePlatformAdmin, async (req, res) => {
   try {
-    const { slug, content } = z.object({
+    const { slug, chatId, content } = z.object({
       slug: z.string().min(1),
+      chatId: z.string().min(1),
       content: z.string().min(1).max(2000),
     }).parse(req.body);
     res.json(await callTenant(slug, '/api/chat/support/reply', {
       method: 'POST',
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ chatId, content }),
     }));
   } catch (err: any) {
     res.status(400).json({ error: err.message });

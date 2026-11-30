@@ -39,23 +39,20 @@ async function ensureGlobalChat() {
   return chat;
 }
 
-// Чат поддержки платформы: один на организацию, участники — все с доступом к чату;
-// создаётся лениво при первом обращении
-async function ensureSupportChat() {
-  let chat = await prisma.chat.findFirst({ where: { type: 'support' } });
-  if (chat) return chat;
-  const users = await prisma.user.findMany({ include: { role: true } });
-  const eligible = users.filter(u => {
-    const role = typeof u.role === 'string' ? null : u.role;
-    return role?.canAccessChat !== false;
-  });
-  chat = await prisma.chat.create({
-    data: {
-      type: 'support',
-      title: 'Поддержка WeLANS',
-      members: { create: eligible.map(u => ({ userId: u.id })) },
-    },
-  });
+// Чат поддержки платформы: индивидуальный тред на пользователя.
+// Видят только сам пользователь и админ платформы (через токен-роуты).
+async function ensureSupportChat(userId: string) {
+  let chat = await prisma.chat.findFirst({ where: { type: 'support', members: { some: { userId } } } });
+  if (!chat) {
+    chat = await prisma.chat.create({
+      data: {
+        type: 'support',
+        title: 'Поддержка WeLANS',
+        createdById: userId,
+        members: { create: [{ userId }] },
+      },
+    });
+  }
   return chat;
 }
 
@@ -109,7 +106,12 @@ async function attachmentsFor(messageIds: string[]) {
 // Проверка доступа к чату: поддержка — по флагу canAccessSupportChat, остальные — canAccessChat + членство
 async function canAccessChat(chatId: string, req: AuthRequest): Promise<boolean> {
   const chat = await prisma.chat.findUnique({ where: { id: chatId }, select: { type: true } });
-  if (chat?.type === 'support') return req.user?.canAccessSupportChat !== false;
+  if (chat?.type === 'support') {
+    const member = await prisma.chatMember.findUnique({
+      where: { chatId_userId: { chatId, userId: req.user!.id } },
+    });
+    return !!member;
+  }
   if (req.user?.canAccessChat === false) return false;
   const member = await prisma.chatMember.findUnique({
     where: { chatId_userId: { chatId, userId: req.user!.id } },
@@ -232,8 +234,8 @@ router.get('/chats', async (req: AuthRequest, res) => {
   const allowGeneral = req.user?.canAccessChat !== false;
   const allowSupport = req.user?.canAccessSupportChat !== false;
   const global = await ensureGlobalChat();
-  const support = await ensureSupportChat();
-  // Гарантируем членство в общем чате и поддержке (на случай появления пользователя после создания чатов)
+  const support = await ensureSupportChat(userId);
+  // Гарантируем членство в общем чате и в собственном треде поддержки
   for (const cid of [global.id, support.id]) {
     await prisma.chatMember.upsert({
       where: { chatId_userId: { chatId: cid, userId } },
@@ -844,17 +846,54 @@ function supportTokenOk(req: any): boolean {
   return !!token && req.get('x-support-token') === token;
 }
 
-// Переписка поддержки (для админки платформы)
+// Список обращений в поддержку (для админки платформы) — по одному треду на пользователя
+supportTokenRouter.get('/support/threads', async (req, res) => {
+  try {
+    if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
+    const chats = await prisma.chat.findMany({
+      where: { type: 'support' },
+      include: {
+        members: { include: { user: { select: { id: true, name: true, email: true } } } },
+        messages: { where: { deletedAt: null }, orderBy: { createdAt: 'desc' }, take: 1, include: { author: { select: { id: true, name: true } } } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    const tenant = currentTenant();
+    res.json({
+      tenant: tenant ? (tenant.isMain ? 'main' : tenant.slug) : 'main',
+      tenantName: tenant?.name || '',
+      threads: chats
+        .map(c => ({
+          chatId: c.id,
+          user: c.members[0]?.user || null,
+          lastMessage: c.messages[0] || null,
+        }))
+        .filter(t => t.user)
+        .sort((a, b) => {
+          const ta = a.lastMessage ? new Date(a.lastMessage.createdAt).getTime() : 0;
+          const tb = b.lastMessage ? new Date(b.lastMessage.createdAt).getTime() : 0;
+          return tb - ta;
+        }),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Переписка конкретного обращения (для админки платформы)
 supportTokenRouter.get('/support/thread', async (req, res) => {
   try {
     if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
-    const chat = await ensureSupportChat();
+    const chatId = String(req.query.chatId || '');
+    const chat = await prisma.chat.findFirst({ where: { id: chatId, type: 'support' }, include: { members: { include: { user: { select: { id: true, name: true, email: true } } } } } });
+    if (!chat) return res.status(404).json({ error: 'Обращение не найдено' });
     const { messages } = await loadMessages(chat.id);
     const tenant = currentTenant();
     res.json({
       tenant: tenant ? (tenant.isMain ? 'main' : tenant.slug) : 'main',
       tenantName: tenant?.name || '',
       chatId: chat.id,
+      user: chat.members[0]?.user || null,
       messages,
     });
   } catch (err: any) {
@@ -862,12 +901,13 @@ supportTokenRouter.get('/support/thread', async (req, res) => {
   }
 });
 
-// Ответ платформы: сообщение от имени «Поддержка WeLANS»
+// Ответ платформы: сообщение от имени «Поддержка WeLANS» в конкретное обращение
 supportTokenRouter.post('/support/reply', async (req, res) => {
   try {
     if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
-    const { content } = z.object({ content: z.string().min(1).max(2000) }).parse(req.body);
-    const chat = await ensureSupportChat();
+    const { chatId, content } = z.object({ chatId: z.string().min(1), content: z.string().min(1).max(2000) }).parse(req.body);
+    const chat = await prisma.chat.findFirst({ where: { id: chatId, type: 'support' } });
+    if (!chat) return res.status(404).json({ error: 'Обращение не найдено' });
     const supportUser = await ensureSupportUser();
     const message = await prisma.chatMessage.create({
       data: { content, chatId: chat.id, authorId: supportUser.id },
