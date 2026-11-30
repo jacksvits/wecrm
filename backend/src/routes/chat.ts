@@ -230,25 +230,20 @@ router.get('/chats', async (req: AuthRequest, res) => {
     return res.status(403).json({ error: 'Доступ к чату запрещён' });
   }
   const userId = req.user!.id;
-  await ensureGlobalChat();
-  await ensureSupportChat();
+  const global = await ensureGlobalChat();
+  const support = await ensureSupportChat();
+  // Гарантируем членство в общем чате и поддержке (на случай появления пользователя после создания чатов)
+  for (const cid of [global.id, support.id]) {
+    await prisma.chatMember.upsert({
+      where: { chatId_userId: { chatId: cid, userId } },
+      update: {},
+      create: { chatId: cid, userId },
+    });
+  }
   const memberships = await prisma.chatMember.findMany({
     where: { userId },
     select: { chatId: true },
   });
-  // Пользователи без членства (свежие) — добавляем в общий чат и поддержку
-  if (memberships.length === 0) {
-    const global = await ensureGlobalChat();
-    const support = await ensureSupportChat();
-    await prisma.chatMember.createMany({
-      data: [
-        { chatId: global.id, userId },
-        { chatId: support.id, userId },
-      ],
-      skipDuplicates: true,
-    });
-    memberships.push({ chatId: global.id }, { chatId: support.id });
-  }
   const staff = await isStaffUser(userId);
   const q = ((req.query.q as string) || '').trim().toLowerCase();
   const summaries = [];
