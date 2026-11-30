@@ -493,7 +493,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             ))}
           </div>
         )}
-        {videos.map(a => a.path.includes('/video_notes/')
+        {videos.map(a => a.path.includes('/video_notes/') || ((a.originalName || a.filename || '').startsWith('video_note'))
           ? (
             <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer'
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.18)', color: '#fff', borderRadius: 10, padding: '4px 10px', fontSize: 13, textDecoration: 'none', width: 'fit-content' }}>
