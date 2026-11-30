@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 
 // Модалка записи видеокружочка (как в Telegram): круглое превью с камеры,
-// запись до 60 секунд, по остановке — отправка файла через onSend
+// запись до 60 секунд, по остановке — отправка файла через onSend.
+// Кнопка ⟳ переключает камеру (фронталка ↔ основная) — до и во время записи,
+// на телефонах заметно удобнее, чем начинать запись заново
 export function VideoNoteRecorder({ isDark, onSend, onClose }: {
   isDark: boolean;
   onSend: (file: File) => Promise<void>;
@@ -10,20 +12,41 @@ export function VideoNoteRecorder({ isDark, onSend, onClose }: {
   const videoRef = useRef<HTMLVideoElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
+  const facingRef = useRef<'user' | 'environment'>('user');
   const [sec, setSec] = useState(0);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [facing, setFacing] = useState<'user' | 'environment'>('user');
+  const [switching, setSwitching] = useState(false);
+  const [canSwitch, setCanSwitch] = useState(false);
 
   useEffect(() => {
-    let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
+    let cancelled = false;
+
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 640 }, audio: true });
-        if (videoRef.current) videoRef.current.srcObject = stream;
+        // Сколько камер есть вообще — если одна, кнопку переключения не показываем
+        try {
+          const devs = await navigator.mediaDevices.enumerateDevices();
+          setCanSwitch(devs.filter(d => d.kind === 'videoinput').length > 1);
+        } catch { setCanSwitch(true); }
+
+        const vs = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 640, facingMode: 'user' }, audio: false });
+        const as = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (cancelled) { vs.getTracks().forEach(t => t.stop()); as.getTracks().forEach(t => t.stop()); return; }
+        audioStreamRef.current = as;
+        // Поток для записи: видео + аудио в одном объекте, чтобы MediaRecorder писал оба
+        vs.getAudioTracks().forEach(t => vs.removeTrack(t));
+        as.getAudioTracks().forEach(t => vs.addTrack(t));
+        streamRef.current = vs;
+        if (videoRef.current) videoRef.current.srcObject = vs;
+
         const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus') ? 'video/webm;codecs=vp9,opus'
           : MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : '';
-        const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+        const rec = new MediaRecorder(vs, mime ? { mimeType: mime } : undefined);
         recorderRef.current = rec;
         rec.ondataavailable = e => { if (e.data.size) chunksRef.current.push(e.data); };
         rec.start(250);
@@ -33,7 +56,7 @@ export function VideoNoteRecorder({ isDark, onSend, onClose }: {
         }), 1000);
         rec.onstop = async () => {
           if (timer) clearInterval(timer);
-          stream?.getTracks().forEach(t => t.stop());
+          streamRef.current?.getTracks().forEach(t => t.stop());
           const type = rec.mimeType || 'video/webm';
           const blob = new Blob(chunksRef.current, { type });
           if (!blob.size) { setError('Запись пуста'); return; }
@@ -51,11 +74,33 @@ export function VideoNoteRecorder({ isDark, onSend, onClose }: {
       }
     })();
     return () => {
+      cancelled = true;
       if (timer) clearInterval(timer);
       try { if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop(); } catch { /* ignore */ }
-      stream?.getTracks().forEach(t => t.stop());
+      streamRef.current?.getTracks().forEach(t => t.stop());
     };
   }, []);
+
+  // Переключение камеры: заменяем видеотрек в потоке записи — запись продолжается
+  const switchCamera = async () => {
+    const next: 'user' | 'environment' = facingRef.current === 'user' ? 'environment' : 'user';
+    if (switching || !streamRef.current) return;
+    setSwitching(true);
+    try {
+      const fresh = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 640, facingMode: { ideal: next } }, audio: false });
+      const newTrack = fresh.getVideoTracks()[0];
+      const old = streamRef.current.getVideoTracks()[0];
+      if (old) { streamRef.current.removeTrack(old); old.stop(); }
+      streamRef.current.addTrack(newTrack);
+      if (videoRef.current) videoRef.current.srcObject = streamRef.current;
+      facingRef.current = next;
+      setFacing(next);
+    } catch (e: any) {
+      if (e?.name === 'NotAllowedError') setError('Нет доступа к камере');
+    } finally {
+      setSwitching(false);
+    }
+  };
 
   const overlay: React.CSSProperties = {
     position: 'fixed', inset: 0, zIndex: 1000,
@@ -67,12 +112,28 @@ export function VideoNoteRecorder({ isDark, onSend, onClose }: {
     background: 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)',
     color: '#fff', fontSize: 15, fontWeight: 600,
   };
+  const switchBtn: React.CSSProperties = {
+    position: 'absolute', top: 12, right: 12,
+    width: 40, height: 40, borderRadius: '50%',
+    background: 'rgba(0,0,0,0.55)', border: '1px solid rgba(255,255,255,0.35)',
+    color: '#fff', fontSize: 18, cursor: 'pointer',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    opacity: switching ? 0.5 : 1,
+  };
 
   return (
     <div style={overlay} onClick={() => !sending && onClose()}>
       <div onClick={e => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-        <video ref={videoRef} autoPlay muted playsInline
-          style={{ width: 260, height: 260, borderRadius: '50%', objectFit: 'cover', background: '#000', boxShadow: '0 8px 32px rgba(0,0,0,0.5)' }} />
+        <div style={{ position: 'relative' }}>
+          <video ref={videoRef} autoPlay muted playsInline
+            style={{ width: 260, height: 260, borderRadius: '50%', objectFit: 'cover', background: '#000', boxShadow: '0 8px 32px rgba(0,0,0,0.5)' }} />
+          {canSwitch && !error && (
+            <button title={facing === 'user' ? 'Переключить на заднюю камеру' : 'Переключить на фронтальную камеру'}
+              onClick={switchCamera} disabled={switching} style={switchBtn}>
+              {switching ? '…' : '⟳'}
+            </button>
+          )}
+        </div>
         {error ? <div style={{ color: '#ff6b6b', fontSize: 14 }}>{error}</div> : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <span style={{ color: '#fff', fontSize: 14, fontVariantNumeric: 'tabular-nums' }}>{sec} / 60</span>
