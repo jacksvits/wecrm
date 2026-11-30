@@ -804,7 +804,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           background: 'var(--bg-input)', padding: '7px 8px 7px 12px', minWidth: 0,
         }}>
         <label title='Прикрепить файл'
-          style={{ fontSize: 19, fontWeight: 300, lineHeight: 1, cursor: 'pointer', color: 'var(--text-muted)', padding: '0 2px', userSelect: 'none' }}>
+          style={{ fontSize: 19, fontWeight: 300, lineHeight: 1, cursor: 'pointer', color: 'var(--accent-color)', padding: '0 2px', userSelect: 'none' }}>
           +
           <input type='file' multiple style={{ display: 'none' }}
             onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
