@@ -870,7 +870,8 @@ supportTokenRouter.get('/support/threads', async (req, res) => {
           user: c.members[0]?.user || null,
           lastMessage: c.messages[0] || null,
         }))
-        .filter(t => t.user)
+        // пустые треды (пользователь открыл чат, но не писал) не показываем
+        .filter(t => t.user && t.lastMessage)
         .sort((a, b) => {
           const ta = a.lastMessage ? new Date(a.lastMessage.createdAt).getTime() : 0;
           const tb = b.lastMessage ? new Date(b.lastMessage.createdAt).getTime() : 0;
