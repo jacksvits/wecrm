@@ -23,10 +23,10 @@ interface ChatRoomProps {
 const PAGE_SIZE = 10;
 const TYPING_TTL_MS = 3000;
 
-// Формат времени сообщения: «23:24»
+// Формат времени сообщения: «05.10.2026 13:23»
 const formatTime = (date: string) => {
   const d = new Date(date);
-  return d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+  return `${d.toLocaleDateString('ru')} ${d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}`;
 };
 
 // Метка разделителя дня: «Сегодня», «Вчера», «12 ноября»
@@ -473,9 +473,16 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             ))}
           </div>
         )}
-        {videos.map(a => (
-          <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />
-        ))}
+        {videos.map(a => a.path.includes('/video_notes/')
+          ? (
+            <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer'
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.18)', color: '#fff', borderRadius: 10, padding: '4px 10px', fontSize: 13, textDecoration: 'none', width: 'fit-content' }}>
+              🎥 Видеокружок
+            </a>
+          )
+          : (
+            <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />
+          ))}
         {audios.map(a => (
           <audio key={a.id} src={a.path} controls style={{ maxWidth: '100%', minWidth: 220 }} />
         ))}
@@ -602,10 +609,8 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             ? 'var(--bg-input)'
             : isMe
               ? 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)'
-              : isSupport
-                ? 'linear-gradient(135deg, #34c759 0%, #248a3d 100%)'
-                : 'var(--bg-card)';
-          const textColor = !msg.deletedAt && (isMe || isSupport) ? '#fff' : 'var(--text-primary)';
+              : 'linear-gradient(135deg, #4ec93c 0%, #2c9c1f 100%)';
+          const textColor = msg.deletedAt ? 'var(--text-primary)' : '#fff';
 
           return (
             <div key={msg.id} id={`chat-msg-${msg.id}`}>
@@ -641,8 +646,8 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                   }}>
                     {msg.replyTo && (
                       <div style={{
-                        borderLeft: '3px solid var(--accent-color)', padding: '2px 8px', marginBottom: 6,
-                        fontSize: 12, opacity: 0.8, borderRadius: 4,
+                        background: 'rgba(255,255,255,0.18)', borderRadius: 10, padding: '5px 10px', marginBottom: 6,
+                        fontSize: 12, opacity: 0.95, color: '#fff',
                       }}>
                         <b>{msg.replyTo.author?.name}</b>: {(msg.replyTo.content || '').replace(/<[^>]+>/g, ' ').slice(0, 80)}
                       </div>
@@ -675,64 +680,50 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                     <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 4, fontSize: 11, opacity: 0.65, marginTop: 2 }}>
                       {msg.editedAt && !msg.deletedAt && <span>ред. ·</span>}
                       {formatTime(msg.createdAt)}
-                      {renderReceipts(msg)}
                     </div>
                   </div>
 
-                  {/* Действия при наведении */}
-                  {!msg.deletedAt && (
-                    <div data-msg-actions style={{ display: 'flex', gap: 2, opacity: 0.9, marginBottom: 4, position: 'relative' }}>
-                      <button title='Реакция'
-                        onClick={() => setShowReactsFor(showReactsFor === msg.id ? null : msg.id)}
-                        style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, width: 26, height: 26, cursor: 'pointer', fontSize: 13 }}>🙂</button>
-                      <button title='Ответить' onClick={() => setReplyTo(msg)}
-                        style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, width: 26, height: 26, cursor: 'pointer', fontSize: 13 }}>↩</button>
-                      <button title='Ещё' onClick={() => setMenuFor(menuFor === msg.id ? null : msg.id)}
-                        style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, width: 26, height: 26, cursor: 'pointer', fontSize: 13 }}>⋯</button>
-                      {/* Панель реакций */}
-                      {showReactsFor === msg.id && (
-                        <div style={{
-                          position: 'absolute', bottom: '100%', zIndex: 25, background: 'var(--bg-card)',
-                          border: '1px solid var(--border-color)', borderRadius: 14, padding: '4px 8px', display: 'flex', gap: 4,
-                          boxShadow: '0 6px 20px rgba(0,0,0,0.25)', marginBottom: 4,
-                        }}>
-                          {REACTION_EMOJIS.map(e => (
-                            <span key={e} onClick={() => handleReact(msg.id, e)}
-                              style={{ cursor: 'pointer', fontSize: 17, padding: '0 3px' }}>{e}</span>
-                          ))}
-                        </div>
-                      )}
+              </div>
+              {!msg.deletedAt && (
+                <div data-msg-actions style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap', position: 'relative', alignSelf: isMe ? 'flex-end' : 'flex-start' }}>
+                  <button onClick={() => setReplyTo(msg)} style={underBtn}>Ответить</button>
+                  <button title='Реакция' onClick={() => setShowReactsFor(showReactsFor === msg.id ? null : msg.id)} style={underBtn}>🙂</button>
+                  <button title='Ещё' onClick={() => setMenuFor(menuFor === msg.id ? null : msg.id)} style={underBtn}>⋯</button>
+                  {isMe && renderReceipts(msg)}
+                  {isMe && (
+                    <button onClick={() => handleDelete(msg)} style={{ ...underBtn, color: '#ff3b30' }}>Удалить</button>
+                  )}
 
-                      {/* Меню сообщения */}
-                      {menuFor === msg.id && (
-                        <div style={{
-                          position: 'absolute', zIndex: 26, background: 'var(--bg-card)', border: '1px solid var(--border-color)',
-                          borderRadius: 10, padding: '6px 0', minWidth: 190, boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
-                          [isMe ? 'right' : 'left']: 0, top: '100%', marginTop: 2,
-                        } as any}>
-                          {isMe && (
-                            <MenuItem onClick={() => handleEditStart(msg)}>✏️ Редактировать</MenuItem>
-                          )}
-                          {isStaff && (
-                            <MenuItem onClick={() => handlePin(msg)}>📌 Закрепить / открепить</MenuItem>
-                          )}
-                          <MenuItem onClick={() => openForward(msg)}>↪ Переслать</MenuItem>
-                          {isStaff && (
-                            <MenuItem onClick={() => doTaskFromMessage(msg)}>✅ Сделать задачей</MenuItem>
-                          )}
-                          <MenuItem onClick={() => openReminder(msg)}>⏰ Напомнить</MenuItem>
-                          <MenuItem onClick={() => {
-                            setMenuFor(null);
-                            navigator.clipboard?.writeText(msg.content.replace(/<[^>]+>/g, ' ')).catch(() => {});
-                          }}>📋 Копировать текст</MenuItem>
-                          {isMe && (
-                            <MenuItem onClick={() => handleDelete(msg)}>🗑 Удалить</MenuItem>
-                          )}
-                        </div>
-                      )}
+                  {/* Панель реакций */}
+                  {showReactsFor === msg.id && (
+                    <div style={{ position: 'absolute', bottom: '110%', left: 0, zIndex: 25, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 14, padding: '4px 8px', display: 'flex', gap: 4, boxShadow: '0 6px 20px rgba(0,0,0,0.25)' }}>
+                      {REACTION_EMOJIS.map(e => (
+                        <span key={e} onClick={() => handleReact(msg.id, e)} style={{ cursor: 'pointer', fontSize: 17, padding: '0 3px' }}>{e}</span>
+                      ))}
                     </div>
                   )}
-              </div>
+
+                  {/* Меню сообщения */}
+                  {menuFor === msg.id && (
+                    <div style={{ position: 'absolute', top: '110%', left: 0, zIndex: 26, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '6px 0', minWidth: 190, boxShadow: '0 8px 24px rgba(0,0,0,0.25)' } as any}>
+                      {isMe && (
+                        <MenuItem onClick={() => handleEditStart(msg)}>✏️ Редактировать</MenuItem>
+                      )}
+                      {isStaff && (
+                        <MenuItem onClick={() => handlePin(msg)}>📌 Закрепить / открепить</MenuItem>
+                      )}
+                      <MenuItem onClick={() => openForward(msg)}>↪ Переслать</MenuItem>
+                      {isStaff && (
+                        <MenuItem onClick={() => doTaskFromMessage(msg)}>✅ Сделать задачей</MenuItem>
+                      )}
+                      <MenuItem onClick={() => {
+                        setMenuFor(null);
+                        navigator.clipboard?.writeText(msg.content.replace(/<[^>]+>/g, ' ')).catch(() => {});
+                      }}>📋 Копировать текст</MenuItem>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
           );
@@ -1013,6 +1004,11 @@ function chatDisplayName(chat: ChatSummary, myId?: string): string {
 function chatTitle(chat: ChatSummary): string {
   return chatDisplayName(chat, undefined);
 }
+
+const underBtn: React.CSSProperties = {
+  background: 'var(--bg-input)', border: '1px solid var(--border-color)', borderRadius: 14,
+  padding: '4px 12px', fontSize: 13, cursor: 'pointer', color: 'var(--text-primary)',
+};
 
 const attachItem: React.CSSProperties = {
   padding: '9px 14px', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', color: 'var(--text-primary)',
