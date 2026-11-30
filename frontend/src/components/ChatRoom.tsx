@@ -590,7 +590,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
       {/* Область сообщений */}
       <div ref={scrollRef} onScroll={handleScroll}
         className={'no-scrollbar' + (wallpaper ? ' chat-wallpaper' : '')}
-        style={{ flex: 1, overflowY: 'auto', padding: '8px 4%' }}>
+        style={{ flex: 1, overflowY: 'auto', padding: '8px 16px' }}>
         {loading && (
           <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, padding: 20 }}>Загрузка…</div>
         )}
@@ -779,19 +779,19 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
       {/* Композер (как в обсуждениях задач) */}
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, padding: '8px 12px', flexShrink: 0 }}>
         <div style={{
-          flex: 1, display: 'flex', alignItems: 'flex-end', gap: 4,
+          flex: 1, display: 'flex', alignItems: 'center', gap: 4,
           border: '1px solid var(--border-color)', borderRadius: 22,
-          background: 'var(--bg-input)', padding: '6px 8px 6px 12px', minWidth: 0,
+          background: 'var(--bg-input)', padding: '4px 8px 4px 12px', minWidth: 0,
         }}>
         <label title='Прикрепить файл'
-          style={{ fontSize: 22, fontWeight: 300, cursor: 'pointer', color: 'var(--text-muted)', padding: '0 2px 2px', userSelect: 'none' }}>
+          style={{ fontSize: 22, fontWeight: 300, cursor: 'pointer', color: 'var(--text-muted)', padding: '0 2px', userSelect: 'none' }}>
           +
           <input type='file' multiple style={{ display: 'none' }}
             onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
         </label>
         {isStaff && (
           <button title='Отправить номер задачи' onClick={openTaskPicker}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, fontWeight: 700, color: 'var(--accent-color)', padding: '2px 4px 4px' }}>#</button>
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, fontWeight: 700, color: 'var(--accent-color)', padding: '0 4px' }}>#</button>
         )}
         <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
           <textarea
@@ -808,7 +808,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             placeholder={editing ? 'Отредактируйте сообщение…' : 'Написать сообщение…'}
             rows={Math.min(4, Math.max(1, text.split('\n').length))}
             style={{
-              width: '100%', resize: 'none', padding: '6px 4px', borderRadius: 0,
+              width: '100%', resize: 'none', padding: '4px 2px', borderRadius: 0,
               border: 'none', background: 'transparent',
               color: 'var(--text-primary)', fontSize: 14, fontFamily: 'inherit', outline: 'none',
               boxSizing: 'border-box', maxHeight: 110, lineHeight: 1.4,
@@ -837,7 +837,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         </div>
         <div data-attach-menu style={{ position: 'relative', flexShrink: 0 }}>
           <button title='Ещё' onClick={() => setAttachMenuOpen(o => !o)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '2px 4px 4px' }}>⋯</button>
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '0 4px' }}>⋯</button>
           {attachMenuOpen && (
             <div style={{
               position: 'absolute', bottom: '110%', right: 0, zIndex: 40, background: 'var(--bg-card)',
@@ -857,7 +857,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           title={editing ? 'Сохранить' : 'Отправить'}
           style={{
             background: 'none', border: 'none', cursor: 'pointer', fontSize: 17,
-            color: 'var(--text-muted)', flexShrink: 0, padding: '2px 4px 4px',
+            color: 'var(--text-muted)', flexShrink: 0, padding: '0 4px',
             opacity: sending || uploading ? 0.5 : 1,
           }}>
           ➤
