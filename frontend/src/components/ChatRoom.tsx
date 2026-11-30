@@ -83,7 +83,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const [taskPickerOpen, setTaskPickerOpen] = useState(false);
   const [taskList, setTaskList] = useState<Task[]>([]);
   const [taskFilter, setTaskFilter] = useState('');
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 
   // Голосовые сообщения
   const [recording, setRecording] = useState(false);
@@ -98,16 +97,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const skipNextScroll = useRef(false);
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSent = useRef(0);
-
-  // Закрытие меню вложений по клику вне
-  useEffect(() => {
-    if (!attachMenuOpen) return;
-    const close = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest?.('[data-attach-menu]')) setAttachMenuOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [attachMenuOpen]);
 
   // Закрытие меню сообщения и панели реакций по клику вне них
   useEffect(() => {
@@ -804,6 +793,8 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           <button title='Отправить номер задачи' onClick={openTaskPicker}
             style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, fontWeight: 700, color: 'var(--accent-color)', padding: '0 4px' }}>#</button>
         )}
+        <button title='Опрос' onClick={() => setPollComposer({ question: '', options: ['', ''], multiple: false })}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 4px', color: 'var(--text-muted)' }}>📊</button>
         <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
           <textarea
             ref={textareaRef}
@@ -846,23 +837,12 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             </div>
           )}
         </div>
-        <div data-attach-menu style={{ position: 'relative', flexShrink: 0 }}>
-          <button title='Ещё' onClick={() => setAttachMenuOpen(o => !o)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '0 4px' }}>⋯</button>
-          {attachMenuOpen && (
-            <div style={{
-              position: 'absolute', bottom: '110%', right: 0, zIndex: 40, background: 'var(--bg-card)',
-              border: '1px solid var(--border-color)', borderRadius: 12, padding: '6px 0', minWidth: 200,
-              boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
-            }}>
-              <div onClick={() => { setAttachMenuOpen(false); toggleRecording(); }} style={attachItem}>
-                {recording ? `⏺ Остановить запись (${recordingSec}с)` : '🎤 Голосовое сообщение'}
-              </div>
-              <div onClick={() => { setAttachMenuOpen(false); setVideoReplyFor({ id: 'new' } as ChatMessage); }} style={attachItem}>🎥 Видеокружок</div>
-              <div onClick={() => { setAttachMenuOpen(false); setPollComposer({ question: '', options: ['', ''], multiple: false }); }} style={attachItem}>📊 Опрос</div>
-            </div>
-          )}
-        </div>
+        <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 4px', color: recording ? '#ff3b30' : 'var(--text-muted)' }}>
+          {recording ? `⏺ ${recordingSec}с` : '🎤'}
+        </button>
+        <button title='Видеокружок' onClick={() => setVideoReplyFor({ id: 'new' } as ChatMessage)}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 2px 0 4px', color: 'var(--text-muted)' }}>🎥</button>
         <button onClick={() => (editing ? handleEditSave() : doSend())}
           disabled={sending || uploading || (!text.trim() && !pendingAttachments.length && !pollComposer)}
           title={editing ? 'Сохранить' : 'Отправить'}
@@ -1037,10 +1017,6 @@ function chatTitle(chat: ChatSummary): string {
 const underBtn: React.CSSProperties = {
   background: 'var(--bg-input)', border: '1px solid var(--border-color)', borderRadius: 14,
   padding: '4px 12px', fontSize: 13, cursor: 'pointer', color: 'var(--text-primary)',
-};
-
-const attachItem: React.CSSProperties = {
-  padding: '9px 14px', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', color: 'var(--text-primary)',
 };
 
 function MenuItem({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
