@@ -1101,6 +1101,13 @@ router.delete('/:id', async (req: AuthRequest, res) => {
     where: { id: req.params.id },
     data: { deletedAt: new Date(), content: '[удалено]' },
   });
+  // Реальное время: сообщение исчезает у всех участников чата без перезагрузки
+  if (message.chatId) {
+    const memberIds = (await prisma.chatMember.findMany({ where: { chatId: message.chatId }, select: { userId: true } })).map(m => m.userId);
+    broadcastToUsers('chat', memberIds.length ? memberIds : [req.user!.id], { action: 'delete_message', chatId: message.chatId, messageId: message.id });
+  } else {
+    broadcast('chat', { action: 'delete_message', chatId: null, messageId: message.id });
+  }
   res.json({ success: true });
 });
 

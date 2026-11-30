@@ -168,6 +168,8 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         setMessages(prev => prev.some(x => x.id === m.id) ? prev : [...prev, m]);
         onChatEvent?.({ type: 'message', chatId: chat.id, message: m });
         scheduleMarkRead();
+      } else if (a === 'delete_message' && event.chatId === chat.id) {
+        setMessages(prev => prev.map(x => (x.id === event.messageId ? { ...x, deletedAt: new Date().toISOString(), content: '[удалено]' } : x)));
       } else if ((a === 'edit_message' || a === 'update_reaction' || a === 'update_poll') && event.message?.chatId === chat.id) {
         setMessages(prev => prev.map(x => (x.id === event.message.id ? { ...event.message } : x)));
         if (a === 'edit_message') onChatEvent?.({ type: 'edited', chatId: chat.id, message: event.message });
@@ -258,6 +260,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
 
   const handleDelete = async (msg: ChatMessage) => {
     setMenuFor(null);
+    setMessages(prev => prev.map(x => (x.id === msg.id ? { ...x, deletedAt: new Date().toISOString(), content: '[удалено]' } : x)));
     try { await api.chat.delete(msg.id); } catch { /* тихо */ }
   };
 

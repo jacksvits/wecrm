@@ -79,7 +79,7 @@ export function Chat() {
 
   // Обновление списка при изменениях в чатах
   const handleListSse = useCallback((event: any) => {
-    if (['chats_changed', 'new_message', 'edit_message', 'chat_pinned'].includes(event.action)) {
+    if (['chats_changed', 'new_message', 'edit_message', 'chat_pinned', 'delete_message'].includes(event.action)) {
       loadChats();
     }
   }, [loadChats]);
