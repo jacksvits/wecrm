@@ -445,6 +445,23 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
     broadcastMessage(chatId, memberIds, 'new_message', { message: full });
     notifyChatMembers(chat, full, req.user!.id, mentionIds || []).catch(() => {});
 
+    // Обращение в поддержку: звук/пуш/пилюля для ролей с флагом «Все запросы тех. поддержки»
+    if (chat.type === 'support') {
+      const flagUsers = await prisma.user.findMany({
+        where: { role: { canSeeAllSupportTickets: true }, id: { not: req.user!.id } },
+        select: { id: true },
+      });
+      const flagIds = flagUsers.map(u => u.id).filter(id => !memberIds.includes(id));
+      if (flagIds.length) {
+        broadcastToUsers('chat', flagIds, { action: 'new_message', message: full });
+        const authorName = full.author?.name || 'Пользователь';
+        const body = (full.content || '').length > 100 ? full.content.slice(0, 100) + '...' : (full.content || 'Вложение');
+        for (const uid of flagIds) {
+          sendPushToUser(uid, { title: `${authorName} → поддержка`, body, url: '/platform/support-chats', kind: 'chat' }, 'chat').catch(() => {});
+        }
+      }
+    }
+
     res.status(201).json(full);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -908,16 +925,28 @@ supportTokenRouter.get('/support/thread', async (req, res) => {
 supportTokenRouter.post('/support/reply', async (req, res) => {
   try {
     if (!supportTokenOk(req)) return res.status(401).json({ error: 'Неверный токен' });
-    const { chatId, content } = z.object({ chatId: z.string().min(1), content: z.string().min(1).max(2000) }).parse(req.body);
+    const { chatId, content, attachmentIds } = z.object({
+      chatId: z.string().min(1),
+      content: z.string().max(2000).default(''),
+      attachmentIds: z.array(z.string()).optional(),
+    }).parse(req.body);
+    if (!content.trim() && !attachmentIds?.length) return res.status(400).json({ error: 'Пустой ответ' });
     const chat = await prisma.chat.findFirst({ where: { id: chatId, type: 'support' } });
     if (!chat) return res.status(404).json({ error: 'Обращение не найдено' });
     const supportUser = await ensureSupportUser();
     const message = await prisma.chatMessage.create({
-      data: { content, chatId: chat.id, authorId: supportUser.id },
+      data: { content: content || '📎 Вложение', chatId: chat.id, authorId: supportUser.id },
       include: messageInclude,
     });
+    if (attachmentIds?.length) {
+      await prisma.fileAttachment.updateMany({
+        where: { id: { in: attachmentIds }, entityType: 'chat' },
+        data: { entityId: message.id },
+      });
+    }
+    const msgAttachments = await prisma.fileAttachment.findMany({ where: { entityType: 'chat', entityId: message.id } });
     const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
-    broadcastMessage(chat.id, memberIds, 'new_message', { message: { ...message, attachments: [] } });
+    broadcastMessage(chat.id, memberIds, 'new_message', { message: { ...message, attachments: msgAttachments } });
     for (const uid of memberIds) {
       if (uid === supportUser.id) continue;
       sendPushToUser(uid, { title: 'Поддержка WeLANS', body: content.length > 100 ? content.slice(0, 100) + '...' : content, url: '/', kind: 'chat' }, 'chat').catch(() => {});

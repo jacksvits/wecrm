@@ -24,6 +24,8 @@ export function PlatformSupportAdmin() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<Array<{ id: string; originalName?: string; mimeType?: string; path: string }>>([]);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -79,12 +81,26 @@ export function PlatformSupportAdmin() {
     if (slug) loadThread(slug, t.chatId);
   };
 
+  const handleFiles = async (files: FileList | null) => {
+    if (!files) return;
+    setUploading(true);
+    for (const file of Array.from(files)) {
+      try {
+        const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file';
+        const uploaded = await api.uploads.upload(file, 'chat', 'new', kind);
+        setPendingAttachments(prev => [...prev, uploaded]);
+      } catch { /* тихо */ }
+    }
+    setUploading(false);
+  };
+
   const send = async () => {
-    if (!slug || !active || !text.trim()) return;
+    if (!slug || !active || (!text.trim() && !pendingAttachments.length)) return;
     setSending(true);
     try {
-      await api.platformSupport.reply(slug, active.chatId, text.trim());
+      await api.platformSupport.reply(slug, active.chatId, text.trim(), pendingAttachments.map(a => a.id));
       setText('');
+      setPendingAttachments([]);
       await loadThread(slug, active.chatId);
       await loadThreads(slug);
     } catch (err: any) {
@@ -183,13 +199,56 @@ export function PlatformSupportAdmin() {
                   borderRadius: 12, padding: '8px 12px 6px',
                 }}>
                   <div style={{ fontSize: 14, lineHeight: 1.45, wordBreak: 'break-word' }}>{m.content}</div>
+                  {(m.attachments || []).length > 0 && (
+                    <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {(m.attachments || []).filter(a => (a.mimeType || '').startsWith('image/')).map(a => (
+                        <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer'>
+                          <img src={a.path} alt={a.originalName} style={{ maxWidth: 260, maxHeight: 260, borderRadius: 10, display: 'block' }} />
+                        </a>
+                      ))}
+                      {(m.attachments || []).filter(a => (a.mimeType || '').startsWith('video/')).map(a => (
+                        <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />
+                      ))}
+                      {(m.attachments || []).filter(a => (a.mimeType || '').startsWith('audio/')).map(a => (
+                        <audio key={a.id} src={a.path} controls style={{ maxWidth: '100%', minWidth: 200 }} />
+                      ))}
+                      {(m.attachments || []).filter(a => !(a.mimeType || '').startsWith('image/') && !(a.mimeType || '').startsWith('video/') && !(a.mimeType || '').startsWith('audio/')).map(a => (
+                        <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer'
+                          style={{ color: fromSupport ? '#fff' : 'var(--accent-color)', fontSize: 13, wordBreak: 'break-all' }}>
+                          📎 {a.originalName || a.filename}
+                        </a>
+                      ))}
+                    </div>
+                  )}
                   <div style={{ fontSize: 11, opacity: 0.65, marginTop: 2, textAlign: 'right' }}>{formatTime(m.createdAt)}</div>
                 </div>
               </div>
             );
           })}
         </div>
-        <div style={{ display: 'flex', gap: 8, padding: 10, borderTop: '1px solid var(--border-color)', flexShrink: 0 }}>
+        {pendingAttachments.length > 0 && (
+          <div style={{ display: 'flex', gap: 6, padding: '6px 12px 0', flexWrap: 'wrap', flexShrink: 0 }}>
+            {pendingAttachments.map(a => (
+              <div key={a.id} style={{ position: 'relative' }}>
+                {(a.mimeType || '').startsWith('image/') ? (
+                  <img src={a.path} alt='' style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8 }} />
+                ) : (
+                  <div style={{ padding: '5px 9px', background: 'var(--bg-input)', borderRadius: 8, fontSize: 12, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    📎 {a.originalName}
+                  </div>
+                )}
+                <button onClick={() => setPendingAttachments(prev => prev.filter(x => x.id !== a.id))}
+                  style={{ position: 'absolute', top: -6, right: -6, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '50%', width: 18, height: 18, fontSize: 10, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8, padding: 10, borderTop: '1px solid var(--border-color)', flexShrink: 0, alignItems: 'flex-end' }}>
+          <label title='Прикрепить файл'
+            style={{ fontSize: 22, fontWeight: 300, cursor: 'pointer', color: 'var(--text-muted)', padding: '4px 4px 0', userSelect: 'none' }}>
+            +
+            <input type='file' multiple style={{ display: 'none' }} onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
+          </label>
           <textarea
             value={text}
             onChange={e => setText(e.target.value)}

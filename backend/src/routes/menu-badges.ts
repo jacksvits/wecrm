@@ -33,13 +33,33 @@ async function countActiveTasks(req: AuthRequest): Promise<number> {
 }
 
 // Непрочитанные сообщения во всех чатах пользователя
-async function countChatUnread(userId: string): Promise<number> {
+async function countChatUnread(userId: string, canSeeAllSupportTickets?: boolean): Promise<number> {
   const memberships = await prisma.chatMember.findMany({ where: { userId }, select: { chatId: true, lastReadAt: true } });
   let total = 0;
   for (const m of memberships) {
     total += await prisma.chatMessage.count({
       where: { chatId: m.chatId, deletedAt: null, authorId: { not: userId }, createdAt: { gt: m.lastReadAt } },
     });
+  }
+  // Роли «Все запросы тех. поддержки»: + обращения без ответа поддержки
+  if (canSeeAllSupportTickets) {
+    const supportUser = await prisma.user.findUnique({ where: { email: 'support@platform.welans.local' } });
+    const threads = await prisma.chat.findMany({ where: { type: 'support' }, select: { id: true } });
+    for (const t of threads) {
+      const lastSupportReply = await prisma.chatMessage.findFirst({
+        where: { chatId: t.id, authorId: supportUser?.id, deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      total += await prisma.chatMessage.count({
+        where: {
+          chatId: t.id,
+          deletedAt: null,
+          authorId: { not: supportUser?.id || '' },
+          ...(lastSupportReply ? { createdAt: { gt: lastSupportReply.createdAt } } : {}),
+        },
+      });
+    }
   }
   return total;
 }
@@ -95,7 +115,7 @@ router.get('/', async (req: AuthRequest, res) => {
     const cacheKey = req.user!.id ;
     const cached = badgesCache.get(cacheKey) ;
     if (cached && cached.expiry > Date.now()) return res.json(cached.data) ;
-    const [tasks, reminders, chat] = await Promise.all([countActiveTasks(req), countActiveReminders(req), countChatUnread(req.user!.id)]) ;
+    const [tasks, reminders, chat] = await Promise.all([countActiveTasks(req), countActiveReminders(req), countChatUnread(req.user!.id, req.user?.canSeeAllSupportTickets === true)]) ;
     // почта — отдельно: IMAP может отвечать долго, не блокируем остальные счётчики
     const mailUnread = await countMailUnread(req.user!.id) ;
     const data = { tasks, reminders, mailUnread, chat } ;

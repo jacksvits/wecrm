@@ -418,7 +418,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         try {
           const file = new File([blob], `Голосовое сообщение (${new Date().toLocaleString('ru')}).webm`, { type: blob.type });
           const uploaded = await api.uploads.upload(file, 'chat', 'new', 'file');
-          await doSend([uploaded.id]);
+          await doSend([uploaded.id], '🎤 Голосовое сообщение');
         } catch { /* тихо */ }
         setUploading(false);
       };
@@ -431,10 +431,22 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
     } catch { /* нет доступа к микрофону */ }
   };
 
-  const doSend = async (voiceAttachmentIds?: string[]) => {
+  const doSend = async (voiceAttachmentIds?: string[], voiceLabel?: string) => {
     const content = text.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').trim();
     const attachIds = [...pendingAttachments.map(a => a.id), ...(voiceAttachmentIds || [])];
     if (!content && !attachIds.length && !pollComposer) return;
+    // Подпись вложения без текста — по типу, а не всегда «голосовое»
+    let autoContent = '';
+    if (attachIds.length && !content) {
+      if (voiceLabel) autoContent = voiceLabel;
+      else {
+        const mimes = pendingAttachments.map(a => a.mimeType || '');
+        if (mimes.some(m => m.startsWith('image/'))) autoContent = '📷 Фото';
+        else if (mimes.some(m => m.startsWith('video/'))) autoContent = '🎥 Видео';
+        else if (mimes.some(m => m.startsWith('audio/'))) autoContent = '🎤 Голосовое сообщение';
+        else autoContent = '📎 Вложение';
+      }
+    }
     setSending(true);
     try {
       if (pollComposer) {
@@ -444,7 +456,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         setPollComposer(null);
       } else {
         await api.chat.sendTo(chat.id, {
-          content: content || (attachIds.length ? '🎤 Голосовое сообщение' : ''),
+          content: content || autoContent,
           replyToId: replyTo?.id,
           attachmentIds: attachIds,
           mentionIds: resolveMentions(),
@@ -995,7 +1007,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             setUploading(true);
             try {
               const uploaded = await api.uploads.upload(file, 'chat', 'new', 'video_note');
-              await doSend([uploaded.id]);
+              await doSend([uploaded.id], '🎥 Видеокружок');
             } catch { /* тихо */ }
             setUploading(false);
           }}
