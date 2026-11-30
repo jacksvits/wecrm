@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { currentTenant } from '../lib/tenant.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { broadcast } from '../lib/events.js';
+import { sendPushToUser } from '../lib/push.js';
 
 // Админка платформы: чаты поддержки организаций (tenant-инстансов).
 // Платформа не хранит переписку — проксирует запросы в tenant-бэкенды
@@ -56,6 +58,46 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
     { slug: 'main', name: 'WeLANS (основной)', status: 'active', url: tenantUrl('main') },
     ...tenants.map(t => ({ ...t, url: tenantUrl(t.slug) })),
   ]);
+});
+
+// Уведомление платформы о новом обращении в поддержку tenant'а (для звука/пуша/пилюли админу)
+router.post('/notify', async (req, res) => {
+  try {
+    const token = process.env.SUPPORT_SYNC_TOKEN;
+    if (!token || req.get('x-support-token') !== token) {
+      return res.status(401).json({ error: 'Неверный токен' });
+    }
+    const { tenant, tenantName, chatId, fromName, content } = z.object({
+      tenant: z.string().min(1),
+      tenantName: z.string().optional(),
+      chatId: z.string().min(1),
+      fromName: z.string().min(1),
+      content: z.string().default(''),
+    }).parse(req.body);
+
+    const flagUsers = await prisma.user.findMany({
+      where: { role: { canSeeAllSupportTickets: true } },
+      select: { id: true },
+    });
+    const ids = flagUsers.map(u => u.id);
+    if (ids.length) {
+      const message = {
+        id: `appeal-${chatId}`,
+        chatId,
+        content: content || 'Вложение',
+        createdAt: new Date().toISOString(),
+        author: { id: 'support-appeal', name: `${fromName} (${tenantName || tenant})` },
+      };
+      broadcast('chat', { action: 'new_message', message });
+      const body = (content || '').length > 100 ? content.slice(0, 100) + '...' : (content || 'Вложение');
+      for (const uid of ids) {
+        sendPushToUser(uid, { title: `${fromName} → поддержка (${tenantName || tenant})`, body, url: '/platform/support-chats', kind: 'chat' }, 'chat').catch(() => {});
+      }
+    }
+    res.json({ ok: true, notified: ids.length });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // Список обращений в поддержку организации

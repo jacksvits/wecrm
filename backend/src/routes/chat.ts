@@ -447,6 +447,22 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
 
     // Обращение в поддержку: звук/пуш/пилюля для ролей с флагом «Все запросы тех. поддержки»
     if (chat.type === 'support') {
+      // Тенант (не главный домен): зеркалируем уведомление на платформу для админа
+      const t0 = currentTenant();
+      const notifyUrl = process.env.PLATFORM_NOTIFY_URL;
+      if (!t0?.isMain && notifyUrl) {
+        fetch(notifyUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-support-token': process.env.SUPPORT_SYNC_TOKEN || '' },
+          body: JSON.stringify({
+            tenant: t0?.slug || 'tenant',
+            tenantName: t0?.name || '',
+            chatId,
+            fromName: full.author?.name || 'Пользователь',
+            content: full.content || '',
+          }),
+        }).catch(() => {});
+      }
       const flagUsers = await prisma.user.findMany({
         where: { role: { canSeeAllSupportTickets: true }, id: { not: req.user!.id } },
         select: { id: true },
