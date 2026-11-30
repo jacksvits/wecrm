@@ -20,7 +20,7 @@ function requirePlatformAdmin(req: AuthRequest, res: any, next: any) {
 }
 
 function tenantUrl(slug: string): string {
-  return `https://${slug}.welans.cc`;
+  return slug === 'main' ? 'https://welans.cc' : `https://${slug}.welans.cc`;
 }
 
 async function callTenant(slug: string, path: string, init?: RequestInit) {
@@ -46,13 +46,16 @@ async function callTenant(slug: string, path: string, init?: RequestInit) {
   }
 }
 
-// Список организаций платформы
+// Список организаций платформы (первой — основной инстанс)
 router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
   const tenants = await prisma.tenant.findMany({
     select: { slug: true, name: true, status: true },
     orderBy: { name: 'asc' },
   });
-  res.json(tenants.map(t => ({ ...t, url: tenantUrl(t.slug) })));
+  res.json([
+    { slug: 'main', name: 'WeLANS (основной)', status: 'active', url: tenantUrl('main') },
+    ...tenants.map(t => ({ ...t, url: tenantUrl(t.slug) })),
+  ]);
 });
 
 // Список обращений в поддержку организации
