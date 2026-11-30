@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '../api/client';
 import { LinkifyText } from './LinkifyText';
+import { VideoNotePlayer } from './GlobalChat';
 import type { ChatMessage } from '../types';
 
 interface ThreadData {
@@ -358,7 +359,7 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
                             </a>
                           ))}
                           {(msg.attachments || []).filter(a => (a.path || '').includes('/video_notes/') || ((a.originalName || a.filename || '') as string).startsWith('video_note')).map(a => (
-                        <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer' style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.18)', color: '#fff', borderRadius: 10, padding: '4px 10px', fontSize: 13, textDecoration: 'none', width: 'fit-content' }}>🎥 Видеокружок</a>
+                        <VideoNotePlayer key={a.id} src={a.path} />
                       ))}
                       {(msg.attachments || []).filter(a => (a.mimeType || '').startsWith('video/') && !(a.path || '').includes('/video_notes/') && !((a.originalName || a.filename || '') as string).startsWith('video_note')).map(a => (
                         <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />

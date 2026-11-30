@@ -6,6 +6,7 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import { Avatar } from './Avatar';
 import { LinkifyText } from './LinkifyText';
 import { VideoNoteRecorder } from './VideoNoteRecorder';
+import { VideoNotePlayer } from './GlobalChat';
 import { useRealtime } from '../hooks/useRealtime';
 import type { ChatMessage, ChatSummary, ChatRead, FileAttachment, Task } from '../types';
 
@@ -499,10 +500,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           </div>
         )}
         {videoNotes.map(a => (
-          <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer'
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.18)', color: '#fff', borderRadius: 10, padding: '4px 10px', fontSize: 13, textDecoration: 'none', width: 'fit-content' }}>
-            🎥 Видеокружок
-          </a>
+          <VideoNotePlayer key={a.id} src={a.path} />
         ))}
         {videos.map(a => (
           <video key={a.id} src={a.path} controls style={{ maxWidth: '100%', borderRadius: 10 }} />

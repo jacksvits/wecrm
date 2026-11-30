@@ -13,7 +13,7 @@ const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 // Круглый плеер видеокружочка (как в Telegram): без нативной панели управления,
 // только кнопка play/пауза по центру; при воспроизведении кнопка скрывается
 // и показывается повторно на время при тапе
-function VideoNotePlayer({ src }: { src: string }) {
+export function VideoNotePlayer({ src }: { src: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [playing, setPlaying] = useState(false);
