@@ -181,6 +181,12 @@ async function chatSummary(chatId: string, userId: string) {
     ? chat.members.filter(m => !isSystemEmail((m.user as any).email))
     : chat.members;
   const me = chat.members.find(m => m.userId === userId);
+  // Для лички — признак того, что второй участник сотрудник (клиентам показываем такие чаты)
+  let peerIsStaff: boolean | undefined;
+  if (chat.type === 'direct') {
+    const peer = chat.members.find(m => m.userId !== userId);
+    peerIsStaff = peer ? await isStaffUser(peer.userId) : false;
+  }
   const last = chat.messages[0] || null;
   const lastAttachments = last ? await attachmentsFor([last.id]) : [];
   const unread = me ? await unreadCount(chatId, userId, me.lastReadAt, me.clearedAt) : 0;
@@ -201,6 +207,7 @@ async function chatSummary(chatId: string, userId: string) {
     unreadCount: unread,
     myMutedUntil: me?.mutedUntil ?? null,
     pinnedMessage: chat.pinnedMessage,
+    peerIsStaff,
   };
 }
 
@@ -263,6 +270,12 @@ router.get('/chats', async (req: AuthRequest, res) => {
     if (s.type === 'support') {
       const isMine = s.members.some(mem => mem.user.id === userId);
       if (isMine ? !allowSupport : req.user?.canSeeAllSupportTickets !== true) continue;
+    } else if (s.type === 'direct') {
+      // Клиент без canAccessChat видит личку, начатую сотрудником (может отвечать, но не начинать)
+      if (!allowGeneral) {
+        const peer = s.members.find(m => m.user.id !== userId);
+        if (!peer || !(await isStaffUser(peer.user.id))) continue;
+      }
     } else if (!allowGeneral) continue;
     // Клиентам (не сотрудникам) не показываем переписки с другими клиентами
     if (!staff && (s.type === 'direct' || s.type === 'group')) {
@@ -308,23 +321,17 @@ const createChatSchema = z.object({
 // Создать личный чат (вернёт существующий, если он уже есть) или группу
 router.post('/chats', async (req: AuthRequest, res) => {
   try {
-    if (req.user?.canAccessChat === false) {
-      return res.status(403).json({ error: 'Доступ к чату запрещён' });
-    }
     const { type, memberIds, title } = createChatSchema.parse(req.body);
     const userId = req.user!.id;
     const ids = [...new Set(memberIds)].filter(id => id !== userId);
 
     const creatorStaff = await isStaffUser(userId);
-    if (!creatorStaff && type === 'group') {
-      return res.status(400).json({ error: 'Создавать группы могут только сотрудники' });
+    if (!creatorStaff) {
+      return res.status(400).json({ error: 'Клиенты не могут начинать переписку — дождитесь сообщения от сотрудника' });
     }
     if (type === 'direct') {
       if (ids.length !== 1) {
         return res.status(400).json({ error: 'Личный чат — ровно с одним собеседником' });
-      }
-      if (!creatorStaff && !(await isStaffUser(ids[0]))) {
-        return res.status(400).json({ error: 'Клиенты могут писать личные сообщения только сотрудникам' });
       }
       // Ищем существующий direct-чат ровно с этой парой участников
       const candidates = await prisma.chat.findMany({

@@ -263,7 +263,7 @@ export function Chat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
-  const visibleChats = chats.filter(c => (c.type === 'support' ? allowSupport : allowGeneral));
+  const visibleChats = chats.filter(c => c.type === 'support' ? allowSupport : (allowGeneral || (c.type === 'direct' && c.peerIsStaff === true)));
   const selected = visibleChats.find(c => c.id === selectedId) || null;
 
   const previewText = (chat: ChatSummary): string => {
