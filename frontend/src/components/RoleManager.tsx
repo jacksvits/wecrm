@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react' ; import { api } from '../api/client
   ...navItems.filter(i => !i.tenantOnly).map(i => ({ path: i.path, label: i.label })),
   { path: '/users', label: 'Пользователи' },
   { path: '/director', label: 'Директор' },
+  // Подпункты «Органайзера» — иначе их нельзя выбрать, и Layout скрывает из меню при непустом allowedPages
+  { path: '/notes', label: 'Заметки' },
+  { path: '/reminders', label: 'Напоминания' },
+  { path: '/schedule', label: 'Расписание' },
 ] ; const getMobileNavItems = (allowedPages: string[]) => {
   const filtered = navItems.filter(item => item.path === '/news' || allowedPages.includes(item.path)) ;
   return [...filtered].sort((a, b) => {
