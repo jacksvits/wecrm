@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { Avatar } from './Avatar';
 import { ChatRoom } from './ChatRoom';
 import { useRealtime } from '../hooks/useRealtime';
+import { useSearchParams } from 'react-router-dom';
 import type { ChatSummary, ChatMessage, User } from '../types';
 
 // Отображаемое имя чата: личный — имя собеседника
@@ -57,6 +58,7 @@ export function Chat() {
   const [picked, setPicked] = useState<string[]>([]);
   const [groupTitle, setGroupTitle] = useState('');
   const [muteFor, setMuteFor] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [infoChat, setInfoChat] = useState<ChatSummary | null>(null);
   const [userInfo, setUserInfo] = useState<{ id: string; name: string; avatar?: string } | null>(null);
 
@@ -76,6 +78,21 @@ export function Chat() {
     if (!canAccessChat) return;
     loadChats();
   }, [canAccessChat, loadChats]);
+
+  // Пункт меню «Тех. поддержка» открывает сразу чат поддержки (/chat?open=support)
+  useEffect(() => {
+    if (!canAccessChat || searchParams.get('open') !== 'support') return;
+    api.chat.chats().then(list => {
+      setChats(list);
+      const sup = list.find(c => c.type === 'support');
+      if (sup) {
+        setSelectedId(sup.id);
+        if (isMobile) setMobileView('chat');
+      }
+      setSearchParams({}, { replace: true });
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canAccessChat]);
 
   // Обновление списка при изменениях в чатах
   const handleListSse = useCallback((event: any) => {
