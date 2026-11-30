@@ -6,8 +6,17 @@ import { getTochkaStateNonBlocking, loadAccountUsers } from './tochka.js';
 const router = Router();
 router.use(authMiddleware);
 
+// Сотрудник = роль с флагом isEmployee (как в chat.ts)
+async function isStaffUser(userId: string): Promise<boolean> {
+  const u = await prisma.user.findUnique({ where: { id: userId }, include: { role: true } });
+  const role = u && typeof u.role === 'object' ? u.role : null;
+  return !!role && (role as any).isEmployee === true;
+}
+
 router.get('/stats', async (req: AuthRequest, res) => {
   const oneMinuteAgo = new Date(Date.now() - 1 * 60 * 1000);
+  // Виджет «кто онлайн» — только для сотрудников: клиентам не отдаём список и счётчик
+  const staff = await isStaffUser(req.user!.id);
   const [activeTasks, overdueTasks, dealsInProgress, totalDealValue, completedProjects, users, onlineUsersCount, onlineUsersList, totalTasks, totalContacts, totalDeals, totalProjects] = await Promise.all([
     prisma.task.count({ where: { status: { in: ['open', 'in_progress', 'load'] } } }),
     // Просрочено: активные задачи текущего пользователя с вышедшим сроком исполнения
@@ -17,13 +26,13 @@ router.get('/stats', async (req: AuthRequest, res) => {
     prisma.project.count({ where: { status: 'completed' } }),
     // Пользователей: не учитываем роли-«системные обработчики» (технические учётки); без роли считаем
     prisma.user.count({ where: { OR: [{ role: { is: { isSystemHandler: false } } }, { roleId: null }] } }),
-    prisma.user.count({ where: { lastActiveAt: { gte: oneMinuteAgo } } }),
-    prisma.user.findMany({
+    staff ? prisma.user.count({ where: { lastActiveAt: { gte: oneMinuteAgo } } }) : Promise.resolve(0),
+    staff ? prisma.user.findMany({
       where: { lastActiveAt: { gte: oneMinuteAgo } },
       select: { id: true, name: true, avatar: true },
       orderBy: { lastActiveAt: 'desc' },
       take: 5,
-    }),
+    }) : Promise.resolve([]),
     prisma.task.count(),
     prisma.contact.count(),
     prisma.deal.count(),

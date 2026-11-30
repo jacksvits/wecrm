@@ -183,9 +183,12 @@ export function Dashboard() {
     { key: 'overdue', label: 'Просрочено', value: String(stats.metrics?.overdueTasks ?? 0), delta: 'задач', path: `/tasks?filter=overdue&assigneeId=${user?.id ?? ''}&hideCompleted=true` },
     { key: 'favorite_tasks', label: 'Избранные задачи', value: String(favoriteTasks.length), delta: 'в избранном', path: '/tasks?favorite=true' },
   ];
+  // Сотрудник = роль с isEmployee (админ — всегда сотрудник)
+  const isStaff = (typeof user?.role === 'object' && user.role?.isEmployee === true) || (user as any)?.role === 'admin';
   const metrics: Metric[] = !stats ? [] : [
     ...taskMetrics,
-    { key: 'online', label: 'Онлайн', value: String(stats.metrics?.onlineUsers ?? 0), delta: 'сейчас', avatars: stats.onlineUsersList || [], path: '/users' },
+    // Виджет «кто онлайн» видят только сотрудники
+    ...(isStaff ? [{ key: 'online', label: 'Онлайн', value: String(stats.metrics?.onlineUsers ?? 0), delta: 'сейчас', avatars: stats.onlineUsersList || [], path: '/users' }] : []),
     // Балансы счетов Точка Банк, привязанных к текущему пользователю (Настройки → Точка Банк)
     ...(stats.tochkaBalances || []).map((b) => ({
       key: 'tochka:' + b.id,
