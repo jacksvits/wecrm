@@ -1308,12 +1308,12 @@ router.post('/:id/react', async (req: AuthRequest, res) => {
   const { emoji } = z.object({ emoji: z.string().min(1).max(10) }).parse(req.body);
   const messageId = req.params.id;
   const userId = req.user!.id;
-  if (req.user?.canAccessChat === false) {
-    return res.status(403).json({ error: 'Доступ к чату запрещён' });
-  }
 
   const message = await prisma.chatMessage.findUnique({ where: { id: messageId } });
   if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
+  if (message.chatId && !(await canAccessChat(message.chatId, req))) {
+    return res.status(403).json({ error: 'Доступ к чату запрещён' });
+  }
 
   const existing = await prisma.chatReaction.findFirst({ where: { messageId, userId, emoji } });
   if (existing) {
@@ -1337,11 +1337,11 @@ router.post('/:id/react', async (req: AuthRequest, res) => {
 
 // Удалить своё сообщение (мягкое удаление, любой чат)
 router.delete('/:id', async (req: AuthRequest, res) => {
-  if (req.user?.canAccessChat === false) {
-    return res.status(403).json({ error: 'Доступ к чату запрещён' });
-  }
   const message = await prisma.chatMessage.findUnique({ where: { id: req.params.id } });
   if (!message) return res.status(404).json({ error: 'Сообщение не найдено' });
+  if (message.chatId && !(await canAccessChat(message.chatId, req))) {
+    return res.status(403).json({ error: 'Доступ к чату запрещён' });
+  }
   if (message.authorId !== req.user!.id) {
     return res.status(403).json({ error: 'Нет прав на удаление' });
   }
