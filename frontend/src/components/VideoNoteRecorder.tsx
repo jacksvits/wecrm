@@ -43,6 +43,11 @@ export function VideoNoteRecorder({ isDark, onSend, onClose }: {
         as.getAudioTracks().forEach(t => vs.addTrack(t));
         streamRef.current = vs;
         if (videoRef.current) videoRef.current.srcObject = vs;
+        // iOS Safari скрывает список устройств до выдачи разрешения — пересчитываем после getUserMedia
+        try {
+          const devs2 = await navigator.mediaDevices.enumerateDevices();
+          setCanSwitch(devs2.filter(d => d.kind === 'videoinput').length > 1);
+        } catch { setCanSwitch(true); }
 
         const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus') ? 'video/webm;codecs=vp9,opus'
           : MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : '';
@@ -97,6 +102,7 @@ export function VideoNoteRecorder({ isDark, onSend, onClose }: {
       setFacing(next);
     } catch (e: any) {
       if (e?.name === 'NotAllowedError') setError('Нет доступа к камере');
+      else setCanSwitch(false); // вторая камера недоступна — убираем кнопку
     } finally {
       setSwitching(false);
     }
