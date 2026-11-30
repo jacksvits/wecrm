@@ -163,7 +163,7 @@ async function chatSummary(chatId: string, userId: string) {
     where: { id: chatId },
     include: {
       members: {
-        include: { user: { select: { id: true, name: true, avatar: true, email: true, lastActiveAt: true }, include: { role: { select: { name: true } } } } },
+        include: { user: { select: { id: true, name: true, avatar: true, email: true, lastActiveAt: true, role: { select: { name: true } } } } },
         orderBy: { joinedAt: 'asc' },
       },
       messages: {
