@@ -8,10 +8,14 @@ import { useRealtime } from '../hooks/useRealtime';
 import { useSearchParams } from 'react-router-dom';
 import type { ChatSummary, ChatMessage, User } from '../types';
 
-// Отображаемое имя чата: личный — имя собеседника
-export function chatDisplayName(chat: ChatSummary, myId?: string): string {
+// Отображаемое имя чата: личный — имя собеседника; поддержка (с флагом «все обращения») — имя заявителя
+export function chatDisplayName(chat: ChatSummary, myId?: string, canSeeAllSupport?: boolean): string {
   if (chat.type === 'global') return 'Общий чат';
-  if (chat.type === 'support') return 'Поддержка WeLANS';
+  if (chat.type === 'support') {
+    const appellant = chat.members[0]?.user;
+    if (canSeeAllSupport && appellant && appellant.id !== myId) return `Поддержка: ${appellant.name}`;
+    return 'Поддержка WeLANS';
+  }
   if (chat.type === 'group') return chat.title || 'Группа';
   const peer = chat.members.find(m => m.user.id !== myId)?.user;
   return peer?.name || 'Личный чат';
@@ -204,6 +208,7 @@ export function Chat() {
 
   const allowGeneral = userRole?.canAccessChat !== false;
   const allowSupport = userRole?.canAccessSupportChat !== false;
+  const canSeeAllSupport = userRole?.canSeeAllSupportTickets === true;
   if (!allowGeneral && !allowSupport) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)' }}>
@@ -280,7 +285,7 @@ export function Chat() {
             )}
             {visibleChats.map(chat => {
               const active = chat.id === selectedId;
-              const name = chatDisplayName(chat, user?.id);
+              const name = chatDisplayName(chat, user?.id, canSeeAllSupport);
               return (
                 <div key={chat.id}
                   onClick={() => { setSelectedId(chat.id); if (isMobile) setMobileView('chat'); }}
@@ -411,7 +416,7 @@ export function Chat() {
                 )}
                 <div style={{ minWidth: 0, cursor: 'pointer' }} onClick={() => setInfoChat(selected)} title='Информация о чате'>
                   <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {chatDisplayName(selected, user?.id)}
+                    {chatDisplayName(selected, user?.id, canSeeAllSupport)}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                     {selected.type === 'direct'

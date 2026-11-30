@@ -107,6 +107,7 @@ async function attachmentsFor(messageIds: string[]) {
 async function canAccessChat(chatId: string, req: AuthRequest): Promise<boolean> {
   const chat = await prisma.chat.findUnique({ where: { id: chatId }, select: { type: true } });
   if (chat?.type === 'support') {
+    if (req.user?.canSeeAllSupportTickets === true) return true;
     const member = await prisma.chatMember.findUnique({
       where: { chatId_userId: { chatId, userId: req.user!.id } },
     });
@@ -255,7 +256,8 @@ router.get('/chats', async (req: AuthRequest, res) => {
     if (!s) continue;
     // Фильтр по раздельным флагам доступа
     if (s.type === 'support') {
-      if (!allowSupport) continue;
+      const isMine = s.members.some(mem => mem.user.id === userId);
+      if (isMine ? !allowSupport : req.user?.canSeeAllSupportTickets !== true) continue;
     } else if (!allowGeneral) continue;
     // Клиентам (не сотрудникам) не показываем переписки с другими клиентами
     if (!staff && (s.type === 'direct' || s.type === 'group')) {
