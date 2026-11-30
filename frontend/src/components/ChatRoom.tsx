@@ -60,6 +60,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [pendingAttachments, setPendingAttachments] = useState<FileAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [sendingAttachment, setSendingAttachment] = useState<'' | 'voice' | 'video'>('');
   const [sending, setSending] = useState(false);
   const [showReactsFor, setShowReactsFor] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -406,11 +407,13 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
         if (blob.size < 200) return; // слишком короткое — игнор
         setUploading(true);
+        setSendingAttachment('voice');
         try {
           const file = new File([blob], `Голосовое сообщение (${new Date().toLocaleString('ru')}).webm`, { type: blob.type });
           const uploaded = await api.uploads.upload(file, 'chat', 'new', 'file');
           await doSend([uploaded.id], '🎤 Голосовое сообщение');
         } catch { /* тихо */ }
+        setSendingAttachment('');
         setUploading(false);
       };
       mediaRecorderRef.current = rec;
@@ -750,6 +753,14 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         </div>
       )}
 
+      {/* Индикатор отправки голосового/видеокружка после записи */}
+      {sendingAttachment && (
+        <div className="sending-attachment-chip" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '4px 12px 0', padding: '4px 10px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 8, fontSize: 12, color: 'var(--text-muted)', flexShrink: 0, width: 'fit-content' }}>
+          <span className="sending-attachment-icon">⏳</span>
+          {sendingAttachment === 'voice' ? '🎤 Отправка голосового сообщения…' : '🎥 Отправка видеокружка…'}
+        </div>
+      )}
+
       {/* Предпросмотр вложений */}
       {pendingAttachments.length > 0 && (
         <div style={{ display: 'flex', gap: 6, padding: '6px 12px', flexWrap: 'wrap', flexShrink: 0 }}>
@@ -988,10 +999,12 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           onSend={async (file: File) => {
             setVideoReplyFor(null);
             setUploading(true);
+            setSendingAttachment('video');
             try {
               const uploaded = await api.uploads.upload(file, 'chat', 'new', 'video_note');
               await doSend([uploaded.id], '🎥 Видеокружок');
             } catch { /* тихо */ }
+            setSendingAttachment('');
             setUploading(false);
           }}
           onClose={() => setVideoReplyFor(null)}

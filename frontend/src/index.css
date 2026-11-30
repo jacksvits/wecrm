@@ -1795,3 +1795,13 @@ button.ad-legend-item:hover { background: #f6f3ff; }
   background-color: #232333;
   background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1.2px, transparent 1.2px);
 }
+
+/* Пульс иконки чипа «отправка голосового/видеокружка» */
+@keyframes wm-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.sending-attachment-icon {
+  display: inline-flex;
+  animation: wm-pulse 1s ease-in-out infinite;
+}
