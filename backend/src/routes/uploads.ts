@@ -9,6 +9,7 @@ import { uploadsRoot, tenantUploadPrefix, pinTenantContext } from '../lib/tenant
 import { taskDirFor, taskUploadUrlPrefix } from '../lib/task-dir.js';
 import { taskYearMonth } from '../lib/task-dir.js';
 import { moveEntry } from '../lib/shop-dir.js';
+import { execFileSync } from 'child_process';
 
 const router = Router();
 
@@ -133,9 +134,23 @@ router.post('/', authMiddleware, (req: AuthRequest, res, next) => {
         fs.mkdirSync(targetDir, { recursive: true });
       }
       const srcPath = path.join(UPLOAD_DIR, filename);
-      const destPath = path.join(targetDir, filename);
+      let destPath = path.join(targetDir, filename);
       if (fs.existsSync(srcPath)) {
         moveEntry(srcPath, destPath);
+        // Видеокружки: WebM с записи без метаданных длительности не играет в части браузеров —
+        // конвертируем в MP4 (H.264+AAC), играет везде
+        if (isVideoNote && destPath.endsWith('.webm')) {
+          const mp4Path = destPath.replace(/\.webm$/, '.mp4');
+          try {
+            execFileSync('ffmpeg', ['-y', '-i', destPath, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-movflags', '+faststart', mp4Path], { stdio: 'ignore' });
+            fs.unlinkSync(destPath);
+            destPath = mp4Path;
+            filename = path.basename(mp4Path);
+            console.log('[uploads] video_note -> mp4:', mp4Path);
+          } catch (e: any) {
+            console.error('[uploads] video_note transcode failed, keep webm:', e?.message);
+          }
+        }
         console.log('[uploads] moved to', isVideoNote ? 'video_notes' : 'global_chat', ':', destPath);
       }
       dbPath = `${tenantPfx || '/uploads'}/global_chat${isVideoNote ? '/video_notes' : ''}/${filename}`;
