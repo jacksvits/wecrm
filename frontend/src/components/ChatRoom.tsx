@@ -832,16 +832,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             </div>
           )}
         </div>
-        <button onClick={() => (editing ? handleEditSave() : doSend())}
-          disabled={sending || uploading || (!text.trim() && !pendingAttachments.length && !pollComposer)}
-          title={editing ? 'Сохранить' : 'Отправить'}
-          style={{
-            background: 'var(--accent-color)', border: 'none', borderRadius: '50%', width: 30, height: 30,
-            cursor: 'pointer', fontSize: 13, color: '#fff', flexShrink: 0, marginBottom: 2,
-            opacity: sending || uploading ? 0.5 : 1,
-          }}>
-          ➤
-        </button>
         <div data-attach-menu style={{ position: 'relative', flexShrink: 0 }}>
           <button title='Ещё' onClick={() => setAttachMenuOpen(o => !o)}
             style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: '2px 4px 4px' }}>⋯</button>
@@ -859,6 +849,16 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             </div>
           )}
         </div>
+        <button onClick={() => (editing ? handleEditSave() : doSend())}
+          disabled={sending || uploading || (!text.trim() && !pendingAttachments.length && !pollComposer)}
+          title={editing ? 'Сохранить' : 'Отправить'}
+          style={{
+            background: 'none', border: 'none', cursor: 'pointer', fontSize: 17,
+            color: 'var(--text-muted)', flexShrink: 0, padding: '2px 4px 4px',
+            opacity: sending || uploading ? 0.5 : 1,
+          }}>
+          ➤
+        </button>
         </div>
       </div>
 
