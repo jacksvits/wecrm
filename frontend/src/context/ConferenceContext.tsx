@@ -319,6 +319,8 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
       const updated = await api.calls.conference.accept(conf.id);
       if (!mountedRef.current) return;
       setConference(updated);
+      // см. startConference: ref синхронно, до setupMedia
+      confRef.current = updated;
       const ok = await setupMedia();
       if (!ok) {
         api.calls.conference.leave(conf.id).catch(() => {});
@@ -374,6 +376,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
             return;
           }
           setConference(msg.conference);
+          confRef.current = msg.conference;
           setIsHost(false);
           setPhase('incoming');
           startRingtone('incoming');
@@ -484,6 +487,8 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
           return;
         }
         setConference(active.conference);
+        // ref синхронно: joinConference ниже читает confRef до перерендера
+        confRef.current = active.conference;
         setIsHost(active.role === 'host');
         if (active.myStatus === 'joined' || pushConfId) {
           // Перезагрузка во время конференции или пришли из push — вступаем
@@ -524,6 +529,9 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
         const created = await api.calls.conference.start(chat.id, 'video');
         if (!mountedRef.current) return;
         setConference(created);
+        // ref обновляем синхронно: setupMedia ниже читает тип конференции из
+        // confRef, а перерендер после setConference ещё не случился
+        confRef.current = created;
         setIsHost(true);
         const ok = await setupMedia();
         if (!ok) {
