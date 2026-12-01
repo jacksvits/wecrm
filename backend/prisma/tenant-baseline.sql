@@ -5670,3 +5670,35 @@ ALTER TABLE public.chat_members ADD COLUMN cleared_at timestamp(3) without time 
 
 
 ALTER TABLE public.chats ADD COLUMN avatar text;
+
+
+-- Видеоконференции групповых чатов (миграция 20261202000000_call_conferences)
+CREATE TABLE public.call_conferences (
+    id text NOT NULL,
+    chat_id text NOT NULL,
+    host_id text NOT NULL,
+    type text NOT NULL DEFAULT 'video',
+    status text NOT NULL DEFAULT 'ringing',
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    started_at timestamp(3) without time zone,
+    ended_at timestamp(3) without time zone
+);
+CREATE TABLE public.call_conference_participants (
+    id text NOT NULL,
+    conference_id text NOT NULL,
+    user_id text NOT NULL,
+    status text NOT NULL DEFAULT 'invited',
+    joined_at timestamp(3) without time zone,
+    left_at timestamp(3) without time zone,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+CREATE INDEX call_conferences_chat_id_created_at_idx ON public.call_conferences USING btree (chat_id, created_at);
+CREATE INDEX call_conference_participants_user_id_idx ON public.call_conference_participants USING btree (user_id);
+CREATE UNIQUE INDEX call_conference_participants_conference_id_user_id_key ON public.call_conference_participants USING btree (conference_id, user_id);
+ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_host_id_fkey FOREIGN KEY (host_id) REFERENCES public."users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_conference_id_fkey FOREIGN KEY (conference_id) REFERENCES public.call_conferences(id) ON UPDATE CASCADE ON DELETE CASCADE;
+ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+INSERT INTO public._prisma_migrations VALUES ('f55acff1-73fc-435f-97a3-18103987de3f', 'cba839241dfc3e602004415e8c8105917d9a24c69b4fb92fc8ce6dbb570cfb36', '2026-12-02 00:00:00+00', '20261202000000_call_conferences', NULL, NULL, '2026-12-02 00:00:00+00', 1);
