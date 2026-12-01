@@ -128,16 +128,58 @@ export class EmailWorker {
     } as ImapFlowOptions);
   }
 
+  // Курсор UID-окна: письма со старым UID мы уже обрабатывали, повторно в
+  // задачи не превращаем. Файл живёт на NFS в uploadsRoot, имя — от IMAP-логина,
+  // чтобы тенанты не пересекались.
+  private cursorFile(): string {
+    const safe = (this.config.imapUser || 'default').replace(/[^a-zA-Z0-9._@-]/g, '_');
+    return path.join(uploadsRoot(), `email-worker-cursor-${safe}.json`);
+  }
+
+  private loadCursor(): { uidValidity?: number; lastUid: number } {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.cursorFile(), 'utf8'));
+      return { uidValidity: parsed.uidValidity, lastUid: Number(parsed.lastUid) || 0 };
+    } catch {
+      return { lastUid: 0 };
+    }
+  }
+
+  private saveCursor(uidValidity: number, lastUid: number) {
+    try {
+      fs.writeFileSync(this.cursorFile(), JSON.stringify({ uidValidity, lastUid }));
+    } catch (err) {
+      console.error('[EmailWorker] Failed to save UID cursor:', err);
+    }
+  }
+
   private async processInbox() {
     const client = this.createClient();
     await client.connect();
     const lock = await client.getMailboxLock('INBOX');
 
     try {
-      const searchCriteria = { unseen: true };
-      const uids = (await client.search(searchCriteria as Parameters<ImapFlow['search']>[0], { uid: true })) as number[] | false;
+      // Воркер не должен полагаться только на флаг \\Unseen: письмо, прочитанное
+      // в CRM или почтовом клиенте до ближайшего тика, иначе навсегда теряется
+      // для автозадач. Поэтому кроме непрочитанных обрабатываем скользящее окно
+      // UID — всё, что появилось в ящике после прошлого тика. При первом запуске
+      // (или смене UIDVALIDITY — ящик пересоздали) окно ставим на текущий максимум,
+      // чтобы не выгрести старую историю в задачи.
+      const status = await client.status('INBOX', { uidNext: true, uidValidity: true });
+      const maxUid = Math.max((status.uidNext ?? 1) - 1, 0);
+      const cursor = this.loadCursor();
+      let windowStart = cursor.lastUid + 1;
+      if (cursor.uidValidity !== status.uidValidity) {
+        windowStart = maxUid + 1;
+        this.saveCursor(status.uidValidity ?? 0, maxUid);
+      }
 
-      if (!uids || uids.length === 0) {
+      const unseenUids = ((await client.search({ unseen: true }, { uid: true })) as number[] | false) || [];
+      const windowUids: number[] = [];
+      for (let u = windowStart; u <= maxUid; u++) windowUids.push(u);
+      const uids = [...new Set([...unseenUids, ...windowUids])].sort((a, b) => a - b);
+
+      if (uids.length === 0) {
         console.log('[EmailWorker] No new emails');
         return;
       }
@@ -497,6 +539,10 @@ export class EmailWorker {
           console.error(`[EmailWorker] Failed to process UID ${uid}:`, err);
         }
       }
+
+      // Двигаем курсор окна: эти UID на следующих тиках не трогаем.
+      // Упавшие UID остались непрочитанными — их доберёт обычный поиск unseen
+      this.saveCursor(status.uidValidity ?? 0, maxUid);
     } finally {
       lock.release();
       await client.logout();
