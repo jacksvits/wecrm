@@ -28,7 +28,7 @@ import { syncGoogleNews, isGoogleNewsSyncRunning } from './lib/google-news-sync.
  * глобальный `prisma` обращается к БД нужной организации.
  */
 
-type TimerBag = { email?: EmailWorker; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; statusAutoTimer?: NodeJS.Timeout };
+type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; statusAutoTimer?: NodeJS.Timeout };
 
 /** Интервал проверки «Авто смены» статусов */
 const STATUS_AUTO_CHANGE_MS = 60_000;
@@ -41,7 +41,7 @@ function tenantKey(t: TenantInfo): string {
 }
 
 function stopBag(key: string, bag: TimerBag) {
-  try { bag.email?.stop(); } catch { /* ignore */ }
+  for (const w of bag.emails || []) { try { w.stop(); } catch { /* ignore */ } }
   try { bag.accounting?.stop(); } catch { /* ignore */ }
   try { bag.vk?.stop(); } catch { /* ignore */ }
   if (bag.rssTimer) clearInterval(bag.rssTimer);
@@ -81,30 +81,60 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     console.log(`[Worker] Status auto-change scheduled (${key})`);
   }
 
-  // --- Email Worker ---
+  // --- Email Workers: email_settings + все ящики из mail_accounts ---
+  // Один воркер на уникальный ящик (дедуп по imapUser). Раньше обрабатывался
+  // только ящик из email_settings — письма, пришедшие на jack@/buh@/services@,
+  // молча терялись для автозадач.
   const emailSettings = await prisma.emailSettings.findFirst();
+  const mailAccounts = await prisma.mailAccount.findMany();
+  const mailboxMap = new Map<string, { imapHost: string; imapPort: number; imapUser: string; imapPass: string; secure: boolean }>();
   if (emailSettings && emailSettings.isActive) {
-    if (!bag.email) {
-      bag.email = new EmailWorker({
-        imapHost: emailSettings.imapHost,
-        imapPort: emailSettings.imapPort,
-        imapUser: emailSettings.imapUser,
-        imapPass: emailSettings.imapPass,
+    mailboxMap.set(emailSettings.imapUser, {
+      imapHost: emailSettings.imapHost,
+      imapPort: emailSettings.imapPort,
+      imapUser: emailSettings.imapUser,
+      imapPass: emailSettings.imapPass,
+      secure: emailSettings.secure,
+    });
+  }
+  for (const acc of mailAccounts) {
+    if (mailboxMap.has(acc.imapUser)) continue;
+    mailboxMap.set(acc.imapUser, {
+      imapHost: acc.imapHost,
+      imapPort: acc.imapPort,
+      imapUser: acc.imapUser,
+      imapPass: acc.imapPass,
+      // как в mail.ts: порт 143 с secure=true — это STARTTLS, а не implicit SSL
+      secure: acc.secure && acc.imapPort !== 143,
+    });
+  }
+  const emailSig = [...mailboxMap.keys()].sort().join('|');
+  if (bag.emailSig !== emailSig) {
+    for (const w of bag.emails || []) { try { w.stop(); } catch { /* уже остановлен */ } }
+    bag.emails = [];
+    for (const box of mailboxMap.values()) {
+      // Перенос в папку обработки — только для основного ящика email_settings;
+      // остальные ящики после задачи просто помечаются прочитанными
+      const isPrimary = !!emailSettings && emailSettings.imapUser === box.imapUser;
+      const worker = new EmailWorker({
+        imapHost: box.imapHost,
+        imapPort: box.imapPort,
+        imapUser: box.imapUser,
+        imapPass: box.imapPass,
         // Интервал валидируем: 0/отсутствие значения привело бы к busy-loop в setInterval
-        checkIntervalMs: Math.max(10_000, emailSettings.checkIntervalMs || 60_000),
-        processedFolder: emailSettings.processedFolder || undefined,
-        defaultCreatorId: emailSettings.defaultCreatorId || undefined,
-        secure: emailSettings.secure,
-        rejectUnauthorized: emailSettings.rejectUnauthorized,
-        requireTLS: emailSettings.requireTLS,
-        markAsRead: emailSettings.markAsRead,
+        checkIntervalMs: Math.max(10_000, emailSettings?.checkIntervalMs || 60_000),
+        processedFolder: isPrimary ? (emailSettings!.processedFolder || undefined) : undefined,
+        defaultCreatorId: emailSettings?.defaultCreatorId || undefined,
+        secure: box.secure,
+        rejectUnauthorized: emailSettings?.rejectUnauthorized,
+        requireTLS: emailSettings?.requireTLS,
+        markAsRead: emailSettings?.markAsRead,
       });
-      await bag.email.start();
-      console.log(`[Worker] Email worker started (${key})`);
+      await worker.start();
+      bag.emails!.push(worker);
     }
-  } else if (bag.email) {
-    bag.email.stop();
-    bag.email = undefined;
+    bag.emailSig = emailSig;
+    console.log(`[Worker] Email workers started: ${[...mailboxMap.keys()].join(', ')} (${key})`);
   }
 
   // --- Accounting Worker (ящик бухгалтерии) ---
