@@ -84,6 +84,8 @@ export function Chat() {
   const [userActivity, setUserActivity] = useState<Record<string, string>>({});
   const [infoChat, setInfoChat] = useState<ChatSummary | null>(null);
   const [userInfo, setUserInfo] = useState<{ id: string; name: string; avatar?: string } | null>(null);
+  // Кто сейчас печатает в открытой комнате (для строки «печатает…» в шапке)
+  const [typingInRoom, setTypingInRoom] = useState<Array<{ id: string; name: string }>>([]);
 
   const userRole = typeof user?.role === 'string' ? null : user?.role;
   const canAccessChat = userRole?.canAccessChat !== false;
@@ -220,6 +222,16 @@ export function Chat() {
   };
 
   // События от открытого ChatRoom: обновляем сводку выбранного чата
+  // Стабильный колбэк для ChatRoom: пересчёт «печатает…» в шапке без лишних ререндеров
+  const handleTypingChange = useCallback((list: Array<{ id: string; name: string }>) => {
+    setTypingInRoom(prev => {
+      const same = prev.length === list.length && prev.every((p, i) => p.id === list[i].id && p.name === list[i].name);
+      return same ? prev : list;
+    });
+  }, []);
+  // При смене чата старое состояние набора неактуально
+  useEffect(() => { setTypingInRoom([]); }, [selectedId]);
+
   const handleRoomEvent = (e: { type: string; chatId: string; message?: ChatMessage; pinnedMessage?: ChatSummary['pinnedMessage'] }) => {
     setChats(prev => prev.map(c => {
       if (c.id !== e.chatId) return c;
@@ -455,26 +467,35 @@ export function Chat() {
                   <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
                     {chatDisplayName(selected, user?.id, canSeeAllSupport)}
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    {selected.type === 'direct'
-                      ? (() => {
-                          const peer = selected.members.find(m => m.user.id !== user?.id);
-                          const role = peer?.roleName || '';
-                          const lastSeen = onlineIds.has(peer?.user.id || '')
-                            ? 'онлайн'
-                            : formatLastSeen(peer?.user.lastActiveAt);
-                          return `${role ? role + ' · ' : ''}${lastSeen}`;
-                        })()
-                      : selected.type === 'support'
-                        ? 'ответим в ближайшее время'
-                        : selected.type === 'global' && !meStaff
-                          ? 'общий чат'
-                          : pluralParticipants(selected.members.length)}
-                  </div>
+                  {(() => {
+                    // «печатает…» живёт в шапке — рядом со статусом онлайн, а не под полем ввода
+                    const typingLabel = typingInRoom.length > 0
+                      ? `${typingInRoom.map(t => t.name).join(', ')} ${typingInRoom.length === 1 ? 'печатает' : 'печатают'}…`
+                      : null;
+                    return (
+                      <div style={{ fontSize: 12, color: typingLabel ? 'var(--accent-color)' : 'var(--text-muted)' }}>
+                        {typingLabel
+                          || (selected.type === 'direct'
+                            ? (() => {
+                                const peer = selected.members.find(m => m.user.id !== user?.id);
+                                const role = peer?.roleName || '';
+                                const lastSeen = onlineIds.has(peer?.user.id || '')
+                                  ? 'онлайн'
+                                  : formatLastSeen(peer?.user.lastActiveAt);
+                                return `${role ? role + ' · ' : ''}${lastSeen}`;
+                              })()
+                            : selected.type === 'support'
+                              ? 'ответим в ближайшее время'
+                              : selected.type === 'global' && !meStaff
+                                ? 'общий чат'
+                                : pluralParticipants(selected.members.length))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} />
+                <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} onTypingChange={handleTypingChange} />
               </div>
             </>
           ) : (

@@ -28,6 +28,10 @@ interface ChatRoomProps {
   onChatEvent?: (event: { type: 'message' | 'edited' | 'poll' | 'pinned'; chatId: string; message?: ChatMessage; pinnedMessage?: ChatSummary['pinnedMessage'] }) => void;
   onReadsChange?: (chatId: string, reads: ChatRead[]) => void;
   onUserClick?: (user: { id: string; name: string; avatar?: string }) => void;
+  // Передали состояние набора в шапку чата — тогда строка «печатает…» над
+  // композером не рисуется (используется на /chat; панель поддержки без
+  // пропса продолжает показывать индикатор снизу)
+  onTypingChange?: (typing: { id: string; name: string }[]) => void;
   isStaff?: boolean;
   onlineIds?: Set<string>;
 }
@@ -53,7 +57,7 @@ const formatDayLabel = (date: string) => {
   return d.toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 };
 
-export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserClick, isStaff, onlineIds }: ChatRoomProps) {
+export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserClick, onTypingChange, isStaff, onlineIds }: ChatRoomProps) {
   const { user } = useAuth();
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -79,6 +83,10 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   // «Печатает…»
   const [typingUsers, setTypingUsers] = useState<Array<{ id: string; name: string; until: number }>>([]);
   const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  // Сообщаем родителю (шапке чата), кто сейчас печатает
+  useEffect(() => {
+    onTypingChange?.(typingUsers.map(t => ({ id: t.id, name: t.name })));
+  }, [typingUsers, onTypingChange]);
 
   // Упоминания
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -807,8 +815,9 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         </div>
       )}
 
-      {/* «Печатает…» — тонкая строка над полем ввода */}
-      {typingUsers.length > 0 && (
+      {/* «Печатает…» — тонкая строка над полем ввода; на /chat индикатор
+          показывает шапка (onTypingChange), здесь его не дублируем */}
+      {!onTypingChange && typingUsers.length > 0 && (
         <div style={{ padding: '0 18px 2px', fontSize: 12, color: 'var(--accent-color)', flexShrink: 0 }}>
           {typingUsers.map(t => t.name).join(', ')} {typingUsers.length === 1 ? 'печатает' : 'печатают'}…
         </div>
