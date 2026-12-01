@@ -17,6 +17,16 @@ import { useCall } from './CallContext';
 
 export type ConfPhase = 'idle' | 'incoming' | 'active';
 
+// Тема окна видеоконференции (выбирается пользователем в самом окне, звонок
+// применяет её мгновенно) — хранится локально на устройстве
+export type ConfTheme = 'grid-dark' | 'light-panel' | 'speaker';
+const CONF_THEME_KEY = 'confWindowTheme';
+
+function loadTheme(): ConfTheme {
+  const v = localStorage.getItem(CONF_THEME_KEY);
+  return v === 'light-panel' || v === 'speaker' ? v : 'grid-dark';
+}
+
 export interface ConfPeer {
   user: { id: string; name: string; avatar?: string | null };
   stream: MediaStream | null;
@@ -39,6 +49,8 @@ interface ConfContextValue {
   duration: number;
   info: string | null;
   isHost: boolean;
+  theme: ConfTheme;
+  setTheme: (t: ConfTheme) => void;
   startConference: (chat: { id: string; title?: string | null }) => Promise<void>;
   accept: () => Promise<void>;
   decline: () => void;
@@ -65,6 +77,12 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const [duration, setDuration] = useState(0);
   const [info, setInfo] = useState<string | null>(null);
   const [isHost, setIsHost] = useState(false);
+  const [theme, setThemeState] = useState<ConfTheme>(loadTheme);
+
+  const setTheme = useCallback((t: ConfTheme) => {
+    try { localStorage.setItem(CONF_THEME_KEY, t); } catch { /* приватный режим */ }
+    setThemeState(t);
+  }, []);
 
   const { phase: callPhase } = useCall();
 
@@ -80,6 +98,10 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectDelayRef = useRef(3000);
   const mountedRef = useRef(true);
+  // Это устройство само обработало приглашение в конференцию (вступило/
+  // отклонило) — событие conference_handled_elsewhere для него игнорируется,
+  // для остальных устройств того же пользователя означает «перестань звонить»
+  const handledHereRef = useRef(false);
 
   phaseRef.current = phase;
   confRef.current = conference;
@@ -140,6 +162,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const resetToIdle = useCallback(() => {
+    handledHereRef.current = false;
     cleanupMedia();
     setPhase('idle');
     setConference(null);
@@ -383,6 +406,16 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
           }
           break;
         }
+        // Приглашение принято/отклонено на ДРУГОМ устройстве этого же пользователя
+        case 'conference_handled_elsewhere': {
+          const conf2 = confRef.current;
+          if (!conf2 || conf2.id !== msg.conferenceId || phaseRef.current !== 'incoming') return;
+          if (handledHereRef.current) return; // обработали мы — событие своё
+          stopRingtone();
+          resetToIdle();
+          showInfo(msg.action === 'accepted' ? 'Конференция принята на другом устройстве' : 'Конференция отклонена на другом устройстве');
+          break;
+        }
         case 'conference_participant_left':
         case 'conference_participant_declined': {
           if (!conf || conf.id !== msg.conferenceId) return;
@@ -510,12 +543,17 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const accept = useCallback(async () => {
     if (phaseRef.current !== 'incoming') return;
     stopRingtone();
+    // Вступили именно на этом устройстве — событие
+    // conference_handled_elsewhere, которое придёт всем устройствам
+    // пользователя, для нас должно быть проигнорировано
+    handledHereRef.current = true;
     await joinConference();
   }, [joinConference]);
 
   const decline = useCallback(() => {
     const conf = confRef.current;
     stopRingtone();
+    handledHereRef.current = true; // отклонено именно на этом устройстве
     if (conf) api.calls.conference.decline(conf.id).catch(() => {});
     resetToIdle();
   }, [resetToIdle]);
@@ -549,6 +587,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
 
   const value: ConfContextValue = {
     phase, conference, peers, localStream, muted, videoOff, duration, info, isHost,
+    theme, setTheme,
     startConference, accept, decline, leave, toggleMute, toggleVideo,
   };
 

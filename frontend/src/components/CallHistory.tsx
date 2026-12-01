@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useAuth } from "../hooks/useAuth";
 import { useCall } from "../context/CallContext";
-import { WebCall } from "../types";
+import { useConference } from "../context/ConferenceContext";
+import { WebCall, CallConference } from "../types";
 import { Avatar } from "./Avatar";
 
-// История аудио/видеозвонков текущего пользователя (оба направления).
-// Повторный звонок — кнопками 📞/🎥 прямо из строки истории.
+// История аудио/видеозвонков и видеоконференций текущего пользователя.
+// Повторный звонок — кнопками 📞/🎥 прямо из строки истории; конференцию
+// можно начать заново кнопкой из строки.
 
 function formatDuration(sec: number) {
   if (!sec) return "";
@@ -18,18 +20,30 @@ function formatDuration(sec: number) {
 export function CallHistory() {
   const { user: currentUser } = useAuth();
   const { startCall } = useCall();
+  const { startConference } = useConference();
   const [calls, setCalls] = useState<WebCall[]>([]);
+  const [confs, setConfs] = useState<CallConference[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = () => {
-    api.calls
-      .list(100)
-      .then(setCalls)
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    setLoading(true);
+    Promise.all([
+      api.calls.list(100).catch(() => [] as WebCall[]),
+      api.calls.conference.history().catch(() => [] as CallConference[]),
+    ]).then(([c, cf]) => {
+      setCalls(c);
+      setConfs(cf);
+      setLoading(false);
+    });
   };
 
   useEffect(load, []);
+
+  // Единая лента: звонки и конференции, свежие первыми
+  const rows: Array<{ kind: "call"; data: WebCall } | { kind: "conf"; data: CallConference }> = [
+    ...calls.map((c) => ({ kind: "call" as const, data: c })),
+    ...confs.map((c) => ({ kind: "conf" as const, data: c })),
+  ].sort((a, b) => new Date(b.data.createdAt).getTime() - new Date(a.data.createdAt).getTime());
 
   const statusMeta: Record<string, { icon: string; color: string; label: string }> = {
     ended: { icon: "✓", color: "#2e7d32", label: "Состоялся" },
@@ -76,14 +90,18 @@ export function CallHistory() {
         <div style={{ textAlign: "center", padding: 40, color: "var(--text-muted)" }}>Загрузка…</div>
       )}
 
-      {!loading && calls.length === 0 && (
+      {!loading && rows.length === 0 && (
         <div style={{ textAlign: "center", padding: 40, color: "var(--text-muted)", fontSize: 14 }}>
           Звонков пока не было
         </div>
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {calls.map((call) => {
+        {rows.map((row) => {
+          if (row.kind === "conf") {
+            return <ConferenceRow key={`conf-${row.data.id}`} conf={row.data} currentUserId={currentUser?.id} onRestart={startConference} />;
+          }
+          const call = row.data;
           const outgoing = call.callerId === currentUser?.id;
           const peer = outgoing ? call.callee : call.caller;
           const meta = statusMeta[call.status] || statusMeta.ended;
@@ -150,6 +168,102 @@ export function CallHistory() {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// Строка видеоконференции в истории: статус с точки зрения текущего
+// пользователя (пропустил/отклонил/состоялась) + повторный старт конференции
+function ConferenceRow({
+  conf,
+  currentUserId,
+  onRestart,
+}: {
+  conf: CallConference;
+  currentUserId?: string;
+  onRestart: (chat: { id: string; title?: string | null }) => Promise<void>;
+}) {
+  const me = conf.participants.find((p) => p.userId === currentUserId);
+  const joinedCount = conf.participants.filter((p) => p.status === "joined" || p.status === "left").length;
+
+  let icon = "🎥";
+  let color = "#2e7d32";
+  let label = "Состоялась";
+  if (conf.status === "cancelled") {
+    color = "var(--text-muted)";
+    label = "Отменена";
+  } else if (me?.status === "missed") {
+    icon = "↷";
+    color = "#c62828";
+    label = "Пропущена";
+  } else if (me?.status === "declined") {
+    icon = "✕";
+    color = "#c62828";
+    label = "Отклонена";
+  }
+
+  let durationStr = "";
+  if (conf.startedAt && conf.endedAt) {
+    durationStr = formatDuration(Math.round((new Date(conf.endedAt).getTime() - new Date(conf.startedAt).getTime()) / 1000));
+  }
+
+  const outgoing = conf.host?.id === currentUserId;
+
+  return (
+    <div
+      style={{
+        background: "var(--bg-card)",
+        border: "1px solid var(--border-color)",
+        borderRadius: 16,
+        padding: "12px 16px",
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        boxShadow: "var(--shadow)",
+      }}
+    >
+      <span title={label} style={{ fontSize: 14, color, width: 18, textAlign: "center" }}>
+        {icon}
+      </span>
+      <span style={{ fontSize: 14, color: "var(--text-muted)", width: 16, textAlign: "center" }}>
+        {outgoing ? "↗" : "↙"}
+      </span>
+      <div
+        style={{
+          width: 36, height: 36, borderRadius: "50%", flexShrink: 0,
+          background: "var(--bg-secondary)", display: "flex", alignItems: "center",
+          justifyContent: "center", fontSize: 16,
+        }}
+      >
+        👥
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div
+          style={{
+            fontSize: 14,
+            fontWeight: 500,
+            color: "var(--text-primary)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Конференция «{conf.chatName || "Групповой чат"}»
+        </div>
+        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+          {new Date(conf.createdAt).toLocaleString("ru")}
+          {joinedCount ? ` · ${joinedCount} участник(ов)` : ""}
+          {durationStr ? ` · ${durationStr}` : ""}
+          {` · ${label.toLowerCase()}`}
+        </div>
+      </div>
+      <button
+        onClick={() => onRestart({ id: conf.chatId, title: conf.chatName })}
+        style={{ background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 14, padding: 4 }}
+        title="Начать конференцию заново"
+      >
+        🎥
+      </button>
     </div>
   );
 }

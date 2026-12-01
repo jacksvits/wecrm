@@ -75,6 +75,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectDelayRef = useRef(3000);
   const mountedRef = useRef(true);
+  // Это устройство само обработало входящий звонок (приняло/отклонило) —
+  // событие call_handled_elsewhere для него игнорируется, для остальных
+  // устройств того же пользователя означает «перестань звонить»
+  const handledHereRef = useRef(false);
 
   phaseRef.current = phase;
   callRef.current = call;
@@ -110,6 +114,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetToIdle = useCallback(() => {
+    handledHereRef.current = false;
     cleanupMedia();
     setPhase('idle');
     setCall(null);
@@ -311,6 +316,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           resetToIdle();
           break;
         }
+        // Звонок принят/отклонён на ДРУГОМ устройстве этого же пользователя
+        case 'call_handled_elsewhere': {
+          const current = callRef.current;
+          if (!current || current.id !== msg.callId || phaseRef.current !== 'incoming') return;
+          if (handledHereRef.current) return; // обработали мы — событие своё
+          stopRingtone();
+          resetToIdle();
+          showInfo(msg.action === 'accepted' ? 'Звонок принят на другом устройстве' : 'Звонок отклонён на другом устройстве');
+          break;
+        }
         case 'call_missed': {
           if (!current || current.id !== msg.callId) return;
           resetToIdle();
@@ -440,6 +455,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const current = callRef.current;
     if (!current || phaseRef.current !== 'incoming') return;
     stopRingtone();
+    // Звонок обработан именно на этом устройстве — событие
+    // call_handled_elsewhere, которое придёт всем устройствам пользователя,
+    // для нас должно быть проигнорировано
+    handledHereRef.current = true;
     try {
       await api.calls.accept(current.id);
       await setupMedia(true);
@@ -453,6 +472,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const reject = useCallback(() => {
     const current = callRef.current;
     stopRingtone();
+    handledHereRef.current = true; // отклонено именно на этом устройстве
     if (current) api.calls.reject(current.id).catch(() => {});
     resetToIdle();
   }, [resetToIdle]);

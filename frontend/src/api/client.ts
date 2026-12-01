@@ -464,6 +464,7 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       end: (id: string): Promise<{ success: boolean }> => fetchApi(`/api/calls/conference/${id}/end`, { method: 'POST' }),
       active: (): Promise<{ conference: CallConference; role: 'host' | 'invitee'; myStatus: 'invited' | 'joined' } | null> =>
         fetchApi('/api/calls/conference/active'),
+      history: (): Promise<CallConference[]> => fetchApi('/api/calls/conference/history'),
     },
   },
   // === Мультитенантность платформы (организации) ===

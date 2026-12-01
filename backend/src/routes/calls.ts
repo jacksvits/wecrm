@@ -169,6 +169,9 @@ router.post('/:id/accept', async (req: AuthRequest, res) => {
       include: { caller: userBrief, callee: userBrief },
     });
     sendCallEvent(call.callerId, { type: 'call_accepted', callId: call.id, call: toClient(updated) });
+    // Принявшее устройство игнорирует это событие (флаг в CallContext),
+    // остальные устройства пользователя перестают звонить
+    sendCallEvent(req.user!.id, { type: 'call_handled_elsewhere', callId: call.id, action: 'accepted' });
     res.json(toClient(updated));
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -192,6 +195,9 @@ router.post('/:id/reject', async (req: AuthRequest, res) => {
     });
     closeCallRoom(call.id);
     sendCallEvent(call.callerId, { type: 'call_rejected', callId: call.id });
+    // Отклонившее устройство уже сбросило состояние само, остальные
+    // устройства пользователя перестают звонить
+    sendCallEvent(req.user!.id, { type: 'call_handled_elsewhere', callId: call.id, action: 'rejected' });
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -469,6 +475,9 @@ router.post('/conference/:id/accept', async (req: AuthRequest, res) => {
         sendCallEvent(p.userId, { type: 'conference_participant_joined', conferenceId: conf.id, user: meBrief });
       }
     }
+    // Вступившее устройство игнорирует это событие (флаг в ConferenceContext),
+    // остальные устройства пользователя перестают звонить
+    sendCallEvent(req.user!.id, { type: 'conference_handled_elsewhere', conferenceId: conf.id, action: 'accepted' });
 
     res.json(toConfClient(updated));
   } catch (err: any) {
@@ -502,6 +511,9 @@ router.post('/conference/:id/decline', async (req: AuthRequest, res) => {
         });
       }
     }
+    // Отклонившее устройство уже сбросило состояние само, остальные
+    // устройства пользователя перестают звонить
+    sendCallEvent(req.user!.id, { type: 'conference_handled_elsewhere', conferenceId: conf.id, action: 'declined' });
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -565,6 +577,20 @@ router.post('/conference/:id/end', async (req: AuthRequest, res) => {
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }
+});
+
+// История конференций текущего пользователя (где был участником), свежие первыми
+router.get('/conference/history', async (req: AuthRequest, res) => {
+  const confs = await prisma.callConference.findMany({
+    where: {
+      status: { in: ['ended', 'cancelled', 'missed'] },
+      participants: { some: { userId: req.user!.id } },
+    },
+    include: confInclude,
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  res.json(confs.map(toConfClient));
 });
 
 // Моя активная конференция — восстановление после перезагрузки / открытие CRM
