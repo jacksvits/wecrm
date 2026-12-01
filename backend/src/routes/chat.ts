@@ -480,7 +480,12 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
 
     const chat = await prisma.chat.findUniqueOrThrow({ where: { id: chatId } });
     const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
-    broadcastMessage(chatId, memberIds, 'new_message', { message: full });
+    // Рассылка per-user: флаг viewing говорит фронту, что ЭТОТ получатель прямо
+    // сейчас смотрит чат на каком-то своём устройстве — на остальных вкладках и
+    // устройствах звук/пилюля не нужны, сообщение и так падает в открытую комнату
+    for (const uid of memberIds) {
+      broadcastToUsers('chat', [uid], { action: 'new_message', message: full, viewing: isViewingChat(uid, chatId) });
+    }
     // Пилюля «Чат» у получателей должна вырасти сразу, а не через TTL кэша
     invalidateMenuBadges(memberIds.filter(id => id !== req.user!.id));
     notifyChatMembers(chat, full, req.user!.id, mentionIds || []).catch(() => {});
@@ -619,7 +624,9 @@ router.post('/chats/:chatId/messages/:messageId/forward', async (req: AuthReques
       const attachments = await prisma.fileAttachment.findMany({ where: { entityType: 'chat', entityId: message.id } });
       const full = { ...message, attachments };
       const memberIds = (await prisma.chatMember.findMany({ where: { chatId: targetId }, select: { userId: true } })).map(m => m.userId);
-      broadcastMessage(targetId, memberIds, 'new_message', { message: full });
+      for (const uid of memberIds) {
+        broadcastToUsers('chat', [uid], { action: 'new_message', message: full, viewing: isViewingChat(uid, targetId) });
+      }
       const chat = await prisma.chat.findUniqueOrThrow({ where: { id: targetId } });
       notifyChatMembers(chat, full, req.user!.id, []).catch(() => {});
       created.push(full);
@@ -1195,7 +1202,9 @@ supportTokenRouter.post('/support/reply', async (req, res) => {
     }
     const msgAttachments = await prisma.fileAttachment.findMany({ where: { entityType: 'chat', entityId: message.id } });
     const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
-    broadcastMessage(chat.id, memberIds, 'new_message', { message: { ...message, attachments: msgAttachments } });
+    for (const uid of memberIds) {
+      broadcastToUsers('chat', [uid], { action: 'new_message', message: { ...message, attachments: msgAttachments }, viewing: isViewingChat(uid, chat.id) });
+    }
     for (const uid of memberIds) {
       if (uid === supportUser.id) continue;
       sendPushToUser(uid, { title: 'Поддержка WeLANS', body: content.length > 100 ? content.slice(0, 100) + '...' : content, url: '/', kind: 'chat' }, 'chat').catch(() => {});
@@ -1367,7 +1376,9 @@ router.post('/', async (req: AuthRequest, res) => {
       broadcast('chat', { action: 'new_message', message: full });
     } else {
       const memberIds2 = (await prisma.chatMember.findMany({ where: { chatId: targetChatId }, select: { userId: true } })).map(m => m.userId);
-      broadcastToUsers('chat', memberIds2.length ? memberIds2 : [...new Set([req.user!.id, ...(recipientIds || [])])], { action: 'new_message', message: full });
+      for (const uid of (memberIds2.length ? memberIds2 : [...new Set([req.user!.id, ...(recipientIds || [])])])) {
+        broadcastToUsers('chat', [uid], { action: 'new_message', message: full, viewing: isViewingChat(uid, targetChatId) });
+      }
     }
 
     res.status(201).json(full);

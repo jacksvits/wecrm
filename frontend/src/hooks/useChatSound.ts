@@ -35,6 +35,9 @@ export function useChatSound(user: any) {
           // Комната этого чата открыта на странице /chat или в панели поддержки —
           // сообщение и так видно в ленте, звук не нужен
           if (isViewingChatRoom(msg.chatId)) return;
+          // Этот же чат открыт у меня на ДРУГОМ устройстве/вкладке (heartbeat
+          // на сервере) — звук там не нужен, сообщение падает в открытую комнату
+          if ((data as any).viewing) return;
           playNotificationSound((userRef.current as any)?.soundEnabled);
         } catch {
           // некорректный кадр — игнорируем
