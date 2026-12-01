@@ -1,0 +1,562 @@
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { api } from '../api/client';
+import { CallConference } from '../types';
+import { startRingtone, stopRingtone } from '../lib/callSound';
+import { setConferenceBusy } from '../lib/callBusy';
+import { useCall } from './CallContext';
+
+// Контекст видеоконференций групповых чатов (mesh WebRTC, многосторонняя).
+// Сигналинг — тот же WebSocket /api/calls/ws (сообщения conf_signal ретранслирует
+// бэкенд между участниками комнаты), управление — REST /api/calls/conference*.
+//
+// Топология: каждый участник держит RTCPeerConnection на каждого остального
+// (mesh). Офферы всегда создаёт ВСТУПАЮЩИЙ участник — на каждого, кто уже
+// в звонке; «старшие» участники только отвечают. Коллизий офферов нет.
+// Входящее приглашение при закрытой CRM приходит web-push с кнопками, клик
+// открывает CRM с ?conference=<id> — здесь автоматически вступаем.
+
+export type ConfPhase = 'idle' | 'incoming' | 'active';
+
+export interface ConfPeer {
+  user: { id: string; name: string; avatar?: string | null };
+  stream: MediaStream | null;
+  connecting: boolean;
+}
+
+interface ConfSignalData {
+  kind: 'sdp' | 'ice';
+  sdp?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
+}
+
+interface ConfContextValue {
+  phase: ConfPhase;
+  conference: CallConference | null;
+  peers: Record<string, ConfPeer>;
+  localStream: MediaStream | null;
+  muted: boolean;
+  videoOff: boolean;
+  duration: number;
+  info: string | null;
+  isHost: boolean;
+  startConference: (chat: { id: string; title?: string | null }) => Promise<void>;
+  accept: () => Promise<void>;
+  decline: () => void;
+  leave: () => void;
+  toggleMute: () => void;
+  toggleVideo: () => void;
+}
+
+const ConfContext = createContext<ConfContextValue | null>(null);
+
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  // TURN добавим при необходимости (coturn) — пока STUN + host candidates,
+  // как в одиночных звонках CallContext
+];
+
+export function ConferenceProvider({ children }: { children: React.ReactNode }) {
+  const [phase, setPhase] = useState<ConfPhase>('idle');
+  const [conference, setConference] = useState<CallConference | null>(null);
+  const [peers, setPeers] = useState<Record<string, ConfPeer>>({});
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [videoOff, setVideoOff] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [info, setInfo] = useState<string | null>(null);
+  const [isHost, setIsHost] = useState(false);
+
+  const { phase: callPhase } = useCall();
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const pcsRef = useRef<Record<string, RTCPeerConnection>>({});
+  const pendingSignalsRef = useRef<Record<string, ConfSignalData[]>>({});
+  const streamRef = useRef<MediaStream | null>(null);
+  const confRef = useRef<CallConference | null>(null);
+  const meIdRef = useRef<string>('');
+  const phaseRef = useRef<ConfPhase>('idle');
+  const isHostRef = useRef(false);
+  const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectDelayRef = useRef(3000);
+  const mountedRef = useRef(true);
+
+  phaseRef.current = phase;
+  confRef.current = conference;
+  isHostRef.current = isHost;
+
+  useEffect(() => {
+    setConferenceBusy(phase !== 'idle');
+  }, [phase]);
+
+  const showInfo = (text: string) => {
+    setInfo(text);
+    setTimeout(() => setInfo((cur) => (cur === text ? null : cur)), 5000);
+  };
+
+  const patchPeer = useCallback((userId: string, patch: Partial<ConfPeer>) => {
+    setPeers((prev) => {
+      const cur = prev[userId];
+      if (!cur) return prev;
+      return { ...prev, [userId]: { ...cur, ...patch } };
+    });
+  }, []);
+
+  const removePeer = useCallback((userId: string) => {
+    const pc = pcsRef.current[userId];
+    if (pc) {
+      try { pc.close(); } catch { /* уже закрыт */ }
+      delete pcsRef.current[userId];
+    }
+    delete pendingSignalsRef.current[userId];
+    setPeers((prev) => {
+      if (!prev[userId]) return prev;
+      const next = { ...prev };
+      delete next[userId];
+      return next;
+    });
+  }, []);
+
+  const cleanupMedia = useCallback(() => {
+    stopRingtone();
+    if (durationTimerRef.current) {
+      clearInterval(durationTimerRef.current);
+      durationTimerRef.current = null;
+    }
+    Object.keys(pcsRef.current).forEach((uid) => {
+      try { pcsRef.current[uid].close(); } catch { /* уже закрыт */ }
+    });
+    pcsRef.current = {};
+    pendingSignalsRef.current = {};
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setPeers({});
+    setLocalStream(null);
+    setMuted(false);
+    setVideoOff(false);
+    setDuration(0);
+  }, []);
+
+  const resetToIdle = useCallback(() => {
+    cleanupMedia();
+    setPhase('idle');
+    setConference(null);
+    setIsHost(false);
+  }, [cleanupMedia]);
+
+  // === Сигналинг ===
+  const sendConfSignal = useCallback((toUserId: string, data: ConfSignalData) => {
+    const ws = wsRef.current;
+    const conf = confRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN && conf) {
+      ws.send(JSON.stringify({ type: 'conf_signal', conferenceId: conf.id, toUserId, data }));
+    }
+  }, []);
+
+  const createPeerConnection = useCallback(
+    (userId: string): RTCPeerConnection => {
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate) sendConfSignal(userId, { kind: 'ice', candidate: e.candidate.toJSON() });
+      };
+
+      pc.ontrack = (e) => {
+        const stream = e.streams[0] || new MediaStream([e.track]);
+        patchPeer(userId, { stream, connecting: false });
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (!mountedRef.current) return;
+        if (pc.connectionState === 'connected') {
+          patchPeer(userId, { connecting: false });
+        } else if (
+          pc.connectionState === 'failed' ||
+          pc.connectionState === 'closed' ||
+          pc.connectionState === 'disconnected'
+        ) {
+          // Участник пропал (закрыл вкладку) — убираем его плитку
+          removePeer(userId);
+        }
+      };
+
+      pcsRef.current[userId] = pc;
+      return pc;
+    },
+    [sendConfSignal, patchPeer, removePeer]
+  );
+
+  // Peer-connections нужны локальные треки — подключаем медиа до создания офферов
+  const ensurePeer = useCallback(
+    (userId: string): RTCPeerConnection | null => {
+      const existing = pcsRef.current[userId];
+      if (existing) return existing;
+      const stream = streamRef.current;
+      if (!stream) return null;
+      const pc = createPeerConnection(userId);
+      stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+      return pc;
+    },
+    [createPeerConnection]
+  );
+
+  const makeOffer = useCallback(
+    async (userId: string) => {
+      const pc = ensurePeer(userId);
+      if (!pc) return;
+      await pc.setLocalDescription(await pc.createOffer());
+      if (pcsRef.current[userId] === pc && pc.localDescription) {
+        sendConfSignal(userId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
+      }
+    },
+    [ensurePeer, sendConfSignal]
+  );
+
+  const handleConfSignal = useCallback(
+    async (fromUserId: string, data: ConfSignalData) => {
+      let pc: RTCPeerConnection | null = pcsRef.current[fromUserId] || null;
+      // Оффер от вступающего пришёл раньше, чем мы успели создать pc — создаём
+      // сразу (роль отвечающего); без медиа пока не ответить — в очередь
+      if (!pc && data.kind === 'sdp' && data.sdp?.type === 'offer') {
+        pc = ensurePeer(fromUserId);
+      }
+      if (!pc) {
+        (pendingSignalsRef.current[fromUserId] ||= []).push(data);
+        return;
+      }
+      try {
+        if (data.kind === 'sdp' && data.sdp) {
+          await pc.setRemoteDescription(data.sdp);
+          if (data.sdp.type === 'offer') {
+            await pc.setLocalDescription(await pc.createAnswer());
+            if (pcsRef.current[fromUserId] === pc && pc.localDescription) {
+              sendConfSignal(fromUserId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
+            }
+          }
+        } else if (data.kind === 'ice' && data.candidate) {
+          await pc.addIceCandidate(data.candidate);
+        }
+      } catch (err) {
+        console.error('[Conf] Signal handling error:', err);
+      }
+    },
+    [ensurePeer, sendConfSignal]
+  );
+
+  const flushPendingSignals = useCallback(() => {
+    const queue = pendingSignalsRef.current;
+    pendingSignalsRef.current = {};
+    for (const [userId, datas] of Object.entries(queue)) {
+      for (const data of datas) handleConfSignal(userId, data);
+    }
+  }, [handleConfSignal]);
+
+  // === Медиа ===
+  const setupMedia = useCallback(async (): Promise<boolean> => {
+    const conf = confRef.current;
+    if (!conf) return false;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: conf.type === 'video',
+      });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
+      streamRef.current = stream;
+      setLocalStream(stream);
+      return true;
+    } catch (err: any) {
+      showInfo('Нет доступа к микрофону или камере');
+      return false;
+    }
+  }, []);
+
+  const startDurationTimer = useCallback(() => {
+    if (durationTimerRef.current) return;
+    const start = Date.now();
+    durationTimerRef.current = setInterval(() => {
+      setDuration(Math.floor((Date.now() - start) / 1000));
+    }, 1000);
+  }, []);
+
+  // Вступление в конференцию: accept на бэке + медиа + офферы всем вступившим
+  const joinConference = useCallback(async () => {
+    const conf = confRef.current;
+    if (!conf) return;
+    // meId нужен для фильтра «не офферить самому себе»: при открытии из
+    // push-уведомления auth.me() может ещё не завершиться — дожидаемся
+    if (!meIdRef.current) {
+      try { meIdRef.current = (await api.auth.me()).id; } catch { /* оставим офферы на поток */ }
+    }
+    try {
+      const updated = await api.calls.conference.accept(conf.id);
+      if (!mountedRef.current) return;
+      setConference(updated);
+      const ok = await setupMedia();
+      if (!ok) {
+        api.calls.conference.leave(conf.id).catch(() => {});
+        resetToIdle();
+        return;
+      }
+      setPhase('active');
+      startDurationTimer();
+      // Офферы к каждому, кто уже в звонке (мы — вступающий, офферим мы)
+      const meId = meIdRef.current;
+      for (const p of updated.participants) {
+        if (p.userId !== meId && p.status === 'joined' && p.user) {
+          const peerUser = p.user;
+          setPeers((prev) => ({
+            ...prev,
+            [p.userId]: { user: peerUser, stream: null, connecting: true },
+          }));
+          makeOffer(p.userId).catch(() => {});
+        }
+      }
+      flushPendingSignals();
+    } catch (err: any) {
+      showInfo(err.message || 'Не удалось вступить в конференцию');
+      resetToIdle();
+    }
+  }, [setupMedia, resetToIdle, makeOffer, flushPendingSignals, startDurationTimer]);
+
+  // === WebSocket ===
+  const connectWs = useCallback(() => {
+    const token = localStorage.getItem('token');
+    if (!token || !mountedRef.current) return;
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${proto}://${location.host}/api/calls/ws?token=${encodeURIComponent(token)}`);
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      reconnectDelayRef.current = 3000;
+    };
+
+    ws.onmessage = (event) => {
+      let msg: any;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const conf = confRef.current;
+      switch (msg.type) {
+        case 'conference_incoming': {
+          // Уже в конференции или в 1-на-1 звонке — автоматически отклоняем
+          if (phaseRef.current !== 'idle' || callPhase !== 'idle') {
+            api.calls.conference.decline(msg.conference.id).catch(() => {});
+            return;
+          }
+          setConference(msg.conference);
+          setIsHost(false);
+          setPhase('incoming');
+          startRingtone('incoming');
+          break;
+        }
+        case 'conf_signal': {
+          if (!conf || conf.id !== msg.conferenceId) return;
+          handleConfSignal(msg.fromUserId, msg.data);
+          break;
+        }
+        case 'conference_participant_joined': {
+          if (!conf || conf.id !== msg.conferenceId || !msg.user) return;
+          setConference((cur) =>
+            cur
+              ? {
+                  ...cur,
+                  participants: cur.participants.map((p) =>
+                    p.userId === msg.user.id ? { ...p, status: 'joined' as const, joinedAt: new Date().toISOString() } : p
+                  ),
+                }
+              : cur
+          );
+          // Вступивший сам пришлёт нам оффер — ждём, плитку показываем сразу
+          if (msg.user.id !== meIdRef.current && !pcsRef.current[msg.user.id]) {
+            setPeers((prev) =>
+              prev[msg.user.id]
+                ? prev
+                : { ...prev, [msg.user.id]: { user: msg.user, stream: null, connecting: true } }
+            );
+          }
+          break;
+        }
+        case 'conference_participant_left':
+        case 'conference_participant_declined': {
+          if (!conf || conf.id !== msg.conferenceId) return;
+          removePeer(msg.userId);
+          setConference((cur) =>
+            cur
+              ? {
+                  ...cur,
+                  participants: cur.participants.map((p) =>
+                    p.userId === msg.userId
+                      ? { ...p, status: msg.type === 'conference_participant_left' ? ('left' as const) : ('declined' as const) }
+                      : p
+                  ),
+                }
+              : cur
+          );
+          break;
+        }
+        case 'conference_ended': {
+          if (!conf || conf.id !== msg.conferenceId) return;
+          const wasIncoming = phaseRef.current === 'incoming';
+          resetToIdle();
+          if (wasIncoming) showInfo('Конференция завершена');
+          break;
+        }
+      }
+    };
+
+    ws.onclose = () => {
+      if (!mountedRef.current) return;
+      wsRef.current = null;
+      const delay = reconnectDelayRef.current;
+      reconnectTimerRef.current = setTimeout(connectWs, delay);
+      reconnectDelayRef.current = Math.min(delay * 2, 60000);
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
+  }, [handleConfSignal, removePeer, resetToIdle, callPhase]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    api.auth.me().then((u) => {
+      meIdRef.current = u.id;
+    }).catch(() => {});
+
+    connectWs();
+
+    // Восстановление состояния: перезагрузка страницы / открытие CRM по клику
+    // из push-уведомления (?conference=<id> — автовступление)
+    const params = new URLSearchParams(window.location.search);
+    const pushConfId = params.get('conference');
+    const pushReject = params.get('reject');
+    if (pushConfId) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    api.calls.conference.active()
+      .then(async (active) => {
+        if (!mountedRef.current || !active) return;
+        if (pushConfId && active.conference.id !== pushConfId) return;
+        if (pushReject) {
+          api.calls.conference.decline(active.conference.id).catch(() => {});
+          return;
+        }
+        setConference(active.conference);
+        setIsHost(active.role === 'host');
+        if (active.myStatus === 'joined' || pushConfId) {
+          // Перезагрузка во время конференции или пришли из push — вступаем
+          // (rejoin на бэке идемпотентен)
+          await joinConference();
+        } else {
+          setPhase('incoming');
+          startRingtone('incoming');
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      mountedRef.current = false;
+      setConferenceBusy(false);
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      if (wsRef.current) {
+        wsRef.current.onclose = null;
+        wsRef.current.close();
+      }
+      cleanupMedia();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // === Публичные действия ===
+  const startConference = useCallback(
+    async (chat: { id: string; title?: string | null }) => {
+      if (phaseRef.current !== 'idle') {
+        showInfo('Вы уже участвуете в конференции');
+        return;
+      }
+      if (callPhase !== 'idle') {
+        showInfo('Сначала завершите текущий звонок');
+        return;
+      }
+      try {
+        const created = await api.calls.conference.start(chat.id, 'video');
+        if (!mountedRef.current) return;
+        setConference(created);
+        setIsHost(true);
+        const ok = await setupMedia();
+        if (!ok) {
+          api.calls.conference.end(created.id).catch(() => {});
+          resetToIdle();
+          return;
+        }
+        setPhase('active');
+        startDurationTimer();
+      } catch (err: any) {
+        showInfo(err.message || 'Не удалось начать конференцию');
+      }
+    },
+    [setupMedia, resetToIdle, callPhase, startDurationTimer]
+  );
+
+  const accept = useCallback(async () => {
+    if (phaseRef.current !== 'incoming') return;
+    stopRingtone();
+    await joinConference();
+  }, [joinConference]);
+
+  const decline = useCallback(() => {
+    const conf = confRef.current;
+    stopRingtone();
+    if (conf) api.calls.conference.decline(conf.id).catch(() => {});
+    resetToIdle();
+  }, [resetToIdle]);
+
+  const leave = useCallback(() => {
+    const conf = confRef.current;
+    stopRingtone();
+    if (conf) {
+      // Уход хоста завершает конференцию — бэкенд сам решает по роли
+      const action = isHostRef.current ? api.calls.conference.end : api.calls.conference.leave;
+      action(conf.id).catch(() => {});
+    }
+    resetToIdle();
+  }, [resetToIdle]);
+
+  const toggleMute = useCallback(() => {
+    const stream = streamRef.current;
+    if (!stream) return;
+    const next = !muted;
+    stream.getAudioTracks().forEach((t) => (t.enabled = !next));
+    setMuted(next);
+  }, [muted]);
+
+  const toggleVideo = useCallback(() => {
+    const stream = streamRef.current;
+    if (!stream) return;
+    const next = !videoOff;
+    stream.getVideoTracks().forEach((t) => (t.enabled = !next));
+    setVideoOff(next);
+  }, [videoOff]);
+
+  const value: ConfContextValue = {
+    phase, conference, peers, localStream, muted, videoOff, duration, info, isHost,
+    startConference, accept, decline, leave, toggleMute, toggleVideo,
+  };
+
+  return <ConfContext.Provider value={value}>{children}</ConfContext.Provider>;
+}
+
+export function useConference() {
+  const ctx = useContext(ConfContext);
+  if (!ctx) throw new Error('useConference must be used within ConferenceProvider');
+  return ctx;
+}

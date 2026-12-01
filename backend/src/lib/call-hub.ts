@@ -44,6 +44,52 @@ export function getCallPeer(callId: string, userId: string): string | null {
   return null;
 }
 
+// === Комнаты видеоконференций (групповые звонки чата) ===
+// participants — пользователи, которые ФАКТИЧЕСКИ в звонке (медиа-соединения
+// mesh между ними). Приглашённые, ещё не ответившие, здесь не числятся.
+interface ConfRoom {
+  hostId: string;
+  participants: Set<string>; // userIds в звонке, включая хоста
+}
+
+const confRooms = new Map<string, ConfRoom>();
+
+export function openConfRoom(conferenceId: string, hostId: string) {
+  confRooms.set(conferenceId, { hostId, participants: new Set([hostId]) });
+}
+
+export function joinConfRoom(conferenceId: string, userId: string) {
+  const room = confRooms.get(conferenceId);
+  if (room) room.participants.add(userId);
+}
+
+export function leaveConfRoom(conferenceId: string, userId: string) {
+  const room = confRooms.get(conferenceId);
+  if (room) room.participants.delete(userId);
+}
+
+export function closeConfRoom(conferenceId: string) {
+  confRooms.delete(conferenceId);
+}
+
+export function getConfRoom(conferenceId: string): ConfRoom | null {
+  return confRooms.get(conferenceId) || null;
+}
+
+export function getConfPeers(conferenceId: string, userId: string): string[] {
+  const room = confRooms.get(conferenceId);
+  if (!room || !room.participants.has(userId)) return [];
+  return [...room.participants].filter((id) => id !== userId);
+}
+
+/** Пользователь участвует в любой активной конференции (проверка «занят») */
+export function isUserInConference(userId: string): boolean {
+  for (const room of confRooms.values()) {
+    if (room.participants.has(userId)) return true;
+  }
+  return false;
+}
+
 // Отправить управляющее событие пользователю по всем его соединениям
 // (вкладок/устройств может быть несколько, закрывать звонок нужно везде)
 export function sendCallEvent(userId: string, payload: Record<string, unknown>) {

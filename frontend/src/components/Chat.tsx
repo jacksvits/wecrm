@@ -6,6 +6,8 @@ import { Avatar } from './Avatar';
 import { ChatRoom } from './ChatRoom';
 import { useRealtime } from '../hooks/useRealtime';
 import { useSearchParams } from 'react-router-dom';
+import { useCall } from '../context/CallContext';
+import { useConference } from '../context/ConferenceContext';
 import type { ChatSummary, ChatMessage, User } from '../types';
 
 // Отображаемое имя чата: личный — имя собеседника; поддержка (с флагом «все обращения») — имя заявителя
@@ -86,6 +88,9 @@ export function Chat() {
   const [userInfo, setUserInfo] = useState<{ id: string; name: string; avatar?: string } | null>(null);
   // Кто сейчас печатает в открытой комнате (для строки «печатает…» в шапке)
   const [typingInRoom, setTypingInRoom] = useState<Array<{ id: string; name: string }>>([]);
+  // Звонки: 1-на-1 — из карточки пользователя; конференция — из шапки группы
+  const { startCall } = useCall();
+  const { startConference } = useConference();
 
   const userRole = typeof user?.role === 'string' ? null : user?.role;
   const canAccessChat = userRole?.canAccessChat !== false;
@@ -493,6 +498,18 @@ export function Chat() {
                     );
                   })()}
                 </div>
+                {selected.type === 'group' && (
+                  <button
+                    onClick={() => startConference({ id: selected.id, title: chatDisplayName(selected, user?.id, canSeeAllSupport) })}
+                    title='Начать видеоконференцию с участниками группы'
+                    style={{
+                      marginLeft: 'auto', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6,
+                      background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: 8,
+                      padding: '8px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 600,
+                    }}>
+                    🎥 Видеоконференция
+                  </button>
+                )}
               </div>
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} onTypingChange={handleTypingChange} />
@@ -740,6 +757,7 @@ function UserInfoModal({ user, meId, onlineIds, lastSeenAt, onClose, onOpenDirec
   onClose: () => void;
   onOpenDirect: (userId: string) => Promise<void>;
 }) {
+  const { startCall } = useCall();
   const [details, setDetails] = useState<User | null>(null);
   useEffect(() => {
     api.users.list().then(all => setDetails(all.find(u => u.id === user.id) || null)).catch(() => {});
@@ -760,7 +778,14 @@ function UserInfoModal({ user, meId, onlineIds, lastSeenAt, onClose, onOpenDirec
           {onlineIds?.has(user.id) ? '🟢 онлайн' : formatLastSeen(lastSeenAt)}
         </div>
         {user.id !== meId && (
-          <button onClick={() => onOpenDirect(user.id)} style={{ ...btnPrimary, width: '100%', marginTop: 12 }}>✉️ Написать сообщение</button>
+          <>
+            <button onClick={() => onOpenDirect(user.id)} style={{ ...btnPrimary, width: '100%', marginTop: 12 }}>✉️ Написать сообщение</button>
+            <button
+              onClick={() => { onClose(); startCall({ id: user.id, name: user.name, avatar: user.avatar }, 'video'); }}
+              style={{ ...btnPrimary, width: '100%', marginTop: 8 }}>
+              📹 Видеозвонок
+            </button>
+          </>
         )}
         <button onClick={onClose} style={{ ...btnSecondary, width: '100%', marginTop: 8 }}>Закрыть</button>
       </div>

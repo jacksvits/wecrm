@@ -241,6 +241,29 @@ self.addEventListener('push', (event) => {
     return;
   }
 
+  // Приглашение в видеоконференцию группового чата: WebRTC нельзя поднять из
+  // SW — кнопки открывают CRM, ConferenceContext сам покажет входящее
+  // приглашение (?conference=<id>) или отклонит его (?conference=<id>&reject=1)
+  if (data.kind === 'incoming-conference' && data.callId) {
+    event.waitUntil(
+      self.registration.showNotification(data.title || 'Видеоконференция', {
+        body: data.body || '',
+        icon: data.icon || '/icon-192x192.png',
+        badge: data.icon || '/icon-192x192.png',
+        tag: 'conference-' + data.callId,
+        data: { kind: 'incoming-conference', callId: data.callId },
+        requireInteraction: true,
+        renotify: true,
+        silent: false,
+        actions: [
+          { action: 'accept', title: 'Принять' },
+          { action: 'reject', title: 'Отклонить' },
+        ],
+      })
+    );
+    return;
+  }
+
   // Сообщения общего/личного чата: если чат открыт на видимой вкладке в фокусе,
   // баннер ОС не показываем — сообщение уже на экране, звук играет страница
   if (data.kind === 'chat' && chatState.open && chatState.visible && chatState.focused) {
@@ -267,6 +290,15 @@ self.addEventListener('notificationclick', (event) => {
     const url = event.action === 'reject'
       ? '/?call=' + encodeURIComponent(nd.callId) + '&reject=1'
       : '/?call=' + encodeURIComponent(nd.callId);
+    event.waitUntil(openOrFocus(url));
+    return;
+  }
+  // Клик по уведомлению о конференции: открываем CRM — ConferenceContext
+  // покажет входящее приглашение или отклонит его по параметрам URL
+  if (nd.kind === 'incoming-conference' && nd.callId) {
+    const url = event.action === 'reject'
+      ? '/?conference=' + encodeURIComponent(nd.callId) + '&reject=1'
+      : '/?conference=' + encodeURIComponent(nd.callId);
     event.waitUntil(openOrFocus(url));
     return;
   }

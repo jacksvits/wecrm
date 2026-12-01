@@ -145,6 +145,8 @@ model User {
   reminders     Reminder[]
   webCallsMade     WebCall[] @relation("WebCallCaller")
   webCallsReceived WebCall[] @relation("WebCallCallee")
+  hostedConferences CallConference[] @relation("CallConferenceHost")
+  conferenceParticipations CallConferenceParticipant[]
   reservations Reservation[]
   sales          Sale[]
   dashboardMetricSettings DashboardMetricSetting[]
@@ -769,9 +771,46 @@ model Chat {
 
   messages  ChatMessage[]
   members   ChatMember[]
+  conferences CallConference[]
 
   @@index([type])
   @@map("chats")
+}
+
+// Видеоконференция группового чата (mesh WebRTC, многосторонняя)
+model CallConference {
+  id         String    @id @default(cuid())
+  chatId     String    @map("chat_id")
+  chat       Chat      @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  hostId     String    @map("host_id")
+  host       User      @relation("CallConferenceHost", fields: [hostId], references: [id], onDelete: Cascade)
+  type       String    @default("video") // video | audio
+  status     String    @default("ringing") // ringing | ongoing | ended | cancelled | missed
+  createdAt  DateTime  @default(now()) @map("created_at")
+  startedAt  DateTime? @map("started_at")
+  endedAt    DateTime? @map("ended_at")
+
+  participants CallConferenceParticipant[]
+
+  @@index([chatId, createdAt])
+  @@map("call_conferences")
+}
+
+// Участник конференции: приглашённые и факт вступления/выхода
+model CallConferenceParticipant {
+  id           String         @id @default(cuid())
+  conferenceId String         @map("conference_id")
+  conference   CallConference @relation(fields: [conferenceId], references: [id], onDelete: Cascade)
+  userId       String         @map("user_id")
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       String         @default("invited") // invited | joined | declined | left | missed
+  joinedAt     DateTime?      @map("joined_at")
+  leftAt       DateTime?      @map("left_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+
+  @@unique([conferenceId, userId])
+  @@index([userId])
+  @@map("call_conference_participants")
 }
 
 // Участник чата: прочтённые сообщения и настройки уведомлений

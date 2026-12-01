@@ -209,6 +209,28 @@ export interface WebCall {
 }
 export interface DashboardMetricSetting { metricKey: string; sortOrder: number; visible: boolean; }
 
+// Видеоконференция группового чата (mesh WebRTC)
+export type ConferenceParticipantStatus = 'invited' | 'joined' | 'declined' | 'left' | 'missed';
+export interface ConferenceParticipant {
+  userId: string;
+  status: ConferenceParticipantStatus;
+  joinedAt?: string | null;
+  leftAt?: string | null;
+  user?: { id: string; name: string; avatar?: string | null };
+}
+export interface CallConference {
+  id: string;
+  chatId: string;
+  type: 'audio' | 'video';
+  status: 'ringing' | 'ongoing' | 'ended' | 'cancelled' | 'missed';
+  createdAt: string;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  host?: { id: string; name: string; avatar?: string | null } | null;
+  chatName?: string | null;
+  participants: ConferenceParticipant[];
+}
+
 // === Модуль «Бухгалтерия по почте» ===
 export type FinanceDocType = 'receipt' | 'invoice' | 'act' | 'upd' | 'bank_notice' | 'other';
 export type FinanceDocDirection = 'incoming' | 'outgoing';

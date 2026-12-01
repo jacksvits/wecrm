@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { sendPushToUser } from '../lib/push.js';
-import { sendCallEvent, openCallRoom, closeCallRoom } from '../lib/call-hub.js';
+import { sendCallEvent, openCallRoom, closeCallRoom, openConfRoom, joinConfRoom, leaveConfRoom, closeConfRoom, getConfRoom, isUserInConference } from '../lib/call-hub.js';
 
 // Аудио/видеозвонки 1-на-1 между пользователями (WebRTC peer-to-peer).
 // Этот роут — управление звонками (создание/акцепт/отклонение/завершение/история)
@@ -71,12 +71,18 @@ router.post('/', async (req: AuthRequest, res) => {
       return res.status(404).json({ error: 'Пользователь не найден' });
     }
 
-    // Занятость: один активный звонок на пользователя
+    // Занятость: один активный звонок на пользователя (+ в конференции нельзя)
     if (await findActiveCall(callerId)) {
       return res.status(409).json({ error: 'Вы уже участвуете в звонке' });
     }
     if (await findActiveCall(data.calleeId)) {
       return res.status(409).json({ error: `${callee.name} занят(а) другим звонком` });
+    }
+    if (isUserInConference(callerId)) {
+      return res.status(409).json({ error: 'Сначала выйдите из видеоконференции' });
+    }
+    if (isUserInConference(data.calleeId)) {
+      return res.status(409).json({ error: `${callee.name} участвует в видеоконференции` });
     }
 
     const call = await prisma.webCall.create({
@@ -143,9 +149,9 @@ router.post('/:id/accept', async (req: AuthRequest, res) => {
     if (call.status !== 'ringing') {
       return res.status(409).json({ error: 'Звонок уже завершён' });
     }
-    // Вызываемый успел принять другой звонок
+    // Вызываемый успел принять другой звонок или вступить в конференцию
     const other = await findActiveCall(req.user!.id);
-    if (other && other.id !== call.id) {
+    if ((other && other.id !== call.id) || isUserInConference(req.user!.id)) {
       await prisma.webCall.update({
         where: { id: call.id },
         data: { status: 'busy', endedAt: new Date() },
@@ -267,6 +273,318 @@ router.get('/', async (req: AuthRequest, res) => {
     take: limit,
   });
   res.json(calls.map(toClient));
+});
+
+// === Видеоконференции групповых чатов (mesh WebRTC, многосторонние) ===
+// Управление — REST ниже, ретрансляция SDP/ICE — WebSocket /api/calls/ws
+// (сообщения conf_signal). Факт «кто в звонке» — in-memory комнатах
+// call-hub; факты приглашений/вступлений — в БД (CallConference*).
+const confInclude = {
+  host: userBrief,
+  chat: { select: { title: true } },
+  participants: { include: { user: userBrief } },
+};
+
+function toConfClient(conf: any) {
+  return {
+    id: conf.id,
+    chatId: conf.chatId,
+    type: conf.type,
+    status: conf.status,
+    createdAt: conf.createdAt,
+    startedAt: conf.startedAt,
+    endedAt: conf.endedAt,
+    host: conf.host || null,
+    chatName: conf.chat?.title || null,
+    participants: (conf.participants || []).map((p: any) => ({
+      userId: p.userId,
+      status: p.status,
+      joinedAt: p.joinedAt,
+      leftAt: p.leftAt,
+      user: p.user,
+    })),
+  };
+}
+
+// Завершение конференции: статус, очистка комнаты, уведомление всех связанных
+async function finishConference(confId: string, status: 'ended' | 'cancelled') {
+  await prisma.callConference.update({
+    where: { id: confId },
+    data: { status, endedAt: new Date() },
+  });
+  // Не ответившие приглашённые фиксируются как пропустившие
+  await prisma.callConferenceParticipant.updateMany({
+    where: { conferenceId: confId, status: 'invited' },
+    data: { status: 'missed' },
+  });
+  closeConfRoom(confId);
+  const parts = await prisma.callConferenceParticipant.findMany({
+    where: { conferenceId: confId },
+    select: { userId: true },
+  });
+  for (const p of parts) {
+    sendCallEvent(p.userId, { type: 'conference_ended', conferenceId: confId });
+  }
+}
+
+// Начать видеоконференцию группового чата: все участники чата (кроме хоста)
+// получают входящее приглашение по WebSocket + Web Push
+router.post('/conference', async (req: AuthRequest, res) => {
+  try {
+    const schema = z.object({
+      chatId: z.string().min(1),
+      type: z.enum(['audio', 'video']).default('video'),
+    });
+    const { chatId, type } = schema.parse(req.body);
+    const userId = req.user!.id;
+
+    const chat = await prisma.chat.findUnique({
+      where: { id: chatId },
+      include: { members: { include: { user: userBrief } } },
+    });
+    if (!chat || chat.type !== 'group') {
+      return res.status(404).json({ error: 'Групповой чат не найден' });
+    }
+    if (!chat.members.some((m) => m.userId === userId)) {
+      return res.status(403).json({ error: 'Вы не участник этого чата' });
+    }
+    const existing = await prisma.callConference.findFirst({
+      where: { chatId, status: { in: ['ringing', 'ongoing'] } },
+    });
+    if (existing) {
+      return res.status(409).json({ error: 'В этом чате уже идёт конференция' });
+    }
+    if (await findActiveCall(userId)) {
+      return res.status(409).json({ error: 'Вы уже участвуете в звонке' });
+    }
+    if (isUserInConference(userId)) {
+      return res.status(409).json({ error: 'Вы уже участвуете в конференции' });
+    }
+
+    const invitees = chat.members.filter((m) => m.userId !== userId);
+    const conference = await prisma.callConference.create({
+      data: {
+        chatId,
+        hostId: userId,
+        type,
+        participants: {
+          create: [
+            { userId, status: 'joined', joinedAt: new Date() },
+            ...invitees.map((m) => ({ userId: m.userId })),
+          ],
+        },
+      },
+      include: confInclude,
+    });
+    openConfRoom(conference.id, userId);
+
+    const chatName = chat.title || 'Групповой чат';
+    const from = { id: userId, name: req.user!.name, avatar: (req.user as any).avatar || null };
+    for (const inv of invitees) {
+      sendCallEvent(inv.userId, {
+        type: 'conference_incoming',
+        conference: toConfClient(conference),
+        from,
+        chatName,
+      });
+      // CRM закрыта — системное уведомление; клик открывает CRM с
+      // ?conference=<id>, ConferenceContext сам покажет входящее приглашение
+      sendPushToUser(
+        inv.userId,
+        {
+          title: `Видеоконференция «${chatName}»`,
+          body: `${from.name} приглашает`,
+          url: '/',
+          kind: 'incoming-conference',
+          callId: conference.id,
+          callType: type,
+        },
+        'call'
+      ).catch(() => {});
+    }
+
+    res.json(toConfClient(conference));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Вступить в конференцию (принять приглашение) или переподключиться после
+// перезагрузки страницы. Возвращает список уже вступивших — новичок сам
+// создаёт WebRTC-офферы к каждому из них.
+router.post('/conference/:id/accept', async (req: AuthRequest, res) => {
+  try {
+    const conf = await prisma.callConference.findUnique({
+      where: { id: req.params.id },
+      include: confInclude,
+    });
+    if (!conf) return res.status(404).json({ error: 'Конференция не найдена' });
+    const me = conf.participants.find((p) => p.userId === req.user!.id);
+    if (!me) return res.status(404).json({ error: 'Вы не приглашены в эту конференцию' });
+    if (!['ringing', 'ongoing'].includes(conf.status)) {
+      return res.status(409).json({ error: 'Конференция уже завершена' });
+    }
+
+    // Переподключение после перезагрузки: уже вступавший просто возвращается
+    if (me.status === 'joined') {
+      joinConfRoom(conf.id, req.user!.id);
+      return res.json(toConfClient(conf));
+    }
+    if (me.status !== 'invited') {
+      return res.status(409).json({ error: 'Нельзя вступить в конференцию повторно' });
+    }
+    if (await findActiveCall(req.user!.id)) {
+      await prisma.callConferenceParticipant.update({
+        where: { id: me.id },
+        data: { status: 'missed' },
+      });
+      return res.status(409).json({ error: 'Вы заняты другим звонком' });
+    }
+    if (isUserInConference(req.user!.id)) {
+      await prisma.callConferenceParticipant.update({
+        where: { id: me.id },
+        data: { status: 'missed' },
+      });
+      return res.status(409).json({ error: 'Вы уже участвуете в конференции' });
+    }
+
+    await prisma.callConferenceParticipant.update({
+      where: { id: me.id },
+      data: { status: 'joined', joinedAt: new Date() },
+    });
+    const updated = await prisma.callConference.update({
+      where: { id: conf.id },
+      data: {
+        status: 'ongoing',
+        startedAt: conf.startedAt || new Date(),
+      },
+      include: confInclude,
+    });
+    joinConfRoom(conf.id, req.user!.id);
+
+    // Оповещаем вступивших: к новичку полетят их офферы
+    const meBrief = { id: req.user!.id, name: req.user!.name, avatar: (req.user as any).avatar || null };
+    for (const p of updated.participants) {
+      if (p.userId !== req.user!.id && p.status === 'joined') {
+        sendCallEvent(p.userId, { type: 'conference_participant_joined', conferenceId: conf.id, user: meBrief });
+      }
+    }
+
+    res.json(toConfClient(updated));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Отклонить приглашение в конференцию
+router.post('/conference/:id/decline', async (req: AuthRequest, res) => {
+  try {
+    const conf = await prisma.callConference.findUnique({
+      where: { id: req.params.id },
+      include: { participants: true },
+    });
+    if (!conf) return res.status(404).json({ error: 'Конференция не найдена' });
+    const me = conf.participants.find((p) => p.userId === req.user!.id);
+    if (!me || me.status !== 'invited') {
+      return res.status(409).json({ error: 'Приглашение недействительно' });
+    }
+    await prisma.callConferenceParticipant.update({
+      where: { id: me.id },
+      data: { status: 'declined' },
+    });
+    const room = getConfRoom(conf.id);
+    if (room) {
+      for (const uid of room.participants) {
+        sendCallEvent(uid, {
+          type: 'conference_participant_declined',
+          conferenceId: conf.id,
+          userId: req.user!.id,
+        });
+      }
+    }
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Выйти из идущей конференции. Уход хоста (или последнего участника)
+// завершает конференцию для всех.
+router.post('/conference/:id/leave', async (req: AuthRequest, res) => {
+  try {
+    const conf = await prisma.callConference.findUnique({
+      where: { id: req.params.id },
+      include: { participants: true },
+    });
+    if (!conf) return res.status(404).json({ error: 'Конференция не найдена' });
+    const me = conf.participants.find((p) => p.userId === req.user!.id);
+    if (!me || me.status !== 'joined') {
+      return res.status(409).json({ error: 'Вы не участник этой конференции' });
+    }
+    if (!['ringing', 'ongoing'].includes(conf.status)) {
+      return res.status(409).json({ error: 'Конференция уже завершена' });
+    }
+
+    await prisma.callConferenceParticipant.update({
+      where: { id: me.id },
+      data: { status: 'left', leftAt: new Date() },
+    });
+    leaveConfRoom(conf.id, req.user!.id);
+
+    const room = getConfRoom(conf.id);
+    if (!room || room.participants.size === 0 || room.hostId === req.user!.id) {
+      await finishConference(conf.id, 'ended');
+    } else {
+      for (const uid of room.participants) {
+        sendCallEvent(uid, {
+          type: 'conference_participant_left',
+          conferenceId: conf.id,
+          userId: req.user!.id,
+        });
+      }
+    }
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Завершить конференцию (только хост)
+router.post('/conference/:id/end', async (req: AuthRequest, res) => {
+  try {
+    const conf = await prisma.callConference.findUnique({ where: { id: req.params.id } });
+    if (!conf || conf.hostId !== req.user!.id) {
+      return res.status(404).json({ error: 'Конференция не найдена' });
+    }
+    if (!['ringing', 'ongoing'].includes(conf.status)) {
+      return res.status(409).json({ error: 'Конференция уже завершена' });
+    }
+    // Никто не вступил — это отмена приглашения
+    await finishConference(conf.id, conf.startedAt ? 'ended' : 'cancelled');
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Моя активная конференция — восстановление после перезагрузки / открытие CRM
+// по клику из push-уведомления (?conference=<id>)
+router.get('/conference/active', async (req: AuthRequest, res) => {
+  const mine = await prisma.callConferenceParticipant.findFirst({
+    where: {
+      userId: req.user!.id,
+      status: { in: ['invited', 'joined'] },
+      conference: { status: { in: ['ringing', 'ongoing'] } },
+    },
+    include: { conference: { include: confInclude } },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!mine) return res.json(null);
+  res.json({
+    conference: toConfClient(mine.conference),
+    role: mine.conference.hostId === req.user!.id ? 'host' : 'invitee',
+    myStatus: mine.status,
+  });
 });
 
 export default router;

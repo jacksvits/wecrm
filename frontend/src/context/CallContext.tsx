@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState, useCallb
 import { api } from '../api/client';
 import { WebCall } from '../types';
 import { startRingtone, stopRingtone } from '../lib/callSound';
+import { isConferenceBusy } from '../lib/callBusy';
 
 // Контекст аудио/видеозвонков (WebRTC peer-to-peer, 1-на-1).
 // Сигнальный канал — WebSocket /api/calls/ws (релей SDP/ICE через бэкенд),
@@ -280,8 +281,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const current = callRef.current;
       switch (msg.type) {
         case 'incoming_call': {
-          // Уже в звонке — автоматически отклоняем новый
-          if (phaseRef.current !== 'idle') {
+          // Уже в звонке или в видеоконференции — автоматически отклоняем новый
+          if (phaseRef.current !== 'idle' || isConferenceBusy()) {
             api.calls.reject(msg.call.id).catch(() => {});
             return;
           }

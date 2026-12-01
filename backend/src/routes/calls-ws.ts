@@ -2,7 +2,7 @@ import http from 'http';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../lib/jwt.js';
 import { WebSocketServer, WebSocket } from 'ws';
-import { addCallSocket, removeCallSocket, getCallPeer, sendCallEvent } from '../lib/call-hub.js';
+import { addCallSocket, removeCallSocket, getCallPeer, sendCallEvent, getConfRoom } from '../lib/call-hub.js';
 
 // Сигнальный WebSocket-канал для WebRTC-звонков: /api/calls/ws?token=<JWT>.
 // Аутентификация — тот же JWT, что и в auth middleware (payload { id }).
@@ -59,6 +59,24 @@ export function setupCallsWs(server: http.Server) {
         const peerId = getCallPeer(msg.callId, userId);
         if (!peerId) return;
         sendCallEvent(peerId, { type: 'signal', callId: msg.callId, data: msg.data });
+      }
+      // Сигналинг видеоконференции: ретрансляция SDP/ICE конкретному участнику.
+      // Оба пользователя должны состоять в комнате (иначе подслушать чужой
+      // звонок, зная id, не выйдет).
+      if (
+        msg?.type === 'conf_signal' &&
+        typeof msg.conferenceId === 'string' &&
+        typeof msg.toUserId === 'string' &&
+        msg.data
+      ) {
+        const room = getConfRoom(msg.conferenceId);
+        if (!room || !room.participants.has(userId) || !room.participants.has(msg.toUserId)) return;
+        sendCallEvent(msg.toUserId, {
+          type: 'conf_signal',
+          conferenceId: msg.conferenceId,
+          fromUserId: userId,
+          data: msg.data,
+        });
       }
     });
 
