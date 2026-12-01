@@ -195,7 +195,10 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           setTypingUsers(prev => prev.filter(t => t.id !== u.id));
         }, TYPING_TTL_MS);
       }
-    }, [chat.id, user?.id]);
+    // onChatEvent/onReadsChange — в deps: иначе handleSse навсегда держит первую
+    // версию пропа со старым selectedId родителя и пилюля списка чатов растёт,
+    // когда сообщение приходит в открытую на экране комнату
+    }, [chat.id, user?.id, onChatEvent, onReadsChange]);
   useRealtime(['chat'], handleSse);
 
   // «Смотрю этот чат на экране»: регистрация для пилюль меню + heartbeat на
