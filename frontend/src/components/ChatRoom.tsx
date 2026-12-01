@@ -8,6 +8,7 @@ import { LinkifyText } from './LinkifyText';
 import { VideoNoteRecorder } from './VideoNoteRecorder';
 import { VideoNotePlayer } from './GlobalChat';
 import { useRealtime } from '../hooks/useRealtime';
+import { startViewingChatRoom } from '../lib/notificationSuppress';
 import type { ChatMessage, ChatSummary, ChatRead, FileAttachment, Task } from '../types';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -196,6 +197,20 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
       }
     }, [chat.id, user?.id]);
   useRealtime(['chat'], handleSse);
+
+  // «Смотрю этот чат на экране»: регистрация для пилюль меню + heartbeat на
+  // сервер — пока комната открыта, сервер не шлёт по ней push-уведомления
+  useEffect(() => {
+    const stopViewing = startViewingChatRoom(chat.id);
+    const ping = () => api.chat.viewing(chat.id).catch(() => {});
+    ping();
+    const timer = setInterval(ping, 25_000);
+    return () => {
+      clearInterval(timer);
+      stopViewing();
+      api.chat.viewing(null).catch(() => {});
+    };
+  }, [chat.id]);
 
   // Автопрочтение открытого чата (по фокусу окна, с задержкой)
   const scheduleMarkRead = useCallback(() => {

@@ -14,6 +14,12 @@ const isAdmin = (req: AuthRequest) => ['admin', 'developer'].includes(req.user?.
 const badgesCache = new Map<string, { data: { tasks: number; reminders: number; mailUnread: number }; expiry: number }>() ;
 const CACHE_TTL_MS = 60_000 ;
 
+// Принудительный сброс кэша счётчиков (read-экшены чата/почты обязаны звать,
+// иначе пилюли меню пересчитываются только через TTL 60 с)
+export function invalidateMenuBadges(userIds: string[]) {
+  for (const id of userIds) badgesCache.delete(id) ;
+}
+
 // Активные задачи: статус входит в статусы с isActive=true (как фильтр «Скрывать выполненные» в TaskList)
 async function countActiveTasks(req: AuthRequest): Promise<number> {
   const activeStatuses = await prisma.status.findMany({ where: { entityType: 'task', isActive: true }, select: { name: true } }) ;

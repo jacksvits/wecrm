@@ -65,6 +65,8 @@ export const api = { platformSupport: { tenants: (): Promise<Array<{ slug: strin
     pinMessage: (chatId: string, messageId: string): Promise<{ pinnedMessage: ChatSummary['pinnedMessage'] }> => fetchApi(`/api/chat/chats/${chatId}/messages/${messageId}/pin`, { method: 'POST' }),
     forwardMessage: (chatId: string, messageId: string, toChatIds: string[]) => fetchApi(`/api/chat/chats/${chatId}/messages/${messageId}/forward`, { method: 'POST', body: JSON.stringify({ toChatIds }) }),
     markChatRead: (chatId: string, messageId?: string) => fetchApi(`/api/chat/chats/${chatId}/read`, { method: 'POST', body: JSON.stringify({ messageId }) }),
+    // Heartbeat «смотрю этот чат на экране» — сервер не шлёт push, пока чат открыт
+    viewing: (chatId: string | null) => fetchApi('/api/chat/viewing', { method: 'POST', body: JSON.stringify({ chatId }) }),
     typing: (chatId: string) => fetchApi(`/api/chat/chats/${chatId}/typing`, { method: 'POST' }),
     muteChat: (chatId: string, mutedUntil: string | null) => fetchApi(`/api/chat/chats/${chatId}/mute`, { method: 'POST', body: JSON.stringify({ mutedUntil }) }),
     searchChat: (chatId: string, q: string): Promise<ChatMessage[]> => fetchApi(`/api/chat/chats/${chatId}/search?q=${encodeURIComponent(q)}`),

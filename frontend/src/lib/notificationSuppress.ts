@@ -20,6 +20,21 @@ export function isGlobalChatOpen(): boolean {
   return globalChatOpenCount > 0;
 }
 
+// Открытая на экране комната чата (страница /chat / панель поддержки).
+// Пока комната просматривается, пилюля «Чат» на её новые сообщения не
+// мигнет: сообщение и так сразу падает в открытую ленту, а после автопрочтения
+// придёт chat_read — вот тогда счётчик и пересчитается
+const viewingChatRooms = new Set<string>();
+export function startViewingChatRoom(chatId: string): () => void {
+  viewingChatRooms.add(chatId);
+  return () => {
+    viewingChatRooms.delete(chatId);
+  };
+}
+export function isViewingChatRoom(chatId: string): boolean {
+  return viewingChatRooms.has(chatId);
+}
+
 // Просматриваемый контекст глушит уведомления только когда пользователь
 // действительно смотрит на экран: вкладка видима и окно в фокусе.
 // В свёрнутой вкладке или другом окне звук/счётчик работают как обычно.

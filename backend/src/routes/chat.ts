@@ -6,6 +6,7 @@ import { currentTenant } from '../lib/tenant.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { sendPushToAllUsers, sendPushToUser } from '../lib/push.js';
 import { broadcast, broadcastToUsers } from '../lib/events.js';
+import { invalidateMenuBadges } from './menu-badges.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -223,6 +224,17 @@ async function chatSummary(chatId: string, userId: string) {
   };
 }
 
+// Чаты, которые пользователи прямо сейчас смотрят на экране (heartbeat с фронта,
+// TTL 60 с). Пока чат открыт у получателя — push не шлём: сообщение и так
+// приходит в открытую комнату через SSE
+const viewingChats = new Map<string, { chatId: string; until: number }>();
+const VIEWING_TTL_MS = 60_000;
+
+export function isViewingChat(userId: string, chatId: string): boolean {
+  const v = viewingChats.get(userId);
+  return !!v && v.chatId === chatId && v.until > Date.now();
+}
+
 // Пуши участникам чата с учётом mute и @упоминаний (упомянутым — даже при mute)
 async function notifyChatMembers(chat: { id: string; type: string; title: string | null }, message: any, authorId: string, mentionIds: string[]) {
   const members = await prisma.chatMember.findMany({ where: { chatId: chat.id } });
@@ -232,6 +244,8 @@ async function notifyChatMembers(chat: { id: string; type: string; title: string
   const mentioned = new Set(mentionIds);
   for (const m of members) {
     if (m.userId === authorId) continue;
+    // Чат открыт у получателя на экране — системное уведомление не нужно
+    if (isViewingChat(m.userId, chat.id)) continue;
     const muted = m.mutedUntil && m.mutedUntil > now && !mentioned.has(m.userId);
     if (muted) continue;
     const prefix = chat.type === 'direct' ? '' : chat.type === 'global' ? 'общий чат: ' : chat.type === 'support' ? 'поддержка: ' : `${chatLabel(chat)}: `;
@@ -467,6 +481,8 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
     const chat = await prisma.chat.findUniqueOrThrow({ where: { id: chatId } });
     const memberIds = (await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } })).map(m => m.userId);
     broadcastMessage(chatId, memberIds, 'new_message', { message: full });
+    // Пилюля «Чат» у получателей должна вырасти сразу, а не через TTL кэша
+    invalidateMenuBadges(memberIds.filter(id => id !== req.user!.id));
     notifyChatMembers(chat, full, req.user!.id, mentionIds || []).catch(() => {});
 
     // Обращение в поддержку: звук/пуш/пилюля для ролей с флагом «Все запросы тех. поддержки»
@@ -638,7 +654,22 @@ router.post('/chats/:chatId/read', async (req: AuthRequest, res) => {
     userId: req.user!.id,
     lastReadAt: me.lastReadAt,
   });
+  // Пилюля «Чат» прочитавшего пересчитывается сразу, а не через TTL кэша
+  invalidateMenuBadges([req.user!.id]);
   res.json({ lastReadAt: me.lastReadAt });
+});
+
+// Heartbeat «смотрю этот чат на экране» — фронт шлёт { chatId } каждые ~25 с,
+// пока комната открыта, и { chatId: null } при закрытии. Участвует в подавлении
+// push-уведомлений для открытого чата (isViewingChat)
+router.post('/viewing', async (req: AuthRequest, res) => {
+  const chatId = (req.body as any)?.chatId as string | null | undefined;
+  if (chatId && (await canAccessChat(chatId, req))) {
+    viewingChats.set(req.user!.id, { chatId, until: Date.now() + VIEWING_TTL_MS });
+  } else {
+    viewingChats.delete(req.user!.id);
+  }
+  res.json({ ok: true });
 });
 
 // Индикатор «печатает…» — без persist, просто SSE-событие
@@ -735,6 +766,7 @@ router.post('/chats/:chatId/clear', async (req: AuthRequest, res) => {
         update: { clearedAt: new Date(), lastReadAt: new Date() },
         create: { chatId: chat.id, userId: req.user!.id, clearedAt: new Date(), lastReadAt: new Date() },
       });
+      invalidateMenuBadges([req.user!.id]);
       return res.json({ ok: true });
     }
 
@@ -750,6 +782,7 @@ router.post('/chats/:chatId/clear', async (req: AuthRequest, res) => {
     });
     const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
     broadcastToUsers('chat', memberIds, { action: 'chats_changed' });
+    invalidateMenuBadges(memberIds);
     res.json({ ok: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });

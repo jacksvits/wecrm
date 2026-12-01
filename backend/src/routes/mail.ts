@@ -7,6 +7,8 @@ import multer from 'multer';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { pinTenantContext } from '../lib/tenant.js';
+import { broadcastToUsers } from '../lib/events.js';
+import { invalidateMenuBadges } from './menu-badges.js';
 
 /**
  * Почтовый клиент (страница «Почтовый клиент», только для админов).
@@ -460,6 +462,9 @@ router.post('/message/read', async (req: AuthRequest, res) => {
         lock.release();
       }
     });
+    // Пилюля «Почта» у читавшего обновляется в реальном времени
+    invalidateMenuBadges([req.user!.id]);
+    broadcastToUsers('mail', [req.user!.id], { action: 'mail_read' });
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -481,6 +486,9 @@ router.post('/message/unread', async (req: AuthRequest, res) => {
         lock.release();
       }
     });
+    // Пометка «непрочитанным» тоже сразу отражается в пилюле
+    invalidateMenuBadges([req.user!.id]);
+    broadcastToUsers('mail', [req.user!.id], { action: 'mail_read' });
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
