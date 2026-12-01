@@ -251,7 +251,7 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
             const uniqueNew = newMsgs.filter(m => !existingIds.has(m.id));
             return [...prev, ...uniqueNew];
           });
-          if (!initialLoadRef.current && hasOthersMessages && !newMsgs.some(m => isViewingChatRoom(m.chatId))) {
+          if (!initialLoadRef.current && hasOthersMessages && !newMsgs.some(m => m.chatId && isViewingChatRoom(m.chatId))) {
             playNotificationSound((user as any)?.soundEnabled);
           }
         }
