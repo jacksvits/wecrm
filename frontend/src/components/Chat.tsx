@@ -88,6 +88,25 @@ export function Chat() {
   const [userInfo, setUserInfo] = useState<{ id: string; name: string; avatar?: string } | null>(null);
   // Кто сейчас печатает в открытой комнате (для строки «печатает…» в шапке)
   const [typingInRoom, setTypingInRoom] = useState<Array<{ id: string; name: string }>>([]);
+  // Кто печатает в каждом чате (для статуса «печатает…» в списке чатов).
+  // Записи живут 6 секунд — сервер шлёт события при каждом нажатии клавиш.
+  const [typingByChat, setTypingByChat] = useState<Record<string, Array<{ id: string; name: string; until: number }>>>({});
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const now = Date.now();
+      setTypingByChat(prev => {
+        let changed = false;
+        const next: Record<string, Array<{ id: string; name: string; until: number }>> = {};
+        for (const [chatId, users] of Object.entries(prev)) {
+          const alive = users.filter(u => u.until > now);
+          if (alive.length !== users.length) changed = true;
+          if (alive.length) next[chatId] = alive;
+        }
+        return changed ? next : prev;
+      });
+    }, 2000);
+    return () => clearInterval(iv);
+  }, []);
   // Звонки: 1-на-1 — из карточки пользователя; конференция — из шапки группы
   const { startCall } = useCall();
   const { startConference } = useConference();
@@ -146,7 +165,30 @@ export function Chat() {
     if (['chats_changed', 'new_message', 'edit_message', 'chat_pinned', 'delete_message'].includes(event.action)) {
       loadChats();
     }
-  }, [loadChats]);
+    // «печатает…» у чата в списке — личные переписки без имени, группы — с именами
+    if (event.action === 'chat_typing' && event.user && event.user.id !== user?.id) {
+      const chatId = event.chatId as string;
+      setTypingByChat(prev => {
+        const cur = (prev[chatId] || []).filter(u => u.id !== event.user.id);
+        return { ...prev, [chatId]: [...cur, { id: event.user.id, name: event.user.name, until: Date.now() + 6000 }] };
+      });
+    }
+    // Пришло сообщение — индикатор печати этого автора в этом чате снимаем
+    if (event.action === 'new_message' && event.message?.chatId && event.message?.user?.id) {
+      const chatId = event.message.chatId as string;
+      const authorId = event.message.user.id as string;
+      setTypingByChat(prev => {
+        const cur = prev[chatId];
+        if (!cur) return prev;
+        const alive = cur.filter(u => u.id !== authorId);
+        if (alive.length === cur.length) return prev;
+        const next = { ...prev };
+        if (alive.length) next[chatId] = alive;
+        else delete next[chatId];
+        return next;
+      });
+    }
+  }, [loadChats, user?.id]);
   useRealtime(['chat'], handleListSse);
 
   const openNew = async (mode: 'direct' | 'group') => {
@@ -386,7 +428,17 @@ export function Chat() {
                         fontSize: 13, color: 'var(--text-secondary)',
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                       }}>
-                        {previewText(chat)}
+                        {(() => {
+                          const typers = typingByChat[chat.id];
+                          if (typers && typers.length > 0) {
+                            return (
+                              <span style={{ color: 'var(--accent-color)' }}>
+                                {chat.type === 'direct' ? 'печатает…' : `${typers.map(t => t.name).join(', ')} печатает…`}
+                              </span>
+                            );
+                          }
+                          return previewText(chat);
+                        })()}
                       </span>
                       {chat.unreadCount > 0 && (
                         <span style={{
@@ -474,8 +526,11 @@ export function Chat() {
                   </div>
                   {(() => {
                     // «печатает…» живёт в шапке — рядом со статусом онлайн, а не под полем ввода
+                    // В личных переписках имя не дублируем — оно уже в заголовке
                     const typingLabel = typingInRoom.length > 0
-                      ? `${typingInRoom.map(t => t.name).join(', ')} ${typingInRoom.length === 1 ? 'печатает' : 'печатают'}…`
+                      ? selected.type === 'direct'
+                        ? 'печатает…'
+                        : `${typingInRoom.map(t => t.name).join(', ')} ${typingInRoom.length === 1 ? 'печатает' : 'печатают'}…`
                       : null;
                     return (
                       <div style={{ fontSize: 12, color: typingLabel ? 'var(--accent-color)' : 'var(--text-muted)' }}>
