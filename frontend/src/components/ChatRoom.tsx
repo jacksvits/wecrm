@@ -699,35 +699,51 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                         )}
                         {renderPoll(msg)}
                         {renderAttachments(msg)}
-                        {msg.reactions && msg.reactions.length > 0 && (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
-                            {msg.reactions.map((r: any, i: number) => (
+                      </>
+                    )}
+                    {/* Подвал пузыря одной строкой: реакции слева (на уровне
+                        времени, без переноса), время + статус прочитанности
+                        справа */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 11, marginTop: 6 }}>
+                      <div style={{ display: 'flex', gap: 4, minWidth: 0, overflow: 'hidden', opacity: 0.9 }}>
+                        {!msg.deletedAt && msg.reactions && msg.reactions.length > 0 && (
+                          <>
+                            {msg.reactions.slice(0, 3).map((r: any, i: number) => (
                               <span key={i} title={r.users?.join(', ')}
                                 style={{
                                   background: 'rgba(255,255,255,0.18)', borderRadius: 10, padding: '1px 7px',
-                                  fontSize: 12, cursor: 'pointer',
+                                  fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', color: '#fff',
                                 }}
                                 onClick={() => handleReact(msg.id, r.emoji)}>
                                 {r.emoji} {r.users?.length > 1 ? r.users.length : ''}
                               </span>
                             ))}
-                          </div>
+                            {msg.reactions.length > 3 && (
+                              <span style={{ background: 'rgba(255,255,255,0.18)', borderRadius: 10, padding: '1px 7px', fontSize: 12, whiteSpace: 'nowrap', color: '#fff' }}>
+                                +{msg.reactions.length - 3}
+                              </span>
+                            )}
+                          </>
                         )}
-                      </>
-                    )}
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 4, fontSize: 11, opacity: 0.65, marginTop: 2 }}>
-                      {msg.editedAt && !msg.deletedAt && <span>ред. ·</span>}
-                      {formatTime(msg.createdAt)}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, opacity: 0.65, color: textColor }}>
+                        {msg.editedAt && !msg.deletedAt && <span>ред. ·</span>}
+                        {formatTime(msg.createdAt)}
+                        {isMe && renderReceipts(msg)}
+                      </div>
                     </div>
                   </div>
 
               </div>
               {!msg.deletedAt && (
                 <div data-msg-actions style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, flexWrap: 'wrap', position: 'relative', alignSelf: isMe ? 'flex-end' : 'flex-start' }}>
-                  <button onClick={() => setReplyTo(msg)} style={underBtn}>Ответить</button>
+                  <button onClick={() => setReplyTo(msg)} title='Ответить' style={{ ...underBtn, padding: '4px 8px', display: 'inline-flex', alignItems: 'center' }}>
+                    <svg width='15' height='15' viewBox='0 0 24 24' fill='currentColor'>
+                      <path d='M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z' />
+                    </svg>
+                  </button>
                   <button title='Реакция' onClick={() => setShowReactsFor(showReactsFor === msg.id ? null : msg.id)} style={underBtn}>🙂</button>
                   <button title='Ещё' onClick={() => setMenuFor(menuFor === msg.id ? null : msg.id)} style={underBtn}>⋯</button>
-                  {isMe && renderReceipts(msg)}
 
                   {/* Панель реакций */}
                   {showReactsFor === msg.id && (

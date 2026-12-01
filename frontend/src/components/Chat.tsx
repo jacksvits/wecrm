@@ -504,23 +504,28 @@ export function Chat() {
                     ←
                   </button>
                 )}
-                {selected.type === 'direct' ? (
-                  <Avatar name={selected.members.find(m => m.user.id !== user?.id)?.user.name || '?'}
-                    avatar={selected.members.find(m => m.user.id !== user?.id)?.user.avatar} size={40} />
-                ) : selected.avatar ? (
-                  <img src={selected.avatar} alt='' style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-                ) : (
-                  <div style={{
-                    width: 40, height: 40, borderRadius: '50%', flexShrink: 0, color: '#fff',
-                    background: selected.type === 'support'
-                      ? 'linear-gradient(135deg, #34c759 0%, #248a3d 100%)'
-                      : 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17,
-                  }}>
-                    {selected.type === 'support' ? '🛟' : '👥'}
-                  </div>
-                )}
-                <div style={{ minWidth: 0, cursor: 'pointer' }} onClick={() => setInfoChat(selected)} title='Информация о чате'>
+                {/* Клик по аватарке открывает информацию о чате/собеседнике
+                    (имя в шапке — обычный текст, не кликабельно) */}
+                <span onClick={() => setInfoChat(selected)} title='Информация о чате'
+                  style={{ cursor: 'pointer', display: 'flex', flexShrink: 0, alignItems: 'center' }}>
+                  {selected.type === 'direct' ? (
+                    <Avatar name={selected.members.find(m => m.user.id !== user?.id)?.user.name || '?'}
+                      avatar={selected.members.find(m => m.user.id !== user?.id)?.user.avatar} size={40} />
+                  ) : selected.avatar ? (
+                    <img src={selected.avatar} alt='' style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                  ) : (
+                    <div style={{
+                      width: 40, height: 40, borderRadius: '50%', flexShrink: 0, color: '#fff',
+                      background: selected.type === 'support'
+                        ? 'linear-gradient(135deg, #34c759 0%, #248a3d 100%)'
+                        : 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17,
+                    }}>
+                      {selected.type === 'support' ? '🛟' : '👥'}
+                    </div>
+                  )}
+                </span>
+                <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
                     {chatDisplayName(selected, user?.id, canSeeAllSupport)}
                   </div>
