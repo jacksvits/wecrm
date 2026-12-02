@@ -133,6 +133,9 @@ export function CameraPipOverlay() {
     toggleMute: callToggleMute, toggleVideo: callToggleVideo, end: callEnd,
   } = useCall();
   const [isCallDocked, setIsCallDocked] = useState(false);
+  // Фактические пропорции видео собеседника — блок звонка подстраивает высоту
+  // под реальный поток (вертикальная картинка с телефона = высокий блок)
+  const [callRemoteAspect, setCallRemoteAspect] = useState(16 / 9);
   const callRemoteVideoRef = useRef<HTMLVideoElement>(null);
   const callLocalVideoRef = useRef<HTMLVideoElement>(null);
   useEffect(() => {
@@ -473,10 +476,22 @@ export function CameraPipOverlay() {
                     ref={callRemoteVideoRef}
                     autoPlay
                     playsInline
-                    style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover", display: "block" }}
+                    onLoadedMetadata={(e) => {
+                      const v = e.target as HTMLVideoElement;
+                      if (v.videoWidth > 0 && v.videoHeight > 0) {
+                        setCallRemoteAspect(v.videoWidth / v.videoHeight);
+                      }
+                    }}
+                    onResize={(e) => {
+                      const v = e.target as HTMLVideoElement;
+                      if (v.videoWidth > 0 && v.videoHeight > 0) {
+                        setCallRemoteAspect(v.videoWidth / v.videoHeight);
+                      }
+                    }}
+                    style={{ width: "100%", aspectRatio: String(callRemoteAspect), objectFit: "cover", display: "block" }}
                   />
                 ) : (
-                  <div style={{ width: "100%", aspectRatio: "16 / 9", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 12 }}>
+                  <div style={{ width: "100%", aspectRatio: String(callRemoteAspect), display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 12 }}>
                     Соединение…
                   </div>
                 )}

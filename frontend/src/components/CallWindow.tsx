@@ -31,7 +31,7 @@ const controlButtonStyle = (danger = false): React.CSSProperties => ({
 export function CallWindow() {
   const {
     phase, peer, call, muted, videoOff,
-    localStream, remoteStream, duration, accept, reject, end, toggleMute, toggleVideo,
+    localStream, remoteStream, duration, accept, reject, end, toggleMute, toggleVideo, flipCamera,
   } = useCall();
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -193,6 +193,15 @@ export function CallWindow() {
                 style={{ ...controlButtonStyle(), background: videoOff ? '#fff' : 'rgba(255,255,255,0.2)', color: videoOff ? '#111' : '#fff' }}
               >
                 {videoOff ? '📷❌' : '📷'}
+              </button>
+            )}
+            {showLocalVideo && (
+              <button
+                onClick={flipCamera}
+                title="Переключить камеру"
+                style={{ ...controlButtonStyle(), background: 'rgba(255,255,255,0.2)', color: '#fff' }}
+              >
+                <span style={{ fontSize: 22 }}>🔄</span>
               </button>
             )}
             <button onClick={end} title="Завершить" style={controlButtonStyle(true)}>

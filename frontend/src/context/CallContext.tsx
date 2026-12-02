@@ -41,6 +41,7 @@ interface CallContextValue {
   end: () => void;
   toggleMute: () => void;
   toggleVideo: () => void;
+  flipCamera: () => Promise<void>;
 }
 
 const CallContext = createContext<CallContextValue | null>(null);
@@ -57,6 +58,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [isCaller, setIsCaller] = useState(false);
   const [muted, setMuted] = useState(false);
   const [videoOff, setVideoOff] = useState(false);
+  // Активная камера (мобильные: 'user' — фронтальная, 'environment' — задняя)
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [duration, setDuration] = useState(0);
@@ -110,6 +113,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     setRemoteStream(null);
     setMuted(false);
     setVideoOff(false);
+    setFacingMode('user');
     setDuration(0);
   }, []);
 
@@ -505,10 +509,46 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     setVideoOff(next);
   }, [videoOff]);
 
+  // Переключение между фронтальной и задней камерой (мобильные) во время
+  // видеозвонка: новый видеотрек подменяется в существующем PeerConnection
+  // без разрыва соединения, звонок продолжается
+  const flipCamera = useCallback(async () => {
+    const current = callRef.current;
+    const pc = pcRef.current;
+    const oldStream = streamRef.current;
+    if (!current || current.type !== 'video' || !oldStream) return;
+    const nextFacing: 'user' | 'environment' = facingMode === 'user' ? 'environment' : 'user';
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: nextFacing } },
+      });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const newTrack = stream.getVideoTracks()[0];
+      if (!newTrack) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const sender = pc?.getSenders().find((s) => s.track && s.track.kind === 'video');
+      if (pc && sender) await sender.replaceTrack(newTrack);
+      const audioTracks = oldStream.getAudioTracks();
+      oldStream.getVideoTracks().forEach((t) => t.stop());
+      const merged = new MediaStream([...audioTracks, newTrack]);
+      streamRef.current = merged;
+      setLocalStream(merged);
+      setVideoOff(false);
+      setFacingMode(nextFacing);
+    } catch (err) {
+      showInfo('Не удалось переключить камеру');
+    }
+  }, [facingMode, showInfo]);
+
   const value: CallContextValue = {
     phase, call, peer, isCaller, muted, videoOff,
     localStream, remoteStream, duration, info,
-    startCall, accept, reject, end, toggleMute, toggleVideo,
+    startCall, accept, reject, end, toggleMute, toggleVideo, flipCamera,
   };
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>;
