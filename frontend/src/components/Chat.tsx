@@ -450,7 +450,8 @@ export function Chat() {
                       )}
                     </div>
                   </div>
-                  <div style={{ position: 'relative' }}>
+                  <div style={{ alignSelf: 'stretch', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+                    <div style={{ position: 'relative' }}>
                     <button onClick={e => { e.stopPropagation(); setMuteFor(muteFor === chat.id ? null : chat.id); }}
                       title='Уведомления'
                       style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 13, padding: '4px 2px' }}>
@@ -481,6 +482,19 @@ export function Chat() {
                         )}
                       </div>
                     )}
+                    </div>
+                    {(() => {
+                      const lm = chat.lastMessage;
+                      if (!lm || lm.authorId !== user?.id) return null;
+                      const others = (chat.members || []).filter(m => m.user.id !== user?.id);
+                      if (!others.length) return null;
+                      const read = others.some(m => m.lastReadAt && new Date(m.lastReadAt).getTime() >= new Date(lm.createdAt).getTime());
+                      return (
+                        <span title={read ? 'Прочитано' : 'Отправлено'} style={{ fontSize: 12, lineHeight: 1, padding: '0 4px 2px', color: read ? '#53bdeb' : 'var(--text-muted)' }}>
+                          {read ? '✓✓' : '✓'}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               );
