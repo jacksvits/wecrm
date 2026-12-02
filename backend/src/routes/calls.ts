@@ -4,6 +4,9 @@ import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { sendPushToUser } from '../lib/push.js';
 import { sendCallEvent, openCallRoom, closeCallRoom, openConfRoom, joinConfRoom, leaveConfRoom, closeConfRoom, getConfRoom, isUserInConference } from '../lib/call-hub.js';
+import { broadcastToUsers } from '../lib/events.js';
+import { isViewingChat } from './chat.js';
+import { invalidateMenuBadges } from './menu-badges.js';
 
 // Аудио/видеозвонки 1-на-1 между пользователями (WebRTC peer-to-peer).
 // Этот роут — управление звонками (создание/акцепт/отклонение/завершение/история)
@@ -126,6 +129,7 @@ router.post('/', async (req: AuthRequest, res) => {
           closeCallRoom(call.id);
           sendCallEvent(fresh.callerId, { type: 'call_missed', callId: call.id });
           sendCallEvent(fresh.calleeId, { type: 'call_cancelled', callId: call.id });
+          await logCallChatMessage({ ...fresh, status: 'missed', endedAt: new Date() });
         }
       } catch (err) {
         console.error('[Calls] Ring timeout error:', err);
@@ -159,6 +163,7 @@ router.post('/:id/accept', async (req: AuthRequest, res) => {
       clearRingTimer(call.id);
       closeCallRoom(call.id);
       sendCallEvent(call.callerId, { type: 'call_rejected', callId: call.id, reason: 'busy' });
+      await logCallChatMessage({ ...call, status: 'busy', endedAt: new Date() });
       return res.status(409).json({ error: 'Вы заняты другим звонком' });
     }
 
@@ -198,6 +203,7 @@ router.post('/:id/reject', async (req: AuthRequest, res) => {
     // Отклонившее устройство уже сбросило состояние само, остальные
     // устройства пользователя перестают звонить
     sendCallEvent(req.user!.id, { type: 'call_handled_elsewhere', callId: call.id, action: 'rejected' });
+    await logCallChatMessage({ ...call, status: 'rejected', endedAt: new Date() });
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -221,6 +227,7 @@ router.post('/:id/cancel', async (req: AuthRequest, res) => {
     });
     closeCallRoom(call.id);
     sendCallEvent(call.calleeId, { type: 'call_cancelled', callId: call.id });
+    await logCallChatMessage({ ...call, status: 'cancelled', endedAt: new Date() });
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -245,6 +252,7 @@ router.post('/:id/end', async (req: AuthRequest, res) => {
     closeCallRoom(call.id);
     const peerId = call.callerId === req.user!.id ? call.calleeId : call.callerId;
     sendCallEvent(peerId, { type: 'call_ended', callId: call.id, call: toClient(updated) });
+    await logCallChatMessage(updated);
     res.json(toClient(updated));
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -613,4 +621,76 @@ router.get('/conference/active', async (req: AuthRequest, res) => {
   });
 });
 
+
+// === Служебное сообщение о звонке в личной переписке ===
+// Любой терминальный исход звонка (ended/rejected/missed/cancelled/busy)
+// фиксируется сообщением в прямом чате пары. content — нейтральный текст для
+// превью чата; направление («входящий/исходящий») и формулировку исхода
+// клиент выводит от лица текущего пользователя (по authorId и callStatus).
+async function logCallChatMessage(call: {
+  id: string;
+  callerId: string;
+  calleeId: string;
+  type: string;
+  status: string;
+  answeredAt: Date | null;
+  endedAt: Date | null;
+}) {
+  try {
+    const durationSec = call.answeredAt && call.endedAt
+      ? Math.max(0, Math.round((call.endedAt.getTime() - call.answeredAt.getTime()) / 1000))
+      : 0;
+    const fmt = (sec: number) => `${Math.floor(sec / 60)} мин ${sec % 60} сек`;
+    const typeWord = call.type === 'video' ? 'видеозвонок' : 'звонок';
+    const content = call.status === 'ended'
+      ? `📹 ${call.type === 'video' ? 'Видеозвонок' : 'Звонок'} · ${fmt(durationSec)}`
+      : call.status === 'missed' ? `📵 Пропущенный ${typeWord}`
+      : call.status === 'rejected' ? `📵 ${typeWord} отклонён`
+      : call.status === 'cancelled' ? `📵 ${typeWord} отменён`
+      : `📵 ${typeWord} — абонент занят`;
+    const chat = await prisma.chat.findFirst({
+      where: {
+        type: 'direct',
+        AND: [
+          { members: { some: { userId: call.callerId } } },
+          { members: { some: { userId: call.calleeId } } },
+        ],
+      },
+    });
+    if (!chat) return;
+    const message = await prisma.chatMessage.create({
+      data: {
+        content,
+        chatId: chat.id,
+        authorId: call.callerId,
+        kind: 'call',
+        callType: call.type,
+        callStatus: call.status,
+        callDurationSec: durationSec,
+      },
+      include: {
+        author: { select: { id: true, name: true, avatar: true } },
+        attachments: true,
+        readBy: true,
+        recipients: { include: { user: { select: { id: true, name: true, avatar: true } } } },
+        reactions: true,
+        poll: { include: { options: { include: { votes: true } } } },
+        replyTo: { include: { author: { select: { id: true, name: true, avatar: true } } } },
+      },
+    });
+    const memberIds = [call.callerId, call.calleeId];
+    for (const uid of memberIds) {
+      broadcastToUsers('chat', [uid], {
+        action: 'new_message',
+        message: { ...message, readBy: message.readBy, recipients: message.recipients },
+        viewing: isViewingChat(uid, chat.id),
+      });
+    }
+    invalidateMenuBadges(memberIds);
+  } catch (err) {
+    console.error('[Calls] Ошибка записи звонка в чат:', err);
+  }
+}
+
 export default router;
+

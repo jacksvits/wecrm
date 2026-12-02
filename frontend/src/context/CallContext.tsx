@@ -545,6 +545,26 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
   }, [facingMode, showInfo]);
 
+  // Вибрация на входящем звонке (пока открыта страница) + повторный запуск
+  // рингтона по первому касанию — мобильные браузеры блокируют автоплей,
+  // пока не было взаимодействия с сайтом в этой сессии
+  useEffect(() => {
+    if (phase !== 'incoming') {
+      try { navigator.vibrate?.(0); } catch {}
+      return;
+    }
+    const vib = setInterval(() => {
+      try { navigator.vibrate?.([800, 400, 800]); } catch {}
+    }, 3000);
+    const unlock = () => { startRingtone('incoming'); };
+    document.addEventListener('pointerdown', unlock, { once: true });
+    return () => {
+      clearInterval(vib);
+      document.removeEventListener('pointerdown', unlock);
+      try { navigator.vibrate?.(0); } catch {}
+    };
+  }, [phase]);
+
   const value: CallContextValue = {
     phase, call, peer, isCaller, muted, videoOff,
     localStream, remoteStream, duration, info,

@@ -57,6 +57,28 @@ const formatDayLabel = (date: string) => {
   return d.toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 };
 
+// Служебное сообщение о звонке — текст от лица текущего пользователя
+function callMessageText(msg: ChatMessage, isMe: boolean): string {
+  const typeWord = msg.callType === 'video' ? 'видеозвонок' : 'звонок';
+  const icon = msg.callType === 'video' ? '📹' : '📞';
+  const dirWord = isMe ? 'Исходящий' : 'Входящий';
+  const fmt = (sec: number) => `${Math.floor(sec / 60)} мин ${sec % 60} сек`;
+  switch (msg.callStatus) {
+    case 'ended':
+      return `${icon} ${dirWord} ${typeWord} · ${fmt(msg.callDurationSec || 0)}`;
+    case 'missed':
+      return isMe ? `📵 Пропущенный исходящий ${typeWord}` : `📵 Пропущенный входящий ${typeWord}`;
+    case 'rejected':
+      return isMe ? `📵 ${typeWord} отклонён абонентом` : `📵 Отклонён входящий ${typeWord}`;
+    case 'cancelled':
+      return isMe ? `📵 Отменён исходящий ${typeWord}` : `📵 Пропущенный входящий ${typeWord}`;
+    case 'busy':
+      return isMe ? `📵 Абонент занят` : `📵 Звонок прерван: вы заняты`;
+    default:
+      return msg.content;
+  }
+}
+
 export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserClick, onTypingChange, isStaff, onlineIds }: ChatRoomProps) {
   const { user } = useAuth();
   const isMobile = useIsMobile();
@@ -649,6 +671,23 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
               ? 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)'
               : 'linear-gradient(135deg, #4ec93c 0%, #2c9c1f 100%)';
           const textColor = msg.deletedAt ? 'var(--text-primary)' : '#fff';
+
+          if (msg.kind === 'call') {
+            return (
+              <div key={msg.id}>
+                {showDateChip && (
+                  <div style={{ display: 'flex', justifyContent: 'center', margin: '10px 0' }}>
+                    <span style={{ background: 'rgba(0, 0, 0, 0.06)', padding: '3px 12px', borderRadius: '12px', fontSize: '12px', color: 'var(--text-secondary)' }}>{formatDayLabel(msg.createdAt)}</span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'center', margin: '4px 0 10px' }}>
+                  <span style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '4px 12px', fontSize: 12, color: 'var(--text-secondary)', boxShadow: '0 1px 3px rgba(0,0,0,0.08)', textAlign: 'center' }}>
+                    {callMessageText(msg, isMe)}
+                  </span>
+                </div>
+              </div>
+            );
+          }
 
           return (
             <div key={msg.id} id={`chat-msg-${msg.id}`}>

@@ -848,6 +848,14 @@ model ChatMessage {
   // пометку «Пересланное сообщение»
   forwardedFromName String? @map("forwarded_from_name")
 
+  // Служебные сообщения о звонках 1-на-1 (kind = "call").
+  // Направление («входящий/исходящий») и формулировка исхода клиент выводит
+  // от лица текущего пользователя; content — нейтральный текст для превью чата.
+  kind            String? @map("kind")
+  callType        String? @map("call_type")
+  callStatus      String? @map("call_status")
+  callDurationSec Int?    @default(0) @map("call_duration_sec")
+
   authorId  String
   author    User     @relation("AuthoredMessages", fields: [authorId], references: [id])
 

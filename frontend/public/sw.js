@@ -232,6 +232,7 @@ self.addEventListener('push', (event) => {
         requireInteraction: true,
         renotify: true,
         silent: false,
+        vibrate: [1000, 500, 1000, 500, 1000, 500, 1000],
         actions: [
           { action: 'accept', title: 'Принять' },
           { action: 'reject', title: 'Отклонить' },
@@ -255,6 +256,7 @@ self.addEventListener('push', (event) => {
         requireInteraction: true,
         renotify: true,
         silent: false,
+        vibrate: [1000, 500, 1000, 500, 1000, 500, 1000],
         actions: [
           { action: 'accept', title: 'Принять' },
           { action: 'reject', title: 'Отклонить' },

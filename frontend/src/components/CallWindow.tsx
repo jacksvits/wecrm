@@ -75,6 +75,90 @@ export function CallWindow() {
   const showRemoteVideo = isVideo && remoteStream && (phase === 'connecting' || phase === 'active');
   const showLocalVideo = isVideo && localStream && phase !== 'incoming' && phase !== 'outgoing';
 
+  // На десктопе звонок — компактная карточка сверху справа (как в мессенджерах),
+  // а не модальное окно на весь экран. Полный экран остаётся на телефоне.
+  // Активный видеозвонок здесь не попадает: он уже в правой панели камер.
+  if (isDesktop) {
+    const cardBtn = (danger = false, bg = 'rgba(255,255,255,0.2)'): React.CSSProperties => ({
+      width: 44, height: 44, borderRadius: '50%', border: 'none', cursor: 'pointer',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+      background: danger ? '#e53935' : bg, color: '#fff', fontSize: 20,
+    });
+    return (
+      <div
+        style={{
+          position: 'fixed', top: 16, right: 16, width: 340, zIndex: 1000,
+          background: 'var(--bg-card, #1e1f24)', border: '1px solid var(--border-color, #333)',
+          borderRadius: 16, overflow: 'hidden',
+          boxShadow: '0 16px 48px rgba(0,0,0,0.45)', color: '#fff',
+        }}
+      >
+        {showRemoteVideo ? (
+          <video
+            ref={remoteVideoRef}
+            autoPlay
+            playsInline
+            style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', display: 'block', background: '#000' }}
+          />
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 16px 14px' }}>
+            <img
+              src={peer.avatar || '/default-avatar.png'}
+              alt={peer.name}
+              style={{ width: 52, height: 52, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{peer.name}</div>
+              <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 2 }}>{statusText}</div>
+            </div>
+          </div>
+        )}
+        {showLocalVideo && (
+          <video
+            ref={localVideoRef}
+            autoPlay
+            playsInline
+            muted
+            style={{ position: 'absolute', right: 24, top: 24, width: 84, aspectRatio: '3 / 4', objectFit: 'cover', borderRadius: 8, background: '#000', boxShadow: '0 2px 8px rgba(0,0,0,0.5)' }}
+          />
+        )}
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 14, padding: '12px 0 14px' }}>
+          {phase === 'incoming' && (
+            <>
+              <button onClick={accept} title='Принять' style={cardBtn(false, '#34a853')}>
+                <svg width='20' height='20' viewBox='0 0 24 24' fill='currentColor'>
+                  <path d='M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.24.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z' />
+                </svg>
+              </button>
+              <button onClick={reject} title='Отклонить' style={cardBtn(true)}>
+                <svg width='20' height='20' viewBox='0 0 24 24' fill='currentColor' style={{ transform: 'rotate(135deg)' }}>
+                  <path d='M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.24.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z' />
+                </svg>
+              </button>
+            </>
+          )}
+          {phase !== 'incoming' && (
+            <>
+              <button onClick={toggleMute} title={muted ? 'Включить микрофон' : 'Выключить микрофон'} style={cardBtn(false, muted ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.2)')}>
+                {muted ? '🎙️❌' : '🎙️'}
+              </button>
+              {showLocalVideo && (
+                <button onClick={flipCamera} title='Переключить камеру' style={cardBtn()}>
+                  <span style={{ fontSize: 18 }}>🔄</span>
+                </button>
+              )}
+              <button onClick={end} title='Завершить' style={cardBtn(true)}>
+                <svg width='20' height='20' viewBox='0 0 24 24' fill='currentColor' style={{ transform: 'rotate(135deg)' }}>
+                  <path d='M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.24.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z' />
+                </svg>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       style={{
