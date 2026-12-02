@@ -694,6 +694,12 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                       <div style={{ fontStyle: 'italic', opacity: 0.6, fontSize: 13 }}>Сообщение удалено</div>
                     ) : (
                       <>
+                        {/* Пометка пересланного сообщения (автор оригинала) */}
+                        {(msg as any).forwardedFromName && (
+                          <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 3, fontStyle: 'italic' }}>
+                            Пересланное сообщение от {(msg as any).forwardedFromName}
+                          </div>
+                        )}
                         {(msg.content || '').trim() && !msg.poll && (
                           <LinkifyText text={msg.content} style={{ fontSize: 14, lineHeight: 1.45, wordBreak: 'break-word' }} />
                         )}

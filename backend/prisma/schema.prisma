@@ -842,6 +842,10 @@ model ChatMessage {
   deletedAt DateTime? @map("deleted_at")
   editedAt  DateTime? @map("edited_at") // редактирование сообщения («(ред.)»)
 
+  // Автор оригинала — заполняется при пересылке, клиент показывает
+  // пометку «Пересланное сообщение»
+  forwardedFromName String? @map("forwarded_from_name")
+
   authorId  String
   author    User     @relation("AuthoredMessages", fields: [authorId], references: [id])
 

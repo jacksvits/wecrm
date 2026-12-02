@@ -583,7 +583,10 @@ router.post('/chats/:chatId/messages/:messageId/pin', async (req: AuthRequest, r
 router.post('/chats/:chatId/messages/:messageId/forward', async (req: AuthRequest, res) => {
   try {
     const { toChatIds } = z.object({ toChatIds: z.array(z.string()).min(1).max(10) }).parse(req.body);
-    const original = await prisma.chatMessage.findUnique({ where: { id: req.params.messageId } });
+    const original = await prisma.chatMessage.findUnique({
+      where: { id: req.params.messageId },
+      include: { author: { select: { name: true } } },
+    });
     if (!original || original.chatId !== req.params.chatId || original.deletedAt) {
       return res.status(404).json({ error: 'Сообщение не найдено' });
     }
@@ -603,6 +606,8 @@ router.post('/chats/:chatId/messages/:messageId/forward', async (req: AuthReques
           content: original.content,
           chatId: targetId,
           authorId: req.user!.id,
+          // Пометка пересланного сообщения — автор оригинала
+          forwardedFromName: original.author?.name || 'Неизвестный',
         },
         include: messageInclude,
       });

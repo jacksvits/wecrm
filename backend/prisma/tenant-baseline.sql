@@ -5702,3 +5702,7 @@ ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_host_id
 ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_conference_id_fkey FOREIGN KEY (conference_id) REFERENCES public.call_conferences(id) ON UPDATE CASCADE ON DELETE CASCADE;
 ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 INSERT INTO public._prisma_migrations VALUES ('f55acff1-73fc-435f-97a3-18103987de3f', 'cba839241dfc3e602004415e8c8105917d9a24c69b4fb92fc8ce6dbb570cfb36', '2026-12-02 00:00:00+00', '20261202000000_call_conferences', NULL, NULL, '2026-12-02 00:00:00+00', 1);
+
+-- Пересланные сообщения: автор оригинала (миграция 20261202010000_forwarded_messages)
+ALTER TABLE public.chat_messages ADD COLUMN forwarded_from_name text;
+INSERT INTO public._prisma_migrations VALUES ('3a7d9c1e-5b2f-4a8e-9c4d-1e6f0a2b8d45', 'fd735df77092e5f9fbabb09b38d1eef9139522328e7091f7800800bfc71821e3', '2026-12-02 01:00:00+00', '20261202010000_forwarded_messages', NULL, NULL, '2026-12-02 01:00:00+00', 1);
