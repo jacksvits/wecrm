@@ -575,15 +575,35 @@ export function Chat() {
                 {selected.type === 'group' && (
                   <button
                     onClick={() => startConference({ id: selected.id, title: chatDisplayName(selected, user?.id, canSeeAllSupport) })}
-                    title='Начать видеоконференцию с участниками группы'
+                    title='Видеоконференция'
                     style={{
-                      marginLeft: 'auto', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6,
-                      background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: 8,
-                      padding: '8px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 600,
+                      marginLeft: 'auto', flexShrink: 0, display: 'flex', alignItems: 'center',
+                      background: 'none', border: 'none', cursor: 'pointer', padding: 4,
+                      color: 'var(--accent-color)',
                     }}>
-                    🎥 Видеоконференция
+                    <svg width='22' height='22' viewBox='0 0 24 24' fill='currentColor'>
+                      <path d='M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z' />
+                    </svg>
                   </button>
                 )}
+                {selected.type === 'direct' && (() => {
+                  const peer = selected.members.find(m => m.user.id !== user?.id)?.user;
+                  if (!peer) return null;
+                  return (
+                    <button
+                      onClick={() => startCall({ id: peer.id, name: peer.name, avatar: peer.avatar }, 'video')}
+                      title='Видеозвонок'
+                      style={{
+                        marginLeft: 'auto', flexShrink: 0, display: 'flex', alignItems: 'center',
+                        background: 'none', border: 'none', cursor: 'pointer', padding: 4,
+                        color: 'var(--accent-color)',
+                      }}>
+                      <svg width='22' height='22' viewBox='0 0 24 24' fill='currentColor'>
+                        <path d='M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z' />
+                      </svg>
+                    </button>
+                  );
+                })()}
               </div>
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} onTypingChange={handleTypingChange} />
