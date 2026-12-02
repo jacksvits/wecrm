@@ -197,12 +197,15 @@ async function completeVkIdAuth(code: string, deviceId: string, state: string, c
       Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2),
       10
     );
+    // Роль по умолчанию (флаг «Роль по умолчанию» в настройках ролей), если задана
+    const defaultRole = await prisma.role.findFirst({ where: { isDefault: true }, orderBy: { sortOrder: 'asc' } });
     user = await prisma.user.create({
       data: {
         email: vkEmail,
         password: randomPassword,
         name: vkName,
         avatar: localAvatarPath,
+        roleId: defaultRole?.id || null,
       },
       include: { role: { select: { name: true } } },
     });

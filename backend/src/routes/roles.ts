@@ -39,6 +39,7 @@ const createSchema = z.object({
   showCalendarMetric: z.boolean().default(true),
   isSystemHandler: z.boolean().default(false),
   isEmployee: z.boolean().default(false),
+  isDefault: z.boolean().default(false),
   canReadContactAccesses: z.boolean().default(true),
   canEditContactAccesses: z.boolean().default(false),
   canDeleteContactAccesses: z.boolean().default(false),
@@ -71,6 +72,7 @@ const updateSchema = z.object({
   showCalendarMetric: z.boolean().optional(),
   isSystemHandler: z.boolean().optional(),
   isEmployee: z.boolean().optional(),
+  isDefault: z.boolean().optional(),
   canReadContactAccesses: z.boolean().optional(),
   canEditContactAccesses: z.boolean().optional(),
   canDeleteContactAccesses: z.boolean().optional(),
@@ -85,6 +87,13 @@ router.post("/", adminOnly, async (req: AuthRequest, res) => {
     const existing = await prisma.role.findUnique({ where: { name: data.name } });
     if (existing) return res.status(400).json({ error: "Роль с таким именем уже существует" });
     const role = await prisma.role.create({ data });
+    // «Роль по умолчанию» только одна: снимаем флаг с остальных ролей
+    if (data.isDefault) {
+      await prisma.role.updateMany({
+        where: { isDefault: true, id: { not: role.id } },
+        data: { isDefault: false },
+      });
+    }
     res.status(201).json(role);
     broadcast(CHANNELS.ROLES, { action: "create", entity: "role", id: role.id });
   } catch (err: any) {
@@ -95,6 +104,13 @@ router.patch("/:id", adminOnly, async (req: AuthRequest, res) => {
   try {
     const data = updateSchema.parse(req.body);
     const role = await prisma.role.update({ where: { id: req.params.id }, data });
+    // «Роль по умолчанию» только одна: снимаем флаг с остальных ролей
+    if (data.isDefault === true) {
+      await prisma.role.updateMany({
+        where: { isDefault: true, id: { not: req.params.id } },
+        data: { isDefault: false },
+      });
+    }
     if (data.allowedPages !== undefined) {
       await prisma.user.updateMany({
         where: { roleId: req.params.id },

@@ -95,8 +95,12 @@ router.post('/register', rejectBlockedIp, rateLimit({ prefix: 'register', window
       if (existingUsername) return res.status(400).json({ error: 'Username already exists' });
     }
 
-    // Роль по умолчанию для самостоятельной регистрации — обычный пользователь (роль "user")
-    let defaultRole = await prisma.role.findUnique({ where: { name: 'user' } });
+    // Роль при самостоятельной регистрации: роль с флагом «Роль по умолчанию» (Настройки → Роли).
+    // Если такая роль не задана — прежнее поведение: роль "user" (создаётся при отсутствии).
+    let defaultRole = await prisma.role.findFirst({ where: { isDefault: true }, orderBy: { sortOrder: 'asc' } });
+    if (!defaultRole) {
+      defaultRole = await prisma.role.findUnique({ where: { name: 'user' } });
+    }
     if (!defaultRole) {
       defaultRole = await prisma.role.create({
         data: { name: 'user', label: 'Пользователи', color: '#f0f0f0', textColor: '#666', sortOrder: 4 },

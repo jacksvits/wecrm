@@ -1541,6 +1541,8 @@ CREATE TABLE public.roles (
     can_see_all_support_tickets boolean DEFAULT false NOT NULL,
     show_calendar_metric boolean DEFAULT true NOT NULL,
     is_system_handler boolean DEFAULT false NOT NULL,
+    is_employee boolean DEFAULT false NOT NULL,
+    is_default boolean DEFAULT false NOT NULL,
     can_read_contact_accesses boolean DEFAULT true NOT NULL,
     can_edit_contact_accesses boolean DEFAULT false NOT NULL,
     can_delete_contact_accesses boolean DEFAULT false NOT NULL
@@ -5706,3 +5708,9 @@ INSERT INTO public._prisma_migrations VALUES ('f55acff1-73fc-435f-97a3-18103987d
 -- Пересланные сообщения: автор оригинала (миграция 20261202010000_forwarded_messages)
 ALTER TABLE public.chat_messages ADD COLUMN forwarded_from_name text;
 INSERT INTO public._prisma_migrations VALUES ('3a7d9c1e-5b2f-4a8e-9c4d-1e6f0a2b8d45', 'fd735df77092e5f9fbabb09b38d1eef9139522328e7091f7800800bfc71821e3', '2026-12-02 01:00:00+00', '20261202010000_forwarded_messages', NULL, NULL, '2026-12-02 01:00:00+00', 1);
+
+-- «Сотрудник»: пометка роли как сотрудник (миграция 20261116190000_role_is_employee)
+INSERT INTO public._prisma_migrations VALUES ('c4a8f2e1-7b3d-4e5a-9c6f-1a2b3d4e5f60', '0f8d090e668a9f0253b1e6595a6060f43c3ee7363e5018b408b06438c1a32019', '2026-11-16 19:00:00+00', '20261116190000_role_is_employee', NULL, NULL, '2026-11-16 19:00:00+00', 1);
+
+-- «Роль по умолчанию»: роль при самостоятельной регистрации (миграция 20261203190000_role_is_default)
+INSERT INTO public._prisma_migrations VALUES ('d5b9e3f2-8c4e-4f6b-8d7a-2b3c4e5f6a71', 'a3bea58687452ec66a3e60fbf54e5d813c1bae3843495f5b157b44b5df8438ea', '2026-12-03 19:00:00+00', '20261203190000_role_is_default', NULL, NULL, '2026-12-03 19:00:00+00', 1);
