@@ -371,7 +371,7 @@ export function TaskDetail() {
         const pos = localStorage.getItem('camera_pip_position');
         const ids = JSON.parse(localStorage.getItem('camera_pip_ids') || '[]');
         const w = parseInt(localStorage.getItem('camera_pip_panel_width') || '300', 10);
-        const open = pos === 'panel' && Array.isArray(ids) && ids.length > 0 && window.innerWidth >= 1024;
+        const open = (pos === 'panel' && Array.isArray(ids) && ids.length > 0 || localStorage.getItem('call_panel_dock') === '1') && window.innerWidth >= 1024;
         setCamPanelOffset(open && Number.isFinite(w) && w >= 200 ? w : 0);
       } catch { setCamPanelOffset(0); }
     };

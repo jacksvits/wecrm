@@ -44,7 +44,7 @@ const sidebarRowStyle: React.CSSProperties = sidebarCollapsed ? { position: 'rel
         const ids = JSON.parse(localStorage.getItem('camera_pip_ids') || '[]');
         const w = parseInt(localStorage.getItem('camera_pip_panel_width') || '300', 10);
         setPipPanel({
-          open: pos === 'panel' && Array.isArray(ids) && ids.length > 0 && window.innerWidth >= 1024,
+          open: (pos === 'panel' && Array.isArray(ids) && ids.length > 0 || localStorage.getItem('call_panel_dock') === '1') && window.innerWidth >= 1024,
           width: Number.isFinite(w) && w >= 200 ? w : 300,
         });
       } catch {}

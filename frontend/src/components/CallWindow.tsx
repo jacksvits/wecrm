@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useCall } from '../context/CallContext';
 import { Avatar } from './Avatar';
 
@@ -37,6 +37,17 @@ export function CallWindow() {
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
 
+  // На десктопе активный видеозвонок «пришвартовывается» в правую панель
+  // камер (CameraPipOverlay) — полноэкранное окно тогда не показываем
+  const [isDesktop, setIsDesktop] = useState(() => window.innerWidth >= 1024);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => setIsDesktop(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   useEffect(() => {
     if (localVideoRef.current && localStream) {
       localVideoRef.current.srcObject = localStream;
@@ -50,6 +61,9 @@ export function CallWindow() {
   }, [remoteStream, phase]);
 
   if (phase === 'idle' || !peer) return null;
+
+  // Активный видеозвонок на десктопе показывается в панели камер
+  if (isDesktop && call?.type === 'video' && (phase === 'connecting' || phase === 'active')) return null;
 
   const isVideo = call?.type === 'video';
   const statusText =

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { CameraStreamImage } from "./CameraStreamImage";
 import { getPipLabel, splitPipKey } from "../pip";
+import { useCall } from "../context/CallContext";
 
 const STORAGE_KEY = "camera_pip_ids";
 const STORAGE_WIDTH = "camera_pip_width";
@@ -62,6 +63,22 @@ function loadPosition(): PipPosition {
   return "top";
 }
 
+function formatCallDuration(sec: number): string {
+  const m = Math.floor(sec / 60).toString().padStart(2, "0");
+  const s2 = (sec % 60).toString().padStart(2, "0");
+  return `${m}:${s2}`;
+}
+
+// Круглые кнопки управления звонком в панели (микрофон/камера/сброс)
+function panelCallBtn(danger = false, active = false): React.CSSProperties {
+  return {
+    width: 36, height: 36, borderRadius: "50%", border: "none", cursor: "pointer",
+    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+    background: danger ? "#e53935" : active ? "var(--bg-hover)" : "rgba(128,128,128,0.18)",
+    color: danger ? "#fff" : "var(--text-primary)", fontSize: 17,
+  };
+}
+
 function loadPanelWidth(): number {
   try {
     const w = parseInt(localStorage.getItem(STORAGE_PANEL_WIDTH) || "", 10);
@@ -104,6 +121,50 @@ export function CameraPipOverlay() {
   );
   // target: "win" — «ручка» размера окна, "panel" — «ручка» ширины панели
   const dragRef = useRef<{ pointerId: number; startX: number; startW: number; target: "win" | "panel" } | null>(null);
+
+  // Активный видеозвонок 1-на-1 на десктопе «пришвартовывается» в эту панель:
+  // видео собеседника показывается блоком в панели (а не полноэкранным окном),
+  // управление — кнопки микрофона/камеры/сброса прямо под видео
+  const {
+    phase: callPhase, call: activeCall, peer: callPeer,
+    muted: callMuted, videoOff: callVideoOff,
+    localStream: callLocalStream, remoteStream: callRemoteStream,
+    duration: callDuration,
+    toggleMute: callToggleMute, toggleVideo: callToggleVideo, end: callEnd,
+  } = useCall();
+  const [isCallDocked, setIsCallDocked] = useState(false);
+  const callRemoteVideoRef = useRef<HTMLVideoElement>(null);
+  const callLocalVideoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const mq = window.matchMedia(`(min-width: ${DESKTOP_MIN}px)`);
+    const update = () =>
+      setIsCallDocked(
+        activeCall?.type === "video" &&
+          (callPhase === "connecting" || callPhase === "active") &&
+          mq.matches,
+      );
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [callPhase, activeCall]);
+
+  useEffect(() => {
+    if (callRemoteVideoRef.current && callRemoteStream) {
+      callRemoteVideoRef.current.srcObject = callRemoteStream;
+    }
+  }, [callRemoteStream, isCallDocked]);
+  useEffect(() => {
+    if (callLocalVideoRef.current && callLocalStream) {
+      callLocalVideoRef.current.srcObject = callLocalStream;
+    }
+  }, [callLocalStream, isCallDocked]);
+
+  // Флаг «звонок в панели» для Layout (резерв места) и лепестка «Витрина» в
+  // TaskDetail (сдвиг) — те же источники, что и у панели камер
+  useEffect(() => {
+    try { localStorage.setItem("call_panel_dock", isCallDocked ? "1" : "0"); } catch {}
+    window.dispatchEvent(new CustomEvent("camera-pip-panel"));
+  }, [isCallDocked]);
 
   // Только десктоп: отслеживаем ширину окна
   useEffect(() => {
@@ -333,14 +394,14 @@ export function CameraPipOverlay() {
     .filter(Boolean) as { key: string; kind: string; id: string; label: string; cam: any }[];
 
   // PiP — только на десктопной версии
-  if (!isDesktop || pipWindows.length === 0) return null;
+  if (!isDesktop || (pipWindows.length === 0 && !isCallDocked)) return null;
 
   // Развёрнутый просмотр — только для локальных камер (живой MJPEG-поток)
   const expandedWin = expandedId ? pipWindows.find((w) => w.key === expandedId) : null;
   const expanded = expandedWin && expandedWin.kind === "local" ? expandedWin.cam : null;
 
   // ===== Режим «В панели»: камеры в отдельной панели справа на всю высоту =====
-  if (position === "panel") {
+  if (position === "panel" || isCallDocked) {
     const innerW = panelWidth - PANEL_PADDING * 2;
     return (
       <>
@@ -380,6 +441,94 @@ export function CameraPipOverlay() {
               {renderPosMenu()}
             </div>
           </div>
+          {/* Активный видеозвонок 1-на-1 — блок вверху панели */}
+          {isCallDocked && callPeer && (
+            <div
+              style={{
+                margin: PANEL_PADDING,
+                marginBottom: 0,
+                background: "var(--bg-card)",
+                border: "1px solid var(--border-color)",
+                borderRadius: 12,
+                overflow: "hidden",
+                flexShrink: 0,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
+                  height: HEADER_H - 1, padding: "0 8px",
+                }}
+              >
+                <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  📹 {callPeer.name}
+                </span>
+                <span style={{ fontSize: 11, color: "var(--text-muted)", flexShrink: 0 }}>
+                  {callPhase === "connecting" ? "Соединение…" : formatCallDuration(callDuration)}
+                </span>
+              </div>
+              <div style={{ position: "relative", background: "#000" }}>
+                {callRemoteStream ? (
+                  <video
+                    ref={callRemoteVideoRef}
+                    autoPlay
+                    playsInline
+                    style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover", display: "block" }}
+                  />
+                ) : (
+                  <div style={{ width: "100%", aspectRatio: "16 / 9", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 12 }}>
+                    Соединение…
+                  </div>
+                )}
+                {/* Своя камера — картинка в картинке */}
+                {callLocalStream && (
+                  <video
+                    ref={callLocalVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    style={{
+                      position: "absolute", right: 6, top: 6, width: "32%", aspectRatio: "3 / 4",
+                      objectFit: "cover", borderRadius: 8, background: "#000",
+                      boxShadow: "0 2px 8px rgba(0,0,0,0.5)",
+                      transform: callVideoOff ? "scaleX(-1)" : undefined,
+                      opacity: callVideoOff ? 0.4 : 1,
+                    }}
+                  />
+                )}
+              </div>
+              {/* Управление звонком: микрофон, камера, сброс */}
+              <div style={{ display: "flex", justifyContent: "center", gap: 14, padding: "8px 0" }}>
+                <button
+                  onClick={callToggleMute}
+                  title={callMuted ? "Включить микрофон" : "Выключить микрофон"}
+                  style={panelCallBtn(false, callMuted)}
+                >
+                  {callMuted ? (
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27 9.01 10.28V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z" />
+                    </svg>
+                  ) : (
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15a.995.995 0 00-.98-.85c-.61 0-1.09.54-1 1.14.49 3.2 3.1 5.64 6.31 6.03V21h2v-2.98c3.21-.39 5.82-2.83 6.31-6.03.1-.6-.39-1.14-1-1.14z" />
+                    </svg>
+                  )}
+                </button>
+                <button
+                  onClick={callToggleVideo}
+                  title={callVideoOff ? "Включить камеру" : "Выключить камеру"}
+                  style={panelCallBtn(false, callVideoOff)}
+                >
+                  <span style={{ fontSize: 15 }}>{callVideoOff ? "📷❌" : "📷"}</span>
+                </button>
+                <button onClick={callEnd} title="Завершить звонок" style={panelCallBtn(true)}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.24.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z" transform="rotate(135 12 12)" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          )}
           {/* Список камер — скроллится при переполнении */}
           <div style={{ flex: 1, overflowY: "auto", padding: PANEL_PADDING, display: "flex", flexDirection: "column", gap: GAP }}>
             {pipWindows.map((w) => {
