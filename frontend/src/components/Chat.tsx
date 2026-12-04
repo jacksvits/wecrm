@@ -45,18 +45,6 @@ function formatPreviewTime(date: string) {
   return d.toLocaleDateString('ru', { day: 'numeric', month: 'numeric' });
 }
 
-// Читаемые названия ролей — в БД хранятся латинские служебные имена
-// (менять их нельзя: бэкенд проверяет права по role.name)
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Администратор',
-  user: 'Пользователь',
-  manager: 'Менеджер',
-  developer: 'Разработчик',
-  engineer: 'Инженер',
-  brigadir: 'Бригадир',
-};
-const roleLabel = (name: string) => ROLE_LABELS[name] || name;
-
 // «был(а) в сети …» для шапки чата
 function formatLastSeen(date: string | null | undefined): string {
   if (!date) return 'давно не был в сети';
@@ -768,22 +756,24 @@ export function Chat() {
                   if (!members.length) {
                     return <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Нет участников</div>;
                   }
-                  // Группировка по ролям (роль вместо должности): группы по алфавиту,
-                  // «Без роли» — в конец; внутри группы онлайн первыми, далее по имени
-                  const groups = new Map<string, typeof members>();
+                  // Группировка по ролям: название — role.label из настроек ролей,
+                  // порядок групп — по sortOrder роли (как в админке ролей);
+                  // «Без роли» — в конец. Внутри группы онлайн первыми, далее по имени
+                  const groups = new Map<string, { members: typeof members; sort: number; color?: string }>();
                   for (const m of members) {
-                    const roleName = usersMap[m.user.id]?.role?.name || 'Без роли';
-                    if (!groups.has(roleName)) groups.set(roleName, []);
-                    groups.get(roleName)!.push(m);
+                    const r = usersMap[m.user.id]?.role;
+                    const roleName = r?.label || r?.name || 'Без роли';
+                    if (!groups.has(roleName)) groups.set(roleName, { members: [], sort: typeof r?.sortOrder === 'number' ? r.sortOrder : 9999, color: r?.color });
+                    groups.get(roleName)!.members.push(m);
                   }
-                  const groupNames = [...groups.keys()].sort((a, b) =>
-                    (a === 'Без роли' ? 1 : b === 'Без роли' ? -1 : a.localeCompare(b, 'ru')));
-                  return groupNames.flatMap(roleName => {
-                    const sorted = [...groups.get(roleName)!].sort((a, b) =>
+                  return [...groups.entries()]
+                    .sort((a, b) => a[1].sort - b[1].sort || a[0].localeCompare(b[0], 'ru'))
+                    .flatMap(([roleName, g]) => {
+                    const sorted = [...g.members].sort((a, b) =>
                       Number(onlineIds.has(b.user.id)) - Number(onlineIds.has(a.user.id)) || a.user.name.localeCompare(b.user.name, 'ru'));
                     return [
-                      <div key={`h:${roleName}`} style={{ padding: '10px 10px 4px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
-                        {roleLabel(roleName)} · {sorted.length}
+                      <div key={`h:${roleName}`} style={{ padding: '10px 10px 4px', fontSize: 11, fontWeight: 700, color: g.color || 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                        {roleName} · {sorted.length}
                       </div>,
                       ...sorted.map(m => {
                         const u = usersMap[m.user.id] || {};
