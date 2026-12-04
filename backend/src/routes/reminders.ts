@@ -2,6 +2,11 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { createNotification } from '../lib/notifications.js';
+import { broadcast, CHANNELS } from '../lib/events.js';
+
+// Пилюли меню обновляются в реальном времени: любое изменение напоминаний
+// шлёт сигнал на канал dashboard, фронт по нему перечитывает /api/menu-badges
+const notifyBadgesChanged = () => broadcast(CHANNELS.DASHBOARD, { action: 'reminders_changed' });
 
 const router = Router();
 router.use(authMiddleware);
@@ -134,6 +139,7 @@ router.get('/:id', async (req, res) => {
       return res.status(403).json({ error: 'Нет прав на просмотр' });
     }
 
+    notifyBadgesChanged();
     res.json(reminder);
   } catch (err: any) {
     console.error('[reminders:get]', err);
@@ -291,6 +297,7 @@ router.patch('/:id', async (req, res) => {
       });
     }
 
+    notifyBadgesChanged();
     res.json(reminder);
   } catch (err: any) {
     console.error('[reminders:update]', err);
@@ -328,6 +335,7 @@ router.post('/:id/complete', async (req, res) => {
       include: includeFull,
     });
 
+    notifyBadgesChanged();
     res.json(reminder);
   } catch (err: any) {
     console.error('[reminders:complete]', err);
@@ -362,6 +370,7 @@ router.post('/:id/reopen', async (req, res) => {
       include: includeFull,
     });
 
+    notifyBadgesChanged();
     res.json(reminder);
   } catch (err: any) {
     console.error('[reminders:reopen]', err);
@@ -387,6 +396,7 @@ router.delete('/:id', async (req, res) => {
     }
 
     await prisma.reminder.delete({ where: { id: req.params.id } });
+    notifyBadgesChanged();
     res.json({ success: true });
   } catch (err: any) {
     console.error('[reminders:delete]', err);

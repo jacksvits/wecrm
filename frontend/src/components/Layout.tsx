@@ -9,11 +9,14 @@ import { useEffect, useState, useRef } from 'react' ; import { useRealtime } fro
   // Мгновенное обновление счётчиков меню по SSE: чаты + прочтение писем (канал mail).
   // new_message в открытой на экране комнате пилюль не трогает — сообщение уже
   // видно в ленте, счётчик пересчитается по chat_read после автопрочтения
-  useRealtime(['chat', 'mail'], (event: any) => {
+  // Каналы, влияющие на счётчики меню: chat/mail — сообщения и письма,
+  // tasks — изменения задач, dashboard — напоминания (reminders_changed)
+  useRealtime(['chat', 'mail', 'tasks', 'dashboard'], (event: any) => {
     // viewing — чат открыт у этого пользователя на любом его устройстве:
     // счётчик всё равно обнулится по chat_read после автопрочтения там
     if (event.action === 'new_message' && event.message && (event.viewing || isViewingChatRoom(event.message.chatId))) return ;
-    if (['new_message', 'chat_read', 'chats_changed', 'edit_message', 'delete_message', 'mail_read'].includes(event.action)) {
+    if (['new_message', 'chat_read', 'chats_changed', 'edit_message', 'delete_message', 'mail_read',
+         'created', 'updated', 'deleted', 'create', 'update', 'delete', 'reminders_changed'].includes(event.action)) {
       fetch('/api/menu-badges', { headers: { ...(localStorage.getItem('token') ? { 'X-Auth-Token': localStorage.getItem('token')! } : {}) } }).then(r => r.ok ? r.json() : null).then(d => { if (d) setMenuBadges({ tasks: d.tasks || 0, reminders: d.reminders || 0, mailUnread: d.mailUnread || 0, chat: d.chat || 0, support: d.support || 0 }) }).catch(() => {}) ;
     }
   }) ;
