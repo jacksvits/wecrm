@@ -132,13 +132,11 @@ export function EmojiPicker({ onEmoji, packs, onSticker, canManage, onUploadPack
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)' }}>
               {active.emojis.map(e => (
-                <button key={e} onClick={() => onEmoji(e)} title={e}
+                <button key={e} onClick={() => onEmoji(e)} title={e} className='emoji-cell'
                   style={{
                     background: 'none', border: 'none', cursor: 'pointer', fontSize: 21,
                     padding: '4px 0', borderRadius: 8, lineHeight: 1.2,
-                  }}
-                  onMouseEnter={ev => (ev.currentTarget.style.background = 'var(--bg-hover)')}
-                  onMouseLeave={ev => (ev.currentTarget.style.background = '')}>
+                  }}>
                   {e}
                 </button>
               ))}
@@ -169,10 +167,8 @@ export function EmojiPicker({ onEmoji, packs, onSticker, canManage, onUploadPack
             {activePack ? (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
                 {activePack.stickers.map(s => (
-                  <button key={s.id} onClick={() => onSticker?.(s.path)} title='Отправить стикер'
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                    onMouseEnter={ev => (ev.currentTarget.style.background = 'var(--bg-hover)')}
-                    onMouseLeave={ev => (ev.currentTarget.style.background = '')}>
+                  <button key={s.id} onClick={() => onSticker?.(s.path)} title='Отправить стикер' className='emoji-cell'
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <img src={s.path} alt='' loading='lazy' style={{ width: 68, height: 68, objectFit: 'contain' }} />
                   </button>
                 ))}
