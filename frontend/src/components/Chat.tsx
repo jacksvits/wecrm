@@ -148,11 +148,19 @@ export function Chat() {
         const list = await api.users.online();
         if (!alive) return;
         setOnlineIds(new Set((list || []).map((u: any) => u.id)));
-        setUserActivity(Object.fromEntries((list || []).map((u: any) => [u.id, u.lastActiveAt])));
+        // онлайн-пользователей обновляем поверх общей мапы — свежие lastActiveAt
+        setUserActivity(prev => ({ ...prev, ...Object.fromEntries((list || []).map((u: any) => [u.id, u.lastActiveAt])) }));
       } catch { /* тихо */ }
     };
     loadOnline();
     const t = setInterval(loadOnline, 30000);
+    // Одноразово подгружаем lastActiveAt ВСЕХ пользователей: карточка пользователя
+    // показывает реальное «был(а) в сети …», а не «давно не был в сети» —
+    // /online содержит только текущее 3-минутное окно
+    api.users.list().then(users => {
+      if (!alive) return;
+      setUserActivity(prev => ({ ...Object.fromEntries((users || []).map((u: any) => [u.id, u.lastActiveAt])), ...prev }));
+    }).catch(() => {});
     return () => { alive = false; clearInterval(t); };
   }, [canAccessChat]);
 
