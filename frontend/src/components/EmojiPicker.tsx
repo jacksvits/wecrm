@@ -1,6 +1,7 @@
 // Панель выбора эмодзи/стикеров в композере чата (кнопка слева от микрофона).
 // Вкладка «Эмодзи» — сетка по категориям; «Стикеры» — появятся после загрузки наборов.
 import { useState } from 'react';
+import { LottieSticker } from './LottieSticker';
 
 interface Category {
   icon: string;
@@ -169,7 +170,11 @@ export function EmojiPicker({ onEmoji, packs, onSticker, canManage, onUploadPack
                 {activePack.stickers.map(s => (
                   <button key={s.id} onClick={() => onSticker?.(s.path)} title='Отправить стикер' className='emoji-cell'
                     style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <img src={s.path} alt='' loading='lazy' style={{ width: 68, height: 68, objectFit: 'contain' }} />
+                    {(s.path || '').endsWith('.tgs') ? (
+                      <LottieSticker path={s.path} size={68} />
+                    ) : (
+                      <img src={s.path} alt='' loading='lazy' style={{ width: 68, height: 68, objectFit: 'contain' }} />
+                    )}
                   </button>
                 ))}
               </div>

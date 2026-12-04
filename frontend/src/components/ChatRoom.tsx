@@ -7,6 +7,7 @@ import { Avatar } from './Avatar';
 import { LinkifyText } from './LinkifyText';
 import { ChatImageViewer } from './ChatImageViewer';
 import { EmojiPicker } from './EmojiPicker';
+import { LottieSticker } from './LottieSticker';
 import { VideoNoteRecorder } from './VideoNoteRecorder';
 import { VideoNotePlayer } from './GlobalChat';
 import { useRealtime } from '../hooks/useRealtime';
@@ -412,11 +413,12 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const sendSticker = async (path: string) => {
     setEmojiOpen(false);
     try {
+      const isTgs = path.toLowerCase().endsWith('.tgs');
       const blob = await fetch(path).then(r => r.blob());
-      const name = decodeURIComponent(path.split('/').pop() || 'sticker.webp');
-      const file = new File([blob], name, { type: blob.type || 'image/webp' });
-      const uploaded = await api.uploads.upload(file, 'chat', 'new', 'image');
-      await doSend([uploaded.id], '🖼️ Стикер');
+      const name = decodeURIComponent(path.split('/').pop() || (isTgs ? 'sticker.tgs' : 'sticker.webp'));
+      const file = new File([blob], name, { type: blob.type || (isTgs ? 'application/gzip' : 'image/webp') });
+      const uploaded = await api.uploads.upload(file, 'chat', 'new', isTgs ? 'file' : 'image');
+      await doSend([uploaded.id], '', true); // без подписи — frameless-отображение в чате
     } catch { /* тихо */ }
   };
 
@@ -533,13 +535,14 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
     } catch { /* нет доступа к микрофону */ }
   };
 
-  const doSend = async (voiceAttachmentIds?: string[], voiceLabel?: string) => {
-    const content = text.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').trim();
+  const doSend = async (voiceAttachmentIds?: string[], voiceLabel?: string, noCaption = false) => {
+    let content = text.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').trim();
     const attachIds = [...pendingAttachments.map(a => a.id), ...(voiceAttachmentIds || [])];
     if (!content && !attachIds.length && !pollComposer) return;
-    // Подпись вложения без текста — по типу, а не всегда «голосовое»
+    // Подпись вложения без текста — по типу, а не всегда «голосовое»;
+    // noCaption (стикеры) — сообщение без подписи, отображается без рамки вложения
     let autoContent = '';
-    if (attachIds.length && !content) {
+    if (attachIds.length && !content && !noCaption) {
       if (voiceLabel) autoContent = voiceLabel;
       else {
         const mimes = pendingAttachments.map(a => a.mimeType || '');
@@ -584,7 +587,8 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
     if (!atts.length) return null;
     const videoNotes = atts.filter(isVideoNote);
     const rest = atts.filter(a => !videoNotes.includes(a));
-    const images = rest.filter(a => (a.mimeType || '').startsWith('image/'));
+    // .tgs (анимированные Telegram-стикеры) показываем как картинки — рендер Lottie
+    const images = rest.filter(a => (a.mimeType || '').startsWith('image/') || (a.path || '').endsWith('.tgs'));
     const videos = rest.filter(a => (a.mimeType || '').startsWith('video/'));
     const audios = rest.filter(a => (a.mimeType || '').startsWith('audio/'));
     const files = rest.filter(a => !images.includes(a) && !videos.includes(a) && !audios.includes(a));
@@ -593,14 +597,18 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         {images.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             {images.map((a, idx) => (
-              <img
-                key={a.id}
-                src={a.path}
-                alt={a.originalName}
-                onClick={() => setImageViewer({ images, index: idx })}
-                title='Открыть просмотр'
-                style={{ maxWidth: 220, maxHeight: 220, borderRadius: 10, display: 'block', cursor: 'zoom-in' }}
-              />
+              (a.path || '').endsWith('.tgs') ? (
+                <LottieSticker key={a.id} path={a.path} size={200} />
+              ) : (
+                <img
+                  key={a.id}
+                  src={a.path}
+                  alt={a.originalName}
+                  onClick={() => setImageViewer({ images, index: idx })}
+                  title='Открыть просмотр'
+                  style={{ maxWidth: 220, maxHeight: 220, borderRadius: 10, display: 'block', cursor: 'zoom-in' }}
+                />
+              )
             ))}
           </div>
         )}
@@ -718,6 +726,13 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         )}
         {messages.map((msg, idx) => {
           const isMe = msg.authorId === user?.id;
+          // Стикер или фото единственным вложением без текста — без пузыря и рамки,
+          // как в Telegram (в т.ч. анимированные .tgs)
+          const stickerOnly = (() => {
+            const atts = msg.attachments || [];
+            return atts.length === 1 && !(msg.content || '').trim() && !msg.deletedAt
+              && ((atts[0].mimeType || '').startsWith('image/') || (atts[0].path || '').endsWith('.tgs'));
+          })();
           const isSupport = msg.author?.id && chat.type === 'support' && msg.author.name === 'Поддержка WeLANS';
           const showDateChip = idx === 0
             || new Date(messages[idx - 1].createdAt).toDateString() !== new Date(msg.createdAt).toDateString();
@@ -774,8 +789,10 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                     </div>
                   )}
                   <div style={{
-                    background: bubbleBg, color: textColor, borderRadius: 12, padding: '8px 12px 6px',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.12)', minWidth: 60,
+                    background: stickerOnly ? 'transparent' : bubbleBg,
+                    color: stickerOnly ? 'var(--text-primary)' : textColor,
+                    borderRadius: 12, padding: stickerOnly ? 0 : '8px 12px 6px',
+                    boxShadow: stickerOnly ? 'none' : '0 1px 2px rgba(0,0,0,0.12)', minWidth: 60,
                   }}>
                     {msg.replyTo && (
                       <div style={{
