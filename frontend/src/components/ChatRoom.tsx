@@ -95,6 +95,12 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const [imageViewer, setImageViewer] = useState<{ images: { id: string; path: string; originalName?: string }[]; index: number } | null>(null);
   // Панель эмодзи/стикеров (кнопка слева от микрофона)
   const [emojiOpen, setEmojiOpen] = useState(false);
+  // Наборы стикеров для панели
+  const [stickerPacks, setStickerPacks] = useState<any[]>([]);
+  useEffect(() => {
+    if (!emojiOpen) return;
+    api.stickers.list().then(setStickerPacks).catch(() => {});
+  }, [emojiOpen]);
 
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -399,6 +405,31 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
       // Сообщения нет в загруженной истории — используем как контекст (ответ)
       setReplyTo(m);
     }
+  };
+
+  // Отправка стикера: файл уже лежит в /uploads/stickers/… — прогоняем его
+  // через обычный пайплайн вложений и шлём как сообщение с одной картинкой
+  const sendSticker = async (path: string) => {
+    setEmojiOpen(false);
+    try {
+      const blob = await fetch(path).then(r => r.blob());
+      const name = decodeURIComponent(path.split('/').pop() || 'sticker.webp');
+      const file = new File([blob], name, { type: blob.type || 'image/webp' });
+      const uploaded = await api.uploads.upload(file, 'chat', 'new', 'image');
+      await doSend([uploaded.id], '🖼️ Стикер');
+    } catch { /* тихо */ }
+  };
+
+  const uploadStickerPack = (title: string, files: File[]) => {
+    api.stickers.upload(title, files)
+      .then(() => api.stickers.list().then(setStickerPacks))
+      .catch(() => {});
+  };
+
+  const deleteStickerPack = (id: string) => {
+    api.stickers.remove(id)
+      .then(() => api.stickers.list().then(setStickerPacks))
+      .catch(() => {});
   };
 
   // Вставка эмодзи из панели — в позицию курсора (или в конец), фокус возвращается в поле
@@ -977,7 +1008,16 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px', fontSize: 21, lineHeight: 1, color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>
             🙂
           </button>
-          {emojiOpen && <EmojiPicker onEmoji={insertEmoji} />}
+          {emojiOpen && (
+            <EmojiPicker
+              onEmoji={insertEmoji}
+              packs={stickerPacks}
+              onSticker={sendSticker}
+              canManage={user?.role === 'admin'}
+              onUploadPack={uploadStickerPack}
+              onDeletePack={deleteStickerPack}
+            />
+          )}
         </div>
         <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 4px', color: recording ? '#ff3b30' : 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>

@@ -32,6 +32,7 @@ import chatRoutes, { supportTokenRouter } from './routes/chat.js';
 import platformSupportRoutes, { platformSupportNotifyRouter } from './routes/platform-support.js';
 import supportChatRoutes from './routes/support-chat.js';
 import uploadRoutes from './routes/uploads.js';
+import stickerRoutes from './routes/stickers.js';
 import newsRoutes from './routes/news.js';
 import telephonyRoutes from './routes/telephony.js';
 import vkAuthRoutes from './routes/vk-auth.js';
@@ -286,6 +287,7 @@ app.use('/api/platform-support', platformSupportNotifyRouter);
 app.use('/api/platform-support', platformSupportRoutes);
 app.use('/api/support-chat', supportChatRoutes);
 app.use('/api/uploads', uploadRoutes);
+app.use('/api/stickers', stickerRoutes);
 app.use('/api/news', newsRoutes);
 app.use('/api/telephony', telephonyRoutes);
 // Плагины ВК: публичные пути /api/vk/* прежние (заданы в настройках приложений VK),
