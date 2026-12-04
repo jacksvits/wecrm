@@ -668,21 +668,24 @@ async function logCallChatMessage(call: {
         callStatus: call.status,
         callDurationSec: durationSec,
       },
+      // NB: только существующие связи ChatMessage — attachments это
+      // FileAttachment отдельным запросом (как в chat.ts), readBy в модели нет;
+      // их наличие здесь бросало PrismaClientValidationError и журнал звонков
+      // в чат не попадал вовсе
       include: {
         author: { select: { id: true, name: true, avatar: true } },
-        attachments: true,
-        readBy: true,
         recipients: { include: { user: { select: { id: true, name: true, avatar: true } } } },
         reactions: true,
         poll: { include: { options: { include: { votes: true } } } },
         replyTo: { include: { author: { select: { id: true, name: true, avatar: true } } } },
       },
     });
+    const full = { ...message, attachments: [] as any[] };
     const memberIds = [call.callerId, call.calleeId];
     for (const uid of memberIds) {
       broadcastToUsers('chat', [uid], {
         action: 'new_message',
-        message: { ...message, readBy: message.readBy, recipients: message.recipients },
+        message: full,
         viewing: isViewingChat(uid, chat.id),
       });
     }

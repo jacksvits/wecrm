@@ -70,6 +70,8 @@ export const api = { platformSupport: { tenants: (): Promise<Array<{ slug: strin
     typing: (chatId: string) => fetchApi(`/api/chat/chats/${chatId}/typing`, { method: 'POST' }),
     muteChat: (chatId: string, mutedUntil: string | null) => fetchApi(`/api/chat/chats/${chatId}/mute`, { method: 'POST', body: JSON.stringify({ mutedUntil }) }),
     searchChat: (chatId: string, q: string): Promise<ChatMessage[]> => fetchApi(`/api/chat/chats/${chatId}/search?q=${encodeURIComponent(q)}`),
+    // Все файлы, отправленные в чат — список открывается по клику на аватарку
+    chatFiles: (chatId: string): Promise<FileAttachment[]> => fetchApi(`/api/chat/chats/${chatId}/files`),
     votePoll: (optionId: string): Promise<ChatMessage> => fetchApi(`/api/chat/polls/${optionId}/vote`, { method: 'POST' }),
     messageToTask: (chatId: string, messageId: string): Promise<{ taskId: string }> => fetchApi(`/api/chat/chats/${chatId}/messages/${messageId}/task`, { method: 'POST' }),
     updateChat: (chatId: string, data: { title?: string; avatar?: string | null; addMemberIds?: string[]; removeMemberIds?: string[] }): Promise<ChatSummary> => fetchApi(`/api/chat/chats/${chatId}`, { method: 'PATCH', body: JSON.stringify(data) }),

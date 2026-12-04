@@ -554,12 +554,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     // Вибрация только после первого взаимодействия с сайтом (иначе Chrome
-    // пишет «Blocked call to navigator.vibrate» — пока лишь шум в консоли)
-    const interacted = useRef(false);
-    const markInteracted = () => { interacted.current = true; };
+    // пишет «Blocked call to navigator.vibrate» — пока лишь шум в консоли).
+    // NB: обычная переменная замыкания, НЕ useRef — хук внутри useEffect
+    // бросает «Invalid hook call» и роняет всё приложение (белый экран)
+    let interacted = false;
+    const markInteracted = () => { interacted = true; };
     document.addEventListener('pointerdown', markInteracted, { once: true });
     const vib = setInterval(() => {
-      if (!interacted.current) return;
+      if (!interacted) return;
       try { navigator.vibrate?.([800, 400, 800]); } catch {}
     }, 3000);
     const unlock = () => { startRingtone('incoming'); };

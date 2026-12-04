@@ -444,9 +444,12 @@ router.delete('/:id', adminOnly, async (req: AuthRequest, res) => {
 
 router.get('/online', authMiddleware, async (_req, res) => {
   try {
-    const oneMinuteAgo = new Date(Date.now() - 1 * 60 * 1000);
+    // Окно «онлайн» — 3 минуты, а не 1: Chrome троттлит таймеры в фоновых
+    // вкладках (~1 раз/мин), heartbeat каждые 30 с приходит реже, и пользователи
+    // «мигают» офлайн — зелёные точки у аватарок пропадают
+    const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000);
     const users = await prisma.user.findMany({
-      where: { lastActiveAt: { gte: oneMinuteAgo } },
+      where: { lastActiveAt: { gte: threeMinutesAgo } },
       select: {
         id: true, name: true, email: true, username: true, avatar: true,
         role: { select: { name: true } }, lastActiveAt: true,

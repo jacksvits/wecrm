@@ -416,6 +416,30 @@ router.get('/chats/:chatId/messages', async (req: AuthRequest, res) => {
   res.json({ messages, reads });
 });
 
+// Все файлы, отправленные в чат (личные и групповые переписки):
+// клик по аватарке в чате открывает этот список
+router.get('/chats/:chatId/files', async (req: AuthRequest, res) => {
+  try {
+    const chatId = req.params.chatId;
+    if (!(await canAccessChat(chatId, req))) {
+      return res.status(403).json({ error: 'Нет доступа к чату' });
+    }
+    const messages = await prisma.chatMessage.findMany({
+      where: { chatId, deletedAt: null },
+      select: { id: true },
+    });
+    const files = await prisma.fileAttachment.findMany({
+      where: { entityType: 'chat', entityId: { in: messages.map(m => m.id) } },
+      include: { author: { select: { id: true, name: true, avatar: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
+    res.json(files);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 const sendSchema = z.object({
   content: z.string().max(2000).default(''),
   replyToId: z.string().optional(),
