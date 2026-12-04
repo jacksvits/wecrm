@@ -84,18 +84,25 @@ export function Chat() {
   const [muteFor, setMuteFor] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
-  // Модальный список всех файлов переписки (клик по картинке чата в шапке)
+  // Модалка чата: вкладки «Пользователи» / «Файлы» (клик по картинке чата в шапке)
+  const [chatFilesOpen, setChatFilesOpen] = useState(false);
+  const [chatFilesTab, setChatFilesTab] = useState<'users' | 'files'>('users');
   const [chatFiles, setChatFiles] = useState<any[] | null>(null);
+  // Полные данные пользователей (должность, lastActiveAt) для вкладки «Пользователи»
+  const [usersMap, setUsersMap] = useState<Record<string, any>>({});
   // Слайдер просмотра медиа из «Файлов чата»: картинки, видео, голосовые
   const [chatFilesViewer, setChatFilesViewer] = useState<{ items: { id: string; path: string; originalName?: string; kind?: 'image' | 'video' | 'audio' }[]; index: number } | null>(null);
   const [userActivity, setUserActivity] = useState<Record<string, string>>({});
   const [infoChat, setInfoChat] = useState<ChatSummary | null>(null);
   const [userInfo, setUserInfo] = useState<{ id: string; name: string; avatar?: string } | null>(null);
-  // Все файлы выбранного чата — грузятся по клику на аватарку (картинку) в шапке
+  // Модалка чата (пользователи/файлы) — открывается по клику на картинку чата в шапке
   const openChatFiles = () => {
     if (!selected) return;
-    setChatFiles([]);
-    api.chat.chatFiles(selected.id).then(setChatFiles).catch(() => setChatFiles(null));
+    setChatFilesTab('users');
+    setChatFiles(null); // файлы подгрузятся при первом переходе на вкладку «Файлы»
+    setChatFilesOpen(true);
+    // свежие должности/lastActiveAt для вкладки «Пользователи»
+    api.users.list().then(us => setUsersMap(Object.fromEntries((us || []).map((u: any) => [u.id, u])))).catch(() => {});
   };
   // Кто сейчас печатает в открытой комнате (для строки «печатает…» в шапке)
   const [typingInRoom, setTypingInRoom] = useState<Array<{ id: string; name: string }>>([]);
@@ -160,6 +167,7 @@ export function Chat() {
     api.users.list().then(users => {
       if (!alive) return;
       setUserActivity(prev => ({ ...Object.fromEntries((users || []).map((u: any) => [u.id, u.lastActiveAt])), ...prev }));
+      setUsersMap(Object.fromEntries((users || []).map((u: any) => [u.id, u])));
     }).catch(() => {});
     return () => { alive = false; clearInterval(t); };
   }, [canAccessChat]);
@@ -714,16 +722,62 @@ export function Chat() {
         />
       )}
 
-      {/* Все файлы, отправленные в выбранном чате */}
-      {chatFiles !== null && selected && (
-        <div onClick={() => setChatFiles(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      {/* Модалка чата: вкладки «Пользователи» / «Файлы» */}
+      {chatFilesOpen && selected && (
+        <div onClick={() => setChatFilesOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div onClick={e => e.stopPropagation()} style={{ width: 540, maxWidth: '100%', maxHeight: '80vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-card)', borderRadius: 16, border: '1px solid var(--border-color)', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', color: 'var(--text-primary)' }}>
-            <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-color)', fontWeight: 700, fontSize: 15, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>Файлы чата{chatFiles.length > 0 ? ` (${chatFiles.length})` : ''}</span>
-              <button onClick={() => setChatFiles(null)} title='Закрыть' style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: 4 }}>✕</button>
+            <div style={{ padding: '14px 16px 0', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 18 }}>
+                {(['users', 'files'] as const).map(t => (
+                  <button key={t} onClick={() => {
+                    setChatFilesTab(t);
+                    // файлы подгружаются лениво — при первом переходе на вкладку
+                    if (t === 'files' && chatFiles === null) {
+                      setChatFiles([]);
+                      api.chat.chatFiles(selected.id).then(setChatFiles).catch(() => setChatFiles(null));
+                    }
+                  }}
+                    style={{
+                      background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, fontWeight: 700,
+                      padding: '0 2px 12px', fontFamily: 'inherit',
+                      color: chatFilesTab === t ? 'var(--text-primary)' : 'var(--text-muted)',
+                      borderBottom: chatFilesTab === t ? '2px solid var(--accent, #2e7d6b)' : '2px solid transparent',
+                    }}>
+                    {t === 'users' ? 'Пользователи' : `Файлы${chatFiles && chatFiles.length ? ` (${chatFiles.length})` : ''}`}
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => setChatFilesOpen(false)} title='Закрыть' style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: 4, marginBottom: 8 }}>✕</button>
             </div>
-            <div style={{ overflowY: 'auto', padding: 8 }}>
-              {chatFiles.length === 0 ? (
+            <div style={{ overflowY: 'auto', padding: 8, minHeight: 180 }}>
+              {chatFilesTab === 'users' ? (
+                (() => {
+                  const members = (selected.members || []).filter(m => m.user.id !== user?.id);
+                  const sorted = [...members].sort((a, b) =>
+                    Number(onlineIds.has(b.user.id)) - Number(onlineIds.has(a.user.id)) || a.user.name.localeCompare(b.user.name));
+                  if (!sorted.length) {
+                    return <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Нет участников</div>;
+                  }
+                  return sorted.map(m => {
+                    const u = usersMap[m.user.id] || {};
+                    const online = onlineIds.has(m.user.id);
+                    return (
+                      <div key={m.user.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 10 }}>
+                        <Avatar name={m.user.name} avatar={m.user.avatar} size={40} online={online} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.user.name}</div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.position || '—'}</div>
+                        </div>
+                        <div style={{ fontSize: 11, color: online ? '#4cd964' : 'var(--text-muted)', flexShrink: 0 }}>
+                          {online ? 'онлайн' : formatLastSeen(u.lastActiveAt || userActivity[m.user.id])}
+                        </div>
+                      </div>
+                    );
+                  });
+                })()
+              ) : chatFiles === null ? (
+                <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Загрузка файлов…</div>
+              ) : chatFiles.length === 0 ? (
                 <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Файлов в чате пока нет</div>
               ) : (() => {
                 // Медиа (картинки/видео/аудио) открываются в слайдере с пролистыванием
