@@ -92,8 +92,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const [loading, setLoading] = useState(true);
   // Модальный просмотр изображений со слайдами (ChatImageViewer)
   const [imageViewer, setImageViewer] = useState<{ images: { id: string; path: string; originalName?: string }[]; index: number } | null>(null);
-  // Модальный список всех файлов чата (клик по аватарке в личке/группе)
-  const [chatFiles, setChatFiles] = useState<any[] | null>(null);
+  // Модальный список всех файлов чата открывается из шапки (Chat.tsx, аватарка чата)
 
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -723,21 +722,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                   {!isMe && (
                     <div style={{ width: 28, height: 28, flexShrink: 0, marginBottom: 2 }}>
                       {(idx === 0 || messages[idx - 1].authorId !== msg.authorId)
-                        ? <span
-                            onClick={() => {
-                              if (!msg.author) return;
-                              // Личные и групповые переписки: по аватарке — все файлы чата
-                              if (chat.type === 'direct' || chat.type === 'group') {
-                                setChatFiles([]);
-                                api.chat.chatFiles(chat.id).then(setChatFiles).catch(() => setChatFiles(null));
-                              } else {
-                                onUserClick?.(msg.author);
-                              }
-                            }}
-                            style={{ cursor: 'pointer' }}
-                            title={chat.type === 'direct' || chat.type === 'group' ? 'Файлы чата' : msg.author?.name}>
-                            <Avatar name={msg.author?.name || '?'} avatar={msg.author?.avatar} size={28} online={onlineIds?.has(msg.author?.id || '')} />
-                          </span>
+                        ? <span onClick={() => msg.author && onUserClick?.(msg.author)} style={{ cursor: 'pointer' }} title={msg.author?.name}><Avatar name={msg.author?.name || '?'} avatar={msg.author?.avatar} size={28} online={onlineIds?.has(msg.author?.id || '')} /></span>
                         : <div style={{ width: 28 }} />}
                     </div>
                   )}
@@ -1138,38 +1123,6 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           index={imageViewer.index}
           onClose={() => setImageViewer(null)}
         />
-      )}
-      {chatFiles !== null && (
-        <div
-          onClick={() => setChatFiles(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{ width: 540, maxWidth: '100%', maxHeight: '80vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-card)', borderRadius: 16, border: '1px solid var(--border-color)', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', color: 'var(--text-primary)' }}>
-            <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-color)', fontWeight: 700, fontSize: 15, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>Файлы чата{chatFiles.length > 0 ? ` (${chatFiles.length})` : ''}</span>
-              <button onClick={() => setChatFiles(null)} title='Закрыть' style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: 4 }}>✕</button>
-            </div>
-            <div style={{ overflowY: 'auto', padding: 8 }} className='no-scrollbar'>
-              {chatFiles.length === 0 ? (
-                <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Файлов в чате пока нет</div>
-              ) : chatFiles.map(f => {
-                const icon = f.mimeType?.startsWith('image/') ? '🖼️' : f.mimeType?.startsWith('video/') ? '🎥' : f.mimeType?.startsWith('audio/') ? '🎵' : '📎';
-                const size = f.size > 1048576 ? `${(f.size / 1048576).toFixed(1)} МБ` : f.size > 1024 ? `${Math.round(f.size / 1024)} КБ` : `${f.size} Б`;
-                return (
-                  <a key={f.id} href={f.path} target='_blank' rel='noopener noreferrer' title='Открыть файл'
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 10, textDecoration: 'none', color: 'var(--text-primary)' }}>
-                    <span style={{ fontSize: 22, flexShrink: 0 }}>{icon}</span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.originalName}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{size} · {new Date(f.createdAt).toLocaleString('ru-RU')} · {f.author?.name || '—'}</div>
-                    </div>
-                  </a>
-                );
-              })}
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );
