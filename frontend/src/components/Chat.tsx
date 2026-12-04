@@ -760,7 +760,7 @@ export function Chat() {
                   // «Без роли» — в конец; внутри группы онлайн первыми, далее по имени
                   const groups = new Map<string, typeof members>();
                   for (const m of members) {
-                    const roleName = usersMap[m.user.id]?.role?.name || m.user.role?.name || 'Без роли';
+                    const roleName = usersMap[m.user.id]?.role?.name || 'Без роли';
                     if (!groups.has(roleName)) groups.set(roleName, []);
                     groups.get(roleName)!.push(m);
                   }
