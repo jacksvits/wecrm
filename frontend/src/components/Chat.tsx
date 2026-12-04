@@ -45,6 +45,18 @@ function formatPreviewTime(date: string) {
   return d.toLocaleDateString('ru', { day: 'numeric', month: 'numeric' });
 }
 
+// Читаемые названия ролей — в БД хранятся латинские служебные имена
+// (менять их нельзя: бэкенд проверяет права по role.name)
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'Администратор',
+  user: 'Пользователь',
+  manager: 'Менеджер',
+  developer: 'Разработчик',
+  engineer: 'Инженер',
+  brigadir: 'Бригадир',
+};
+const roleLabel = (name: string) => ROLE_LABELS[name] || name;
+
 // «был(а) в сети …» для шапки чата
 function formatLastSeen(date: string | null | undefined): string {
   if (!date) return 'давно не был в сети';
@@ -771,7 +783,7 @@ export function Chat() {
                       Number(onlineIds.has(b.user.id)) - Number(onlineIds.has(a.user.id)) || a.user.name.localeCompare(b.user.name, 'ru'));
                     return [
                       <div key={`h:${roleName}`} style={{ padding: '10px 10px 4px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
-                        {roleName} · {sorted.length}
+                        {roleLabel(roleName)} · {sorted.length}
                       </div>,
                       ...sorted.map(m => {
                         const u = usersMap[m.user.id] || {};
