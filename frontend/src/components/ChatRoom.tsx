@@ -6,6 +6,7 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import { Avatar } from './Avatar';
 import { LinkifyText } from './LinkifyText';
 import { ChatImageViewer } from './ChatImageViewer';
+import { EmojiPicker } from './EmojiPicker';
 import { VideoNoteRecorder } from './VideoNoteRecorder';
 import { VideoNotePlayer } from './GlobalChat';
 import { useRealtime } from '../hooks/useRealtime';
@@ -92,7 +93,8 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const [loading, setLoading] = useState(true);
   // Модальный просмотр изображений со слайдами (ChatImageViewer)
   const [imageViewer, setImageViewer] = useState<{ images: { id: string; path: string; originalName?: string }[]; index: number } | null>(null);
-  // Модальный список всех файлов чата открывается из шапки (Chat.tsx, аватарка чата)
+  // Панель эмодзи/стикеров (кнопка слева от микрофона)
+  const [emojiOpen, setEmojiOpen] = useState(false);
 
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -397,6 +399,20 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
       // Сообщения нет в загруженной истории — используем как контекст (ответ)
       setReplyTo(m);
     }
+  };
+
+  // Вставка эмодзи из панели — в позицию курсора (или в конец), фокус возвращается в поле
+  const insertEmoji = (emoji: string) => {
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart ?? text.length : text.length;
+    const end = el ? el.selectionEnd ?? start : start;
+    const next = text.slice(0, start) + emoji + text.slice(end);
+    handleTextChange(next);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      el.selectionStart = el.selectionEnd = start + emoji.length;
+    });
   };
 
   // Упоминания: всплывашка при вводе «@»
@@ -953,6 +969,15 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
                 ))}
             </div>
           )}
+        </div>
+        {/* Эмодзи/стикеры — кнопка слева от микрофона */}
+        <div style={{ position: 'relative' }}>
+          {emojiOpen && <div style={{ position: 'fixed', inset: 0, zIndex: 1299 }} onClick={() => setEmojiOpen(false)} />}
+          <button onClick={() => setEmojiOpen(v => !v)} title='Эмодзи и стикеры'
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px', fontSize: 21, lineHeight: 1, color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>
+            🙂
+          </button>
+          {emojiOpen && <EmojiPicker onEmoji={insertEmoji} />}
         </div>
         <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 4px', color: recording ? '#ff3b30' : 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>
