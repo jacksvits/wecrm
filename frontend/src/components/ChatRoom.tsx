@@ -775,7 +775,8 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
               )}
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', marginBottom: 10, position: 'relative', zIndex: (menuFor === msg.id || showReactsFor === msg.id) ? 30 : undefined }}
 >
-                {!isMe && (idx === 0 || messages[idx - 1].authorId !== msg.authorId) && (
+                {/* В личке имя собеседника не показываем — достаточно аватарки */}
+                {!isMe && chat.type !== 'direct' && (idx === 0 || messages[idx - 1].authorId !== msg.authorId) && (
                   <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 2, color: 'var(--text-secondary)', paddingLeft: 2 }}>
                     {msg.author?.name || 'Пользователь'}
                   </div>
