@@ -553,7 +553,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       try { navigator.vibrate?.(0); } catch {}
       return;
     }
+    // Вибрация только после первого взаимодействия с сайтом (иначе Chrome
+    // пишет «Blocked call to navigator.vibrate» — пока лишь шум в консоли)
+    const interacted = useRef(false);
+    const markInteracted = () => { interacted.current = true; };
+    document.addEventListener('pointerdown', markInteracted, { once: true });
     const vib = setInterval(() => {
+      if (!interacted.current) return;
       try { navigator.vibrate?.([800, 400, 800]); } catch {}
     }, 3000);
     const unlock = () => { startRingtone('incoming'); };
@@ -561,6 +567,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     return () => {
       clearInterval(vib);
       document.removeEventListener('pointerdown', unlock);
+      document.removeEventListener('pointerdown', markInteracted);
       try { navigator.vibrate?.(0); } catch {}
     };
   }, [phase]);

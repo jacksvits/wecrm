@@ -5,6 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { Avatar } from './Avatar';
 import { LinkifyText } from './LinkifyText';
+import { ChatImageViewer } from './ChatImageViewer';
 import { VideoNoteRecorder } from './VideoNoteRecorder';
 import { VideoNotePlayer } from './GlobalChat';
 import { useRealtime } from '../hooks/useRealtime';
@@ -89,6 +90,8 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
   const [hasMore, setHasMore] = useState(false);
   const [reads, setReads] = useState<ChatRead[]>([]);
   const [loading, setLoading] = useState(true);
+  // Модальный просмотр изображений со слайдами (ChatImageViewer)
+  const [imageViewer, setImageViewer] = useState<{ images: { id: string; path: string; originalName?: string }[]; index: number } | null>(null);
 
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
@@ -541,10 +544,15 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
       <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
         {images.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-            {images.map(a => (
-              <a key={a.id} href={a.path} target='_blank' rel='noopener noreferrer'>
-                <img src={a.path} alt={a.originalName} style={{ maxWidth: 220, maxHeight: 220, borderRadius: 10, display: 'block' }} />
-              </a>
+            {images.map((a, idx) => (
+              <img
+                key={a.id}
+                src={a.path}
+                alt={a.originalName}
+                onClick={() => setImageViewer({ images, index: idx })}
+                title='Открыть просмотр'
+                style={{ maxWidth: 220, maxHeight: 220, borderRadius: 10, display: 'block', cursor: 'zoom-in' }}
+              />
             ))}
           </div>
         )}
@@ -1106,6 +1114,13 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             setUploading(false);
           }}
           onClose={() => setVideoReplyFor(null)}
+        />
+      )}
+      {imageViewer && (
+        <ChatImageViewer
+          images={imageViewer.images}
+          index={imageViewer.index}
+          onClose={() => setImageViewer(null)}
         />
       )}
     </div>

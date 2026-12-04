@@ -338,10 +338,25 @@ export function Vitrine({ search = '', embedded = false }: { search?: string; em
   const isUserRole = (user as any)?.role === 'user';
 
   useEffect(() => {
-    api.products.vitrine()
-      .then(setProducts)
-      .catch((e: any) => setError(e.message || 'Ошибка загрузки витрины'))
-      .finally(() => setLoading(false));
+    // Автоповтор при сетевых сбоях (например, окно перезапуска контейнеров
+    // во время деплоя, когда прокси отдаёт HTML вместо JSON): до 3 попыток
+    // с паузой 3 с; после итоговой неудачи — setError с кнопкой «Повторить».
+    let cancelled = false;
+    let attempt = 0;
+    const load = () => {
+      if (cancelled) return;
+      attempt += 1;
+      api.products.vitrine()
+        .then((data: any) => { if (!cancelled) { setProducts(data); setError(''); } })
+        .catch((e: any) => {
+          if (cancelled) return;
+          if (attempt < 3) setTimeout(load, 3000);
+          else setError(e.message || 'Ошибка загрузки витрины');
+        })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    };
+    load();
+    return () => { cancelled = true; };
     // Контакты и эквайринг — только для авторизованных (публичная витрина /vitrine работает без них)
     if (user) {
       api.contacts.list('kind=contact').then(setContacts).catch(() => {});
@@ -703,7 +718,15 @@ export function Vitrine({ search = '', embedded = false }: { search?: string; em
   };
 
   if (loading) return <div style={{ padding: 24, color: 'var(--text-muted)' }}>Загрузка витрины...</div>;
-  if (error) return <div style={{ padding: 24, color: '#ef4444' }}>{error}</div>;
+  if (error) return (
+    <div style={{ padding: 24, color: '#ef4444', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+      <span>{error}</span>
+      <button
+        onClick={() => { setError(''); setLoading(true); window.location.reload(); }}
+        style={{ padding: '6px 14px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 13 }}
+      >Повторить</button>
+    </div>
+  );
   if (!cards.length && !reserveList.length) {
     return (
       <div style={{ padding: 24, color: 'var(--text-muted)' }}>

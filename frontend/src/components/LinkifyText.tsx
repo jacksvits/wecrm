@@ -30,6 +30,16 @@ interface LinkifyTextProps {
 export function LinkifyText({ text, style, linkStyle }: LinkifyTextProps) {
   const navigate = useNavigate();
 
+  // Один тег задачи в сообщении (и нет markdown-ссылок) → ссылкой становится
+  // весь текст сообщения, а не только номер
+  const singleTagId = useMemo(() => {
+    if (/\[[^\]]*\]\([^)]*\)/.test(text)) return null;
+    const matches = [...text.matchAll(new RegExp(TASK_TAG_REGEX.source, 'g'))];
+    if (matches.length !== 1) return null;
+    const id = matches[0][3];
+    return /^\d+$/.test(id) ? id : null;
+  }, [text]);
+
   const parts = useMemo(() => {
     const result: (string | JSX.Element)[] = [];
     let lastIndex = 0;
@@ -166,6 +176,23 @@ export function LinkifyText({ text, style, linkStyle }: LinkifyTextProps) {
     }
 
     return subResult;
+  }
+
+  if (singleTagId) {
+    return (
+      <a
+        className='task-hashtag'
+        href={`/tasks/${singleTagId}`}
+        style={{ color: 'inherit', textDecoration: 'none', cursor: 'pointer', ...style }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          navigate(`/tasks/${singleTagId}`);
+        }}
+      >
+        {text}
+      </a>
+    );
   }
 
   return <span style={style}>{parts}</span>;
