@@ -3,6 +3,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { api } from '../api/client';
 import { Avatar } from './Avatar';
+import { ChatImageViewer } from './ChatImageViewer';
 import { ChatRoom } from './ChatRoom';
 import { useRealtime } from '../hooks/useRealtime';
 import { useSearchParams } from 'react-router-dom';
@@ -85,6 +86,8 @@ export function Chat() {
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
   // Модальный список всех файлов переписки (клик по картинке чата в шапке)
   const [chatFiles, setChatFiles] = useState<any[] | null>(null);
+  // Слайдер просмотра медиа из «Файлов чата»: картинки, видео, голосовые
+  const [chatFilesViewer, setChatFilesViewer] = useState<{ items: { id: string; path: string; originalName?: string; kind?: 'image' | 'video' | 'audio' }[]; index: number } | null>(null);
   const [userActivity, setUserActivity] = useState<Record<string, string>>({});
   const [infoChat, setInfoChat] = useState<ChatSummary | null>(null);
   const [userInfo, setUserInfo] = useState<{ id: string; name: string; avatar?: string } | null>(null);
@@ -714,23 +717,62 @@ export function Chat() {
             <div style={{ overflowY: 'auto', padding: 8 }}>
               {chatFiles.length === 0 ? (
                 <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Файлов в чате пока нет</div>
-              ) : chatFiles.map(f => {
-                const icon = f.mimeType?.startsWith('image/') ? '🖼️' : f.mimeType?.startsWith('video/') ? '🎥' : f.mimeType?.startsWith('audio/') ? '🎵' : '📎';
-                const size = f.size > 1048576 ? `${(f.size / 1048576).toFixed(1)} МБ` : f.size > 1024 ? `${Math.round(f.size / 1024)} КБ` : `${f.size} Б`;
-                return (
-                  <a key={f.id} href={f.path} target='_blank' rel='noopener noreferrer' title='Открыть файл'
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 10, textDecoration: 'none', color: 'var(--text-primary)' }}>
-                    <span style={{ fontSize: 22, flexShrink: 0 }}>{icon}</span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.originalName}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{size} · {new Date(f.createdAt).toLocaleString('ru-RU')} · {f.author?.name || '—'}</div>
-                    </div>
-                  </a>
-                );
-              })}
+              ) : (() => {
+                // Медиа (картинки/видео/аудио) открываются в слайдере с пролистыванием
+                const media = chatFiles
+                  .filter(f => f.mimeType?.startsWith('image/') || f.mimeType?.startsWith('video/') || f.mimeType?.startsWith('audio/'))
+                  .map(f => ({
+                    id: f.id, path: f.path, originalName: f.originalName,
+                    kind: (f.mimeType?.startsWith('video/') ? 'video' : f.mimeType?.startsWith('audio/') ? 'audio' : 'image') as 'image' | 'video' | 'audio',
+                  }));
+                return chatFiles.map(f => {
+                  const isImage = f.mimeType?.startsWith('image/');
+                  const isVideo = f.mimeType?.startsWith('video/');
+                  const isAudio = f.mimeType?.startsWith('audio/');
+                  const icon = isImage ? '🖼️' : isVideo ? '🎥' : isAudio ? '🎵' : '📎';
+                  const size = f.size > 1048576 ? `${(f.size / 1048576).toFixed(1)} МБ` : f.size > 1024 ? `${Math.round(f.size / 1024)} КБ` : `${f.size} Б`;
+                  const open = (e: React.MouseEvent) => {
+                    e.preventDefault();
+                    // Медиа — слайдер, остальное — в новой вкладке как раньше
+                    if (isImage || isVideo || isAudio) {
+                      const idx = media.findIndex(m => m.id === f.id);
+                      if (idx >= 0) setChatFilesViewer({ items: media, index: idx });
+                    } else {
+                      window.open(f.path, '_blank');
+                    }
+                  };
+                  return (
+                    <a key={f.id} href={f.path} onClick={open} title={isImage || isVideo || isAudio ? 'Смотреть в слайдере' : 'Открыть файл'}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 10, textDecoration: 'none', color: 'var(--text-primary)' }}>
+                      <span style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 10, overflow: 'hidden', background: 'rgba(127,127,127,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>
+                        {isImage ? (
+                          <img src={f.path} alt='' loading='lazy' style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : isVideo ? (
+                          <video src={f.path} muted preload='metadata' style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          icon
+                        )}
+                      </span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.originalName}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{size} · {new Date(f.createdAt).toLocaleString('ru-RU')} · {f.author?.name || '—'}</div>
+                      </div>
+                    </a>
+                  );
+                });
+              })()}
             </div>
           </div>
         </div>
+      )}
+
+      {/* Слайдер медиа из «Файлов чата»: картинки, видео и голосовые */}
+      {chatFilesViewer && (
+        <ChatImageViewer
+          images={chatFilesViewer.items}
+          index={chatFilesViewer.index}
+          onClose={() => setChatFilesViewer(null)}
+        />
       )}
 
       {/* Карточка пользователя */}

@@ -4,6 +4,9 @@ interface ChatImageViewerImage {
   id: string;
   path: string;
   originalName?: string;
+  // Тип медиа: по умолчанию image. video — плеер с управлением, audio — панель
+  // с голосовыми/аудио (управление как у изображений-слайдов: стрелки, свайпы)
+  kind?: 'image' | 'video' | 'audio';
 }
 
 interface ChatImageViewerProps {
@@ -68,18 +71,40 @@ export function ChatImageViewer({ images, index, onClose }: ChatImageViewerProps
         zIndex: 2147483000, display: 'flex', alignItems: 'center', justifyContent: 'center',
       }}
     >
-      <img
-        key={img.id}
-        src={img.path}
-        alt={img.originalName || ''}
-        onClick={(e) => { e.stopPropagation(); setZoom((z) => !z); }}
-        style={{
-          maxWidth: '92vw', maxHeight: '86vh', objectFit: 'contain',
-          cursor: zoom ? 'zoom-out' : 'zoom-in',
-          transform: zoom ? 'scale(1.6)' : 'scale(1)',
-          transition: 'transform .15s ease',
-        }}
-      />
+      {img.kind === 'video' ? (
+        <video
+          key={img.id}
+          src={img.path}
+          controls
+          autoPlay
+          onClick={(e) => e.stopPropagation()}
+          style={{ maxWidth: '92vw', maxHeight: '86vh', outline: 'none' }}
+        />
+      ) : img.kind === 'audio' ? (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24,
+            background: 'rgba(255,255,255,0.06)', padding: '36px 28px', borderRadius: 20,
+          }}
+        >
+          <span style={{ fontSize: 56 }}>🎵</span>
+          <audio key={img.id} src={img.path} controls autoPlay style={{ width: 'min(70vw, 420px)', outline: 'none' }} />
+        </div>
+      ) : (
+        <img
+          key={img.id}
+          src={img.path}
+          alt={img.originalName || ''}
+          onClick={(e) => { e.stopPropagation(); setZoom((z) => !z); }}
+          style={{
+            maxWidth: '92vw', maxHeight: '86vh', objectFit: 'contain',
+            cursor: zoom ? 'zoom-out' : 'zoom-in',
+            transform: zoom ? 'scale(1.6)' : 'scale(1)',
+            transition: 'transform .15s ease',
+          }}
+        />
+      )}
       {images.length > 1 && (
         <>
           <button onClick={(e) => { e.stopPropagation(); prev(); }} style={{ ...arrowBtn, left: 16 }} title='Назад'>‹</button>
