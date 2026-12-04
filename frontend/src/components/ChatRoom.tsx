@@ -1023,8 +1023,12 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
         <div style={{ position: 'relative' }}>
           {emojiOpen && <div style={{ position: 'fixed', inset: 0, zIndex: 1299 }} onClick={() => setEmojiOpen(false)} />}
           <button onClick={() => setEmojiOpen(v => !v)} title='Эмодзи и стикеры'
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px', fontSize: 21, lineHeight: 1, color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>
-            🙂
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px', color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>
+            <svg width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' strokeLinejoin='round'>
+              <circle cx='12' cy='12' r='9' />
+              <path d='M8.5 14.2c.9 1.1 2.1 1.7 3.5 1.7s2.6-.6 3.5-1.7' />
+              <path d='M9 9.6h.01M15 9.6h.01' />
+            </svg>
           </button>
           {emojiOpen && (
             <EmojiPicker
