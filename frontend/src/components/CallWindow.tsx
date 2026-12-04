@@ -88,7 +88,9 @@ export function CallWindow() {
       <div
         style={{
           position: 'fixed', top: 16, right: 16, width: 340, zIndex: 1000,
-          background: 'var(--bg-card, #1e1f24)', border: '1px solid var(--border-color, #333)',
+          // Карточка звонка всегда тёмная: в светлой теме var(--bg-card) белый,
+          // и белый текст/кнопки на белом фоне не видны («белый экран» у абонента)
+          background: '#1e1f24', border: '1px solid #333',
           borderRadius: 16, overflow: 'hidden',
           boxShadow: '0 16px 48px rgba(0,0,0,0.45)', color: '#fff',
         }}
