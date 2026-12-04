@@ -753,26 +753,42 @@ export function Chat() {
               {chatFilesTab === 'users' ? (
                 (() => {
                   const members = (selected.members || []).filter(m => m.user.id !== user?.id);
-                  const sorted = [...members].sort((a, b) =>
-                    Number(onlineIds.has(b.user.id)) - Number(onlineIds.has(a.user.id)) || a.user.name.localeCompare(b.user.name));
-                  if (!sorted.length) {
+                  if (!members.length) {
                     return <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Нет участников</div>;
                   }
-                  return sorted.map(m => {
-                    const u = usersMap[m.user.id] || {};
-                    const online = onlineIds.has(m.user.id);
-                    return (
-                      <div key={m.user.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 10 }}>
-                        <Avatar name={m.user.name} avatar={m.user.avatar} size={40} online={online} />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.user.name}</div>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.position || '—'}</div>
-                        </div>
-                        <div style={{ fontSize: 11, color: online ? '#4cd964' : 'var(--text-muted)', flexShrink: 0 }}>
-                          {online ? 'онлайн' : formatLastSeen(u.lastActiveAt || userActivity[m.user.id])}
-                        </div>
-                      </div>
-                    );
+                  // Группировка по ролям (роль вместо должности): группы по алфавиту,
+                  // «Без роли» — в конец; внутри группы онлайн первыми, далее по имени
+                  const groups = new Map<string, typeof members>();
+                  for (const m of members) {
+                    const roleName = usersMap[m.user.id]?.role?.name || m.user.role?.name || 'Без роли';
+                    if (!groups.has(roleName)) groups.set(roleName, []);
+                    groups.get(roleName)!.push(m);
+                  }
+                  const groupNames = [...groups.keys()].sort((a, b) =>
+                    (a === 'Без роли' ? 1 : b === 'Без роли' ? -1 : a.localeCompare(b, 'ru')));
+                  return groupNames.flatMap(roleName => {
+                    const sorted = [...groups.get(roleName)!].sort((a, b) =>
+                      Number(onlineIds.has(b.user.id)) - Number(onlineIds.has(a.user.id)) || a.user.name.localeCompare(b.user.name, 'ru'));
+                    return [
+                      <div key={`h:${roleName}`} style={{ padding: '10px 10px 4px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                        {roleName} · {sorted.length}
+                      </div>,
+                      ...sorted.map(m => {
+                        const u = usersMap[m.user.id] || {};
+                        const online = onlineIds.has(m.user.id);
+                        return (
+                          <div key={m.user.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 10 }}>
+                            <Avatar name={m.user.name} avatar={m.user.avatar} size={40} online={online} />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.user.name}</div>
+                            </div>
+                            <div style={{ fontSize: 11, color: online ? '#4cd964' : 'var(--text-muted)', flexShrink: 0 }}>
+                              {online ? 'онлайн' : formatLastSeen(u.lastActiveAt || userActivity[m.user.id])}
+                            </div>
+                          </div>
+                        );
+                      }),
+                    ];
                   });
                 })()
               ) : chatFiles === null ? (
