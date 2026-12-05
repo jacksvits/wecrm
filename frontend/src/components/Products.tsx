@@ -75,6 +75,8 @@ export function Products() {
   const [stockTab, setStockTab] = useState('sale.nomenclature');
   // Последний открытый раздел у каждого контура (возвращаемся туда при переключении контура)
   const [divisionSubTab, setDivisionSubTab] = useState<Record<string, string>>({ sale: 'nomenclature', production: 'nomenclature' });
+  // Модал «Сборка / Разборка» (контур «Производство»)
+  const [assemblyOpen, setAssemblyOpen] = useState(false);
   // Активный контур склада: sale (реализация) | production (производство) | null (прочие вкладки)
   const stockDivision = stockTab.startsWith('sale.') ? 'sale' : stockTab.startsWith('production.') ? 'production' : null;
   // Фактически показываемая вкладка контента
@@ -186,9 +188,9 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     try {
       const [p, w, t, c, tg] = await Promise.all([
         api.products.list({ division: stockDivision ?? 'sale' }),
-        api.products.warehouses.list(),
-        api.products.priceTypes.list(),
-        api.products.categories.list(),
+        api.products.warehouses.list(stockDivision ?? 'sale'),
+        api.products.priceTypes.list(stockDivision ?? 'sale'),
+        api.products.categories.list(stockDivision ?? 'sale'),
         api.products.tags(),
       ]);
       setProducts(p);
@@ -998,6 +1000,12 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               </button>
             ))}
             <span style={{ flex: 1 }} />
+            {/* Сборка/разборка — только контур «Производство» */}
+            {stockDivision === 'production' && (
+              <button onClick={() => setAssemblyOpen(true)} style={{ ...btnGhost, fontWeight: 600 }}>
+                Сборка / Разборка
+              </button>
+            )}
             <button onClick={() => setWhManageModal(true)} style={btnGhost}>
               Управление складами
             </button>
@@ -1409,15 +1417,20 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
         <ImportXlsModal categories={categories} priceTypes={priceTypes} onClose={() => setImportXlsOpen(false)} onDone={() => { setImportXlsOpen(false); load(); }} />
       )}
       {whManageModal && (
-        <WarehousesManageModal warehouses={warehouses}
+        <WarehousesManageModal warehouses={warehouses} division={stockDivision ?? 'sale'}
           onClose={() => setWhManageModal(false)} onSaved={() => { setWhManageModal(false); load(); }} onChanged={load} />
       )}
+      {/* Сборка / Разборка (контур «Производство») */}
+      {assemblyOpen && (
+        <AssemblyModal products={products} warehouses={warehouses}
+          onClose={() => setAssemblyOpen(false)} onSaved={() => { setAssemblyOpen(false); load(); }} />
+      )}
       {ptModal && (
-        <PriceTypeModal priceType={ptModal}
+        <PriceTypeModal priceType={ptModal} division={stockDivision ?? 'sale'}
           onClose={() => setPtModal(null)} onSaved={() => { setPtModal(null); load(); }} />
       )}
       {catModal && (
-        <CategoryModal modal={catModal} categories={categories}
+        <CategoryModal modal={catModal} categories={categories} division={stockDivision ?? 'sale'}
           onClose={() => setCatModal(null)} onSaved={() => { setCatModal(null); load(); }} />
       )}
       {catDelete && (
@@ -1914,13 +1927,13 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
               </div>
             </div>
           )}
-          {form.kind !== 'crm_subscription' && (
+          {division === 'sale' && form.kind !== 'crm_subscription' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
               <input type="checkbox" checked={form.syncToVk} onChange={e => setForm({ ...form, syncToVk: e.target.checked })} style={{ width: 16, height: 16 }} />
               Синхронизировать с ВКонтакте
             </label>
           )}
-          {form.kind === 'product' && (
+          {division === 'sale' && form.kind === 'product' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
               <input type="checkbox" checked={form.syncToOzon} onChange={e => setForm({ ...form, syncToOzon: e.target.checked })} style={{ width: 16, height: 16 }} />
               OZON Seller
@@ -1933,7 +1946,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
               )}
             </label>
           )}
-          {form.kind === 'product' && (
+          {division === 'sale' && form.kind === 'product' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
               <input type="checkbox" checked={!!form.syncToWb} onChange={e => setForm({ ...form, syncToWb: e.target.checked })} style={{ width: 16, height: 16 }} />
               WB Seller
@@ -1946,7 +1959,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
               )}
             </label>
           )}
-          {form.kind !== 'crm_subscription' && (
+          {division === 'sale' && form.kind !== 'crm_subscription' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
               <input type="checkbox" checked={form.onVitrine} onChange={e => setForm({ ...form, onVitrine: e.target.checked })} style={{ width: 16, height: 16 }} />
               На витрине
@@ -2120,7 +2133,7 @@ function HistoryModal({ product, priceTypes, onClose }: { product: Product; pric
 
 /* ---------- Модалка склада ---------- */
 /* ---------- Модалка управления складами: все склады, активность (витрина), адрес, график, телефон ---------- */
-function WarehousesManageModal({ warehouses, onClose, onSaved, onChanged }: { warehouses: Warehouse[]; onClose: () => void; onSaved: () => void; onChanged: () => void }) {
+function WarehousesManageModal({ warehouses, division, onClose, onSaved, onChanged }: { warehouses: Warehouse[]; division: 'sale' | 'production'; onClose: () => void; onSaved: () => void; onChanged: () => void }) {
   const [showNew, setShowNew] = useState(false);
   return (
     <div style={overlayStyle} onClick={onClose}>
@@ -2137,7 +2150,7 @@ function WarehousesManageModal({ warehouses, onClose, onSaved, onChanged }: { wa
           {warehouses.length === 0 && !showNew && (
             <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '16px 0' }}>Склады не созданы</div>
           )}
-          {showNew && <NewWarehouseRow onCreated={() => { setShowNew(false); onSaved(); }} onCancel={() => setShowNew(false)} />}
+          {showNew && <NewWarehouseRow division={division} onCreated={() => { setShowNew(false); onSaved(); }} onCancel={() => setShowNew(false)} />}
         </div>
       </div>
     </div>
@@ -2210,7 +2223,7 @@ function WarehouseRow({ warehouse, onChanged, onDeleted }: { warehouse: Warehous
   );
 }
 
-function NewWarehouseRow({ onCreated, onCancel }: { onCreated: () => void; onCancel: () => void }) {
+function NewWarehouseRow({ division, onCreated, onCancel }: { division: 'sale' | 'production'; onCreated: () => void; onCancel: () => void }) {
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [address, setAddress] = useState('');
@@ -2224,7 +2237,7 @@ function NewWarehouseRow({ onCreated, onCancel }: { onCreated: () => void; onCan
     if (!name.trim()) { setError('Название обязательно'); return; }
     setSaving(true); setError('');
     try {
-      await api.products.warehouses.create({ name, location, address, workSchedule, phone, isActive });
+      await api.products.warehouses.create({ name, location, address, workSchedule, phone, isActive, division });
       onCreated();
     } catch (e: any) { setError(e.message || 'Ошибка'); setSaving(false); }
   };
@@ -2271,7 +2284,7 @@ function NewWarehouseRow({ onCreated, onCancel }: { onCreated: () => void; onCan
 }
 
 /* ---------- Модалка вида цены ---------- */
-function PriceTypeModal({ priceType, onClose, onSaved }: { priceType: PriceType | 'new'; onClose: () => void; onSaved: () => void }) {
+function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: PriceType | 'new'; division: 'sale' | 'production'; onClose: () => void; onSaved: () => void }) {
   const isNew = priceType === 'new';
   const [name, setName] = useState(isNew ? '' : priceType.name);
   const [label, setLabel] = useState(isNew ? '' : priceType.label);
@@ -2286,7 +2299,7 @@ function PriceTypeModal({ priceType, onClose, onSaved }: { priceType: PriceType 
 
   const save = async () => {
     try {
-      if (isNew) await api.products.priceTypes.create({ name, label, color, forVitrine, forVk, forOzon, forWb, isRetail, forCashless });
+      if (isNew) await api.products.priceTypes.create({ name, label, color, forVitrine, forVk, forOzon, forWb, isRetail, forCashless, division });
       else await api.products.priceTypes.update(priceType.id, { label, color, forVitrine, forVk, forOzon, forWb, isRetail, forCashless });
       onSaved();
     } catch (e: any) { setError(e.message || 'Ошибка'); }
@@ -2324,6 +2337,9 @@ function PriceTypeModal({ priceType, onClose, onSaved }: { priceType: PriceType 
             <input type="checkbox" checked={forCashless} onChange={e => setForCashless(e.target.checked)} />
             Использовать для безнала (счёт на организацию)
           </label>
+          {/* Флаги маркетплейсов — только у вида цен реализации (они глобально эксклюзивны) */}
+          {division === 'sale' && (
+          <>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: 'pointer' }}>
             <input type="checkbox" checked={forVk} onChange={e => setForVk(e.target.checked)} />
             Для ВК
@@ -2340,6 +2356,8 @@ function PriceTypeModal({ priceType, onClose, onSaved }: { priceType: PriceType 
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -6 }}>
               Этот вид цен будет использоваться при синхронизации с OZON Seller вместо розничного. Отметить можно только один вид цен.
             </div>
+          )}
+          </>
           )}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button onClick={save} style={btnPrimary}>Сохранить</button>
@@ -3220,7 +3238,8 @@ function OzonCategoryPicker({ tree, path, onChange }: {
   );
 }
 
-function CategoryModal({ modal, categories, onClose, onSaved }: {
+function CategoryModal({ modal, categories, division, onClose, onSaved }: {
+  division: 'sale' | 'production';
   modal: { category: ProductCategory | 'new'; parentId?: string | null };
   categories: ProductCategory[];
   onClose: () => void;
@@ -3299,7 +3318,7 @@ function CategoryModal({ modal, categories, onClose, onSaved }: {
   const save = async () => {
     if (!name.trim()) { setError('Название обязательно'); return; }
     try {
-      if (isNew) await api.products.categories.create({ name, isGroup, parentId: parentId || null, isCrmTariff, ozonTypeId });
+      if (isNew) await api.products.categories.create({ name, isGroup, parentId: parentId || null, isCrmTariff, ozonTypeId, division });
       else await api.products.categories.update(editing!.id, { name, isGroup, parentId: parentId || null, isCrmTariff, ozonTypeId });
       onSaved();
     } catch (e: any) { setError(e.message || 'Ошибка'); }
@@ -3806,6 +3825,114 @@ function InventoryTab() {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+
+// ===== Модал «Сборка / Разборка» (контур «Производство») =====
+// Сборка: изделие оприходуется, компоненты списываются, себестоимость считается автоматически.
+// Разборка: изделие списывается, компоненты оприходуются по ценам своих последних приходов.
+function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: Product[]; warehouses: Warehouse[]; onClose: () => void; onSaved: () => void }) {
+  const goods = useMemo(() => products.filter(p => p.kind === 'product'), [products]);
+  const [kind, setKind] = useState<'assemble' | 'disassemble'>('assemble');
+  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id || '');
+  const [productId, setProductId] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const [components, setComponents] = useState<{ productId: string; quantity: string }[]>([{ productId: '', quantity: '1' }]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+
+  const setComp = (idx: number, patch: Partial<{ productId: string; quantity: string }>) =>
+    setComponents(prev => prev.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
+
+  const save = async () => {
+    setError('');
+    const q = Number(quantity);
+    if (!productId) return setError('Выберите изделие');
+    if (!warehouseId) return setError('Выберите склад');
+    if (!Number.isFinite(q) || q <= 0) return setError('Количество изделий должно быть больше 0');
+    const comps = components.filter(c => c.productId);
+    if (!comps.length) return setError('Добавьте хотя бы один компонент');
+    for (const c of comps) {
+      if (!Number.isFinite(Number(c.quantity)) || Number(c.quantity) <= 0) return setError('У каждого компонента укажите количество больше 0');
+    }
+    setSaving(true);
+    try {
+      const res = await api.products.assemble({
+        kind, productId, warehouseId, quantity: q,
+        components: comps.map(c => ({ productId: c.productId, quantity: Number(c.quantity) })),
+      });
+      setDone(kind === 'assemble'
+        ? `Готово. Собрано ${q} шт., себестоимость единицы — ${fmtMoney(res.cost || 0)} ₽`
+        : `Готово. Разобрано ${q} шт. на ${comps.length} компонент(а).`);
+      setTimeout(onSaved, 1200);
+    } catch (e: any) {
+      setError(e.message || 'Ошибка');
+      setSaving(false);
+    }
+  };
+
+  const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 };
+  const card: React.CSSProperties = { background: 'var(--bg-card)', borderRadius: 12, padding: 20, width: 560, maxWidth: '95vw', maxHeight: '90vh', overflowY: 'auto' };
+  const segBtn = (active: boolean): React.CSSProperties => ({ flex: 1, padding: '8px 0', borderRadius: 10, border: 'none', cursor: 'pointer', fontSize: 14, fontWeight: active ? 500 : 400, background: active ? 'var(--bg-card)' : 'transparent', color: active ? 'var(--text-primary)' : 'var(--text-muted)', boxShadow: active ? '0 1px 3px rgba(0,0,0,0.12)' : 'none' });
+
+  return (
+    <div style={overlay} onClick={onClose}>
+      <div style={card} onClick={e => e.stopPropagation()}>
+        <h3 style={{ margin: '0 0 12px', fontSize: 18, fontWeight: 600 }}>Сборка / Разборка</h3>
+
+        <div style={{ display: 'flex', background: 'var(--bg-hover)', borderRadius: 12, padding: 3, marginBottom: 14 }}>
+          <button onClick={() => { setKind('assemble'); setDone(''); }} style={segBtn(kind === 'assemble')}>Сборка</button>
+          <button onClick={() => { setKind('disassemble'); setDone(''); }} style={segBtn(kind === 'disassemble')}>Разборка</button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 10, marginBottom: 10 }}>
+          <div>
+            <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Изделие (оприходуется)' : 'Изделие (списывается)'}</label>
+            <select value={productId} onChange={e => setProductId(e.target.value)} style={{ ...inputStyle, width: '100%' }}>
+              <option value="">— Выберите изделие —</option>
+              {goods.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 14, fontWeight: 500 }}>Кол-во</label>
+            <input type="number" min="0" step="any" value={quantity} onChange={e => setQuantity(e.target.value)} style={{ ...inputStyle, width: '100%' }} />
+          </div>
+        </div>
+
+        <label style={{ fontSize: 14, fontWeight: 500 }}>Склад</label>
+        <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} style={{ ...inputStyle, width: '100%', marginBottom: 12 }}>
+          {!warehouses.length && <option value="">Нет складов — создайте в «Управление складами»</option>}
+          {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+        </select>
+
+        <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Компоненты (списываются)' : 'Получаемые позиции (оприходуются)'}</label>
+        {components.map((c, idx) => (
+          <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 100px 36px', gap: 8, marginTop: 8, alignItems: 'center' }}>
+            <select value={c.productId} onChange={e => setComp(idx, { productId: e.target.value })} style={{ ...inputStyle, width: '100%' }}>
+              <option value="">— Компонент —</option>
+              {goods.filter(g => g.id !== productId).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+            <input type="number" min="0" step="any" value={c.quantity} onChange={e => setComp(idx, { quantity: e.target.value })} style={{ ...inputStyle, width: '100%' }} />
+            <button onClick={() => setComponents(prev => prev.filter((_, i) => i !== idx))} style={{ ...btnGhost, padding: '8px 0' }} disabled={components.length === 1}>✕</button>
+          </div>
+        ))}
+        <button onClick={() => setComponents(prev => [...prev, { productId: '', quantity: '1' }])} style={{ ...btnGhost, marginTop: 8 }}>+ Компонент</button>
+
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
+          Себестоимость {kind === 'assemble' ? 'изделия рассчитается автоматически — по ценам последних приходов компонентов' : 'компонентов — по ценам их последних приходов'}.
+        </div>
+
+        {error && <div style={{ color: '#ff3b30', marginTop: 10, fontSize: 13 }}>{error}</div>}
+        {done && <div style={{ color: '#34c759', marginTop: 10, fontSize: 13 }}>{done}</div>}
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+          <button onClick={save} disabled={saving} style={btnPrimary}>{saving ? 'Выполняется…' : 'Применить'}</button>
+          <button onClick={onClose} style={btnGhost}>Отмена</button>
+        </div>
+      </div>
     </div>
   );
 }

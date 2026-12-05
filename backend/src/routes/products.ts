@@ -58,7 +58,7 @@ router.get('/vitrine', async (_req, res) => {
     const flaggedVitrineIds = new Set((flaggedRows as any[]).map((r: any) => r.id));
     const cashlessIds = new Set((flaggedRows as any[]).filter((r: any) => r.for_cashless).map((r: any) => r.id));
     const productsRaw = await prisma.product.findMany({
-      where: { onVitrine: true, isActive: true },
+      where: { onVitrine: true, isActive: true, division: 'sale' },
       include: {
         stocks: {
           // На витрине показываем остатки только активных складов
@@ -241,9 +241,11 @@ async function withPriceFrom<T extends { prices?: any[] }>(products: T[]): Promi
  * GET /api/products/meta/warehouses
  * Список складов
  */
-router.get('/meta/warehouses', async (_req, res) => {
+router.get('/meta/warehouses', async (req, res) => {
   try {
-    const warehouses = await prisma.warehouse.findMany({ orderBy: { sortOrder: 'asc' } });
+    const { division } = req.query;
+    const where: any = division === 'sale' || division === 'production' ? { division } : {};
+    const warehouses = await prisma.warehouse.findMany({ where, orderBy: { sortOrder: 'asc' } });
     res.json(warehouses);
   } catch (err: any) {
     console.error('[products:warehouses:list]', err);
@@ -257,12 +259,13 @@ router.get('/meta/warehouses', async (_req, res) => {
  */
 router.post('/meta/warehouses', async (req, res) => {
   try {
-    const { name, location, address, workSchedule, phone, sortOrder } = req.body;
+    const { name, location, address, workSchedule, phone, sortOrder, division } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
     const count = await prisma.warehouse.count();
     const warehouse = await prisma.warehouse.create({
       data: {
         name: name.trim(),
+        division: division === 'production' ? 'production' : 'sale',
         location: location?.trim() || null,
         address: address?.trim() || null,
         workSchedule: workSchedule?.trim() || null,
@@ -322,9 +325,11 @@ router.delete('/meta/warehouses/:id', async (req, res) => {
  * GET /api/products/meta/price-types
  * Список видов цен
  */
-router.get('/meta/price-types', async (_req, res) => {
+router.get('/meta/price-types', async (req, res) => {
   try {
-    const priceTypes = await prisma.priceType.findMany({ orderBy: { sortOrder: 'asc' } });
+    const { division } = req.query;
+    const where: any = division === 'sale' || division === 'production' ? { division } : {};
+    const priceTypes = await prisma.priceType.findMany({ where, orderBy: { sortOrder: 'asc' } });
     const flagRows = await prisma.$queryRawUnsafe(`SELECT id, for_vitrine, for_vk, is_retail, for_cashless FROM price_types`) as any[];
     const flagMap = new Map(flagRows.map((r: any) => [r.id, r]));
     res.json(priceTypes.map((pt: any) => {
@@ -343,11 +348,11 @@ router.get('/meta/price-types', async (_req, res) => {
  */
 router.post('/meta/price-types', async (req, res) => {
   try {
-    const { name, label, color, sortOrder, forVitrine, forVk, forOzon, forWb, isRetail, forCashless } = req.body;
+    const { name, label, color, sortOrder, forVitrine, forVk, forOzon, forWb, isRetail, forCashless, division } = req.body;
     if (!name?.trim() || !label?.trim()) return res.status(400).json({ error: 'Название и метка обязательны' });
     const count = await prisma.priceType.count();
     const priceType = await prisma.priceType.create({
-      data: { name: name.trim(), label: label.trim(), color: color || '#f0f0f0', sortOrder: sortOrder ?? count + 1 },
+      data: { name: name.trim(), label: label.trim(), color: color || '#f0f0f0', sortOrder: sortOrder ?? count + 1, division: division === 'production' ? 'production' : 'sale' },
     });
     if (forVitrine) await setPriceTypeFlag('for_vitrine', priceType.id, true);
     if (isRetail) await setPriceTypeFlag('is_retail', priceType.id, true);
@@ -759,11 +764,14 @@ router.post('/meta/ozon-sync', async (_req, res) => {
  * GET /api/products/meta/categories
  * Дерево категорий (группы и виды номенклатуры): из 1С + созданные вручную. Плоский список — дерево строит фронтенд
  */
-router.get('/meta/categories', async (_req, res) => {
+router.get('/meta/categories', async (req, res) => {
   try {
+    const { division } = req.query;
+    const where: any = division === 'sale' || division === 'production' ? { division } : {};
     const categories = await prisma.productCategory.findMany({
+      where,
       orderBy: { name: 'asc' },
-      select: { id: true, onecId: true, name: true, isGroup: true, parentId: true, ozonTypeId: true },
+      select: { id: true, onecId: true, name: true, isGroup: true, parentId: true, ozonTypeId: true, division: true },
     });
     res.json(categories);
   } catch (err: any) {
@@ -778,15 +786,19 @@ router.get('/meta/categories', async (_req, res) => {
  */
 router.post('/meta/categories', async (req, res) => {
   try {
-    const { name, parentId, isGroup, ozonTypeId } = req.body;
+    const { name, parentId, isGroup, ozonTypeId, division } = req.body;
+    const div = division === 'production' ? 'production' : 'sale';
     if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
     if (parentId) {
       const parent = await prisma.productCategory.findUnique({ where: { id: parentId } });
       if (!parent) return res.status(400).json({ error: 'Родительская категория не найдена' });
+      // Родитель обязан быть из того же контура — деревья контуров не пересекаются
+      if ((parent.division || 'sale') !== div) return res.status(400).json({ error: 'Родительская категория из другого контура' });
     }
     const category = await prisma.productCategory.create({
       data: {
         name: name.trim(),
+        division: div,
         parentId: parentId || null,
         isGroup: !!isGroup,
         ozonTypeId: ozonTypeId ? Math.max(1, Number(ozonTypeId)) : null,
@@ -1098,6 +1110,14 @@ router.patch('/:id', async (req, res) => {
         data.category = null;
       }
     }
+    // Товары производства запрещено выкладывать на витрину и маркетплейсы —
+    // флаги принудительно сбрасываются независимо от тела запроса
+    if (existing.division === 'production') {
+      data.syncToVk = false;
+      data.syncToOzon = false;
+      data.syncToWb = false;
+      data.onVitrine = false;
+    }
     const product = await prisma.product.update({
       where: { id: req.params.id },
       data,
@@ -1154,7 +1174,7 @@ router.post('/bulk-flags', async (req, res) => {
     if (!Array.isArray(ids) || !ids.length) return res.status(400).json({ error: 'ids обязателен' });
     const field = flag === 'vitrine' ? 'onVitrine' : flag === 'vk' ? 'syncToVk' : flag === 'ozon' ? 'syncToOzon' : flag === 'wb' ? 'syncToWb' : null;
     if (!field) return res.status(400).json({ error: 'Некорректный флаг' });
-    const existing = await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, [field]: true } });
+    const existing = await prisma.product.findMany({ where: { id: { in: ids }, division: 'sale' }, select: { id: true, [field]: true } });
     const toSet = existing.filter((p: any) => !p[field]).map((p: any) => p.id);
     const toClear = existing.filter((p: any) => p[field]).map((p: any) => p.id);
     if (toSet.length) await prisma.product.updateMany({ where: { id: { in: toSet } }, data: { [field]: true } });
@@ -1372,6 +1392,128 @@ router.delete('/:id/images/:imageId', async (req, res) => {
  * POST /api/products/:id/movements
  * Создать движение (income | outcome | adjust), обновляет остаток в транзакции
  */
+/**
+ * POST /api/products/assemble
+ * Сборка / разборка изделия в контуре «Производство» (одна транзакция).
+ *
+ * Сборка (kind = 'assemble'): quantity шт. изделия productId собираются из
+ * компонентов components → компоненты списываются, изделие оприходуется по
+ * себестоимости = Σ (кол-во компонента × цена его последнего прихода).
+ *
+ * Разборка (kind = 'disassemble'): quantity шт. изделия разбираются на
+ * компоненты → изделие списывается, компоненты оприходуются по ценам своих
+ * последних приходов.
+ *
+ * Тело: { kind, productId, quantity, warehouseId, date?, components: [{ productId, quantity }] }
+ */
+router.post('/assemble', async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { kind, productId, warehouseId, date, components } = req.body;
+    const qty = Number(req.body.quantity);
+    if (!['assemble', 'disassemble'].includes(kind)) {
+      return res.status(400).json({ error: 'Тип операции: assemble или disassemble' });
+    }
+    if (!Number.isFinite(qty) || qty <= 0) return res.status(400).json({ error: 'Количество должно быть больше 0' });
+    if (!Array.isArray(components) || !components.length) return res.status(400).json({ error: 'Укажите хотя бы один компонент' });
+    for (const c of components) {
+      if (!c?.productId || !Number.isFinite(Number(c.quantity)) || Number(c.quantity) <= 0) {
+        return res.status(400).json({ error: 'Каждый компонент: товар и количество больше 0' });
+      }
+    }
+
+    // Сводим дубли компонентов в одну строку
+    const compMap = new Map<string, number>();
+    for (const c of components) compMap.set(c.productId, (compMap.get(c.productId) || 0) + Number(c.quantity));
+    if (compMap.has(productId)) return res.status(400).json({ error: 'Изделие не может быть компонентом самого себя' });
+
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    if (!product) return res.status(404).json({ error: 'Изделие не найдено' });
+    if (product.division !== 'production') return res.status(400).json({ error: 'Сборка/разборка доступна только в контуре «Производство»' });
+    const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
+    if (!warehouse) return res.status(400).json({ error: 'Склад не найден' });
+    if (warehouse.division !== 'production') return res.status(400).json({ error: 'Нужен склад контура «Производство»' });
+
+    const compIds = [...compMap.keys()];
+    const comps = await prisma.product.findMany({ where: { id: { in: compIds } } });
+    if (comps.length !== compIds.length) return res.status(400).json({ error: 'Компонент не найден' });
+    for (const c of comps) {
+      if (c.division !== 'production') return res.status(400).json({ error: `Компонент «${c.name}» не из контура «Производство»` });
+    }
+
+    // Цены последних приходов (себестоимость компонентов)
+    const lastPrices = await prisma.stockMovement.findMany({
+      where: { productId: { in: [productId, ...compIds] }, type: 'income', price: { not: null } },
+      select: { productId: true, price: true },
+      orderBy: { date: 'desc' },
+      distinct: ['productId'],
+    });
+    const priceOf = new Map<string, number>();
+    for (const m of lastPrices) if (m.price != null) priceOf.set(m.productId, m.price);
+
+    const opDate = date ? new Date(date) : new Date();
+    const opComment = kind === 'assemble' ? `Сборка: ${product.name}` : `Разборка: ${product.name}`;
+    // Себестоимость единицы изделия (для сборки — цена оприходования изделия)
+    const totalCost = comps.reduce((sum, c) => sum + (compMap.get(c.id) || 0) * (priceOf.get(c.id) || 0), 0);
+    const unitCost = kind === 'assemble' ? totalCost / qty : 0;
+
+    // Расходуемые позиции: при сборке — компоненты, при разборке — изделие
+    const toConsume = kind === 'assemble' ? comps : [product];
+    // Оприходуемые позиции: при сборке — изделие, при разборке — компоненты
+    const toProduce = kind === 'assemble'
+      ? [{ product, quantity: qty, price: unitCost }]
+      : comps.map(c => ({ product: c, quantity: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }));
+
+    const movements = await prisma.$transaction(async (tx) => {
+      const created: any[] = [];
+      // Проверка остатков и списание
+      for (const item of toConsume) {
+        const need = kind === 'assemble' ? (compMap.get(item.id) || 0) : qty;
+        const balance = await tx.stockBalance.findUnique({
+          where: { productId_warehouseId: { productId: item.id, warehouseId: warehouse.id } },
+        });
+        if (!balance || balance.quantity < need) {
+          throw new Error(`Недостаточно остатка: «${item.name}» — доступно ${balance?.quantity || 0} ${item.unit}`);
+        }
+        const m = await tx.stockMovement.create({
+          data: {
+            productId: item.id, warehouseId: warehouse.id, type: 'outcome',
+            quantity: need, price: kind === 'disassemble' ? (priceOf.get(item.id) || 0) : null,
+            comment: opComment, date: opDate, userId: user.id,
+          },
+        });
+        await tx.stockBalance.update({
+          where: { productId_warehouseId: { productId: item.id, warehouseId: warehouse.id } },
+          data: { quantity: { decrement: need } },
+        });
+        created.push(m);
+      }
+      // Оприходование
+      for (const p of toProduce) {
+        const m = await tx.stockMovement.create({
+          data: {
+            productId: p.product.id, warehouseId: warehouse.id, type: 'income',
+            quantity: p.quantity, price: p.price || null,
+            comment: opComment, date: opDate, userId: user.id,
+          },
+        });
+        await tx.stockBalance.upsert({
+          where: { productId_warehouseId: { productId: p.product.id, warehouseId: warehouse.id } },
+          create: { productId: p.product.id, warehouseId: warehouse.id, quantity: p.quantity },
+          update: { quantity: { increment: p.quantity } },
+        });
+        created.push(m);
+      }
+      return created;
+    });
+
+    res.status(201).json({ movements: movements.length, cost: kind === 'assemble' ? unitCost : null });
+  } catch (err: any) {
+    console.error('[products:assemble]', err);
+    res.status(400).json({ error: err.message });
+  }
+});
+
 router.post('/:id/movements', async (req, res) => {
   try {
     const user = (req as any).user;
@@ -1386,6 +1528,10 @@ router.post('/:id/movements', async (req, res) => {
     if (!product) return res.status(404).json({ error: 'Товар не найден' });
     const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
     if (!warehouse) return res.status(400).json({ error: 'Склад не найден' });
+    // Склад обязан быть из того же контура, что и товар
+    if ((product.division || 'sale') !== (warehouse.division || 'sale')) {
+      return res.status(400).json({ error: 'Склад из другого контура' });
+    }
 
     const movement = await prisma.$transaction(async (tx) => {
       if (type === 'outcome') {

@@ -398,7 +398,7 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     inventory: (dateFrom: string, dateTo: string): Promise<{ items: InventoryItem[]; totals: { sale: { qty: number; sum: number }; production: { qty: number; sum: number } } }> =>
       fetchApi(`/api/products/meta/inventory?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}`),
     categories: {
-      list: (): Promise<ProductCategory[]> => fetchApi('/api/products/meta/categories'),
+      list: (division?: 'sale' | 'production'): Promise<ProductCategory[]> => fetchApi(`/api/products/meta/categories${division ? `?division=${division}` : ''}`),
       create: (data: Partial<ProductCategory>) => fetchApi('/api/products/meta/categories', { method: 'POST', body: JSON.stringify(data) }),
       update: (id: string, data: Partial<ProductCategory>) => fetchApi(`/api/products/meta/categories/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
       delete: (id: string, moveTo?: string) => fetchApi(`/api/products/meta/categories/${id}${moveTo ? `?moveTo=${encodeURIComponent(moveTo)}` : ''}`, { method: 'DELETE' }),
@@ -409,6 +409,8 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     brands: (): Promise<string[]> => fetchApi('/api/products/meta/brands'),
     get: (id: string): Promise<Product> => fetchApi(`/api/products/${id}`),
     create: (data: Partial<Product>) => fetchApi('/api/products', { method: 'POST', body: JSON.stringify(data) }),
+    // Сборка / разборка изделия в контуре «Производство»
+    assemble: (data: { kind: 'assemble' | 'disassemble'; productId: string; quantity: number; warehouseId: string; date?: string; components: { productId: string; quantity: number }[] }) => fetchApi('/api/products/assemble', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: Partial<Product>) => fetchApi(`/api/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     delete: (id: string) => fetchApi(`/api/products/${id}`, { method: 'DELETE' }),
     bulkDelete: (ids: string[]) => fetchApi('/api/products/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) }),
@@ -440,13 +442,13 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     statsTop: (limit: number): Promise<{ topSellers: TopSellerItem[]; mostActive: MostActiveItem[] }> =>
       fetchApi(`/api/products/meta/stats/top?limit=${limit}`),
     warehouses: {
-      list: (): Promise<Warehouse[]> => fetchApi('/api/products/meta/warehouses'),
+      list: (division?: 'sale' | 'production'): Promise<Warehouse[]> => fetchApi(`/api/products/meta/warehouses${division ? `?division=${division}` : ''}`),
       create: (data: Partial<Warehouse>) => fetchApi('/api/products/meta/warehouses', { method: 'POST', body: JSON.stringify(data) }),
       update: (id: string, data: Partial<Warehouse>) => fetchApi(`/api/products/meta/warehouses/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
       delete: (id: string) => fetchApi(`/api/products/meta/warehouses/${id}`, { method: 'DELETE' }),
     },
     priceTypes: {
-      list: (): Promise<PriceType[]> => fetchApi('/api/products/meta/price-types'),
+      list: (division?: 'sale' | 'production'): Promise<PriceType[]> => fetchApi(`/api/products/meta/price-types${division ? `?division=${division}` : ''}`),
       create: (data: Partial<PriceType>) => fetchApi('/api/products/meta/price-types', { method: 'POST', body: JSON.stringify(data) }),
       update: (id: string, data: Partial<PriceType>) => fetchApi(`/api/products/meta/price-types/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
       delete: (id: string) => fetchApi(`/api/products/meta/price-types/${id}`, { method: 'DELETE' }),

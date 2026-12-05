@@ -1178,6 +1178,7 @@ CREATE TABLE public.price_types (
     for_cashless boolean DEFAULT false NOT NULL,
     for_ozon boolean DEFAULT false NOT NULL,
     for_wb boolean DEFAULT false NOT NULL
+    division text DEFAULT \'sale\'::text NOT NULL,
 );
 
 
@@ -1195,6 +1196,7 @@ CREATE TABLE public.product_categories (
     updated_at timestamp(3) without time zone NOT NULL,
     ozon_type_id integer,
     is_crm_tariff boolean DEFAULT false NOT NULL
+    division text DEFAULT \'sale\'::text NOT NULL,
 );
 
 
@@ -2258,6 +2260,7 @@ CREATE TABLE public.warehouses (
     name text NOT NULL,
     location text,
     is_active boolean DEFAULT true NOT NULL,
+    division text DEFAULT \'sale\'::text NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
@@ -5746,3 +5749,4 @@ INSERT INTO public._prisma_migrations VALUES ('4730eab2-bf62-47a8-a2b7-a32ff99fe
 INSERT INTO public._prisma_migrations VALUES ('9087199a-e5df-4f62-993f-398fd33c94bd', 'be64b182c371b807fa74e51f843f0c23cf1cec5b0dd1474b28f21a353ba7f940', '2026-12-05 17:00:00.000000+00', '20261205170000_user_custom_sounds', NULL, NULL, '2026-12-05 17:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('9b2aebb1-6dd7-4b0d-a065-0ad3e662a458', 'fa034bc17546e73cde98ac45895e2b6ea146c9c61366ae82a8802ffa0bf610eb', '2026-12-05 18:00:00.000000+00', '20261205180000_project_sounds', NULL, NULL, '2026-12-05 18:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('43b2ff1e-363a-45c8-814e-f704730c0aaa', 'aa7fd2e93bc116c39285cb76448f280b31047f28d077dbce809004f2bd784791', '2026-12-05 20:00:00.000000+00', '20261205200000_product_division', NULL, NULL, '2026-12-05 20:00:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('49873117-a2fe-4eed-83a5-9737772b0690', 'ed80906edb848dabb6a53a2fed81f4ad93a08f65ecd13d7e387dbe61fd97d2c5', '2026-12-05 21:00:00.000000+00', '20261205210000_production_contour', NULL, NULL, '2026-12-05 21:00:00.000000+00', 1);

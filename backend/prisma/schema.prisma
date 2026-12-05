@@ -1774,6 +1774,9 @@ model ProductCategory {
   // Привязка к категории OZON (type_id): если пусто — наследуется от родительской категории
   ozonTypeId Int?     @map("ozon_type_id")
   isCrmTariff Boolean @default(false) @map("is_crm_tariff")
+  // Контур складского учёта: sale (реализация) | production (производство).
+  // У производства полностью свой каталог, не связанный с реализацией.
+  division  String   @default("sale") @map("division")
   parentId  String?  @map("parent_id")
   parent    ProductCategory?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   children  ProductCategory[] @relation("CategoryTree")
@@ -1794,6 +1797,8 @@ model Warehouse {
   workSchedule String?  @map("work_schedule")
   phone        String?
   isActive     Boolean  @default(true) @map("is_active")
+  // Контур складского учёта: у каждого контура свои склады, общих нет
+  division  String   @default("sale") @map("division")
   sortOrder Int      @default(0) @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -1842,6 +1847,8 @@ model StockMovement {
 
 model PriceType {
   id        String   @id @default(cuid())
+  // Контур складского учёта: у каждого контура свои виды цен, общих нет
+  division  String   @default("sale") @map("division")
   name      String   @unique
   label     String
   color     String   @default("#f0f0f0")
