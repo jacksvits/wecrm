@@ -354,6 +354,24 @@ export function Chat() {
   const visibleChats = chats.filter(c => c.type === 'support' ? allowSupport : (allowGeneral || (c.type === 'direct' && c.peerIsStaff === true)));
   const selected = visibleChats.find(c => c.id === selectedId) || null;
 
+  // Загружаем список пользователей для выбора (users заполняется только
+  // в openNew, поэтому в модалке группы его нужно догрузить)
+  const openAddMember = async () => {
+    setAddMemberOpen(true);
+    setMemberSearch('');
+    try {
+      const all = await api.users.list();
+      const meStaff = userRole?.isEmployee === true;
+      setUsers(all.filter((u: any) => {
+        const role = typeof u.role === 'string' ? null : u.role;
+        if (role?.canAccessChat === false) return false;
+        if (u.id === user?.id) return false;
+        if (u.email === 'support@platform.welans.local') return false;
+        if (!meStaff && role?.isEmployee !== true) return false;
+        return true;
+      }));
+    } catch { /* оставим текущий список, если он уже был загружен */ }
+  };
   // Добавление/удаление участников группы (право имеет любой её участник)
   const addMember = async (userId: string) => {
     if (!selected) return;
@@ -785,7 +803,7 @@ export function Chat() {
                   {!addMemberOpen ? (
                     <button
                       type='button'
-                      onClick={() => setAddMemberOpen(true)}
+                      onClick={() => openAddMember()}
                       style={{ padding: '5px 10px', borderRadius: 8, border: '1px dashed var(--border-color)', background: 'transparent', color: 'var(--text-secondary)', fontSize: 12, cursor: 'pointer', width: '100%' }}
                     >+ Добавить участника</button>
                   ) : (
