@@ -1,10 +1,13 @@
 // Генерация сигналов звонка через WebAudio: не требует аудиофайлов,
 // работает в любых браузерах. Входящий — классический двухтоновый вызов
 // (440+480 Гц, 1 с звоним / 2 с пауза), исходящий — короткие гудки ожидания.
+// Если пользователь загрузил свой звук вызова (настройки профиля) — входящий
+// звонок играет его зацикленно вместо синтезированного сигнала.
 
 let audioCtx: AudioContext | null = null;
 let nodes: { oscs: OscillatorNode[]; gain: GainNode; gainValue: number } | null = null;
 let patternTimer: ReturnType<typeof setInterval> | null = null;
+let customAudio: HTMLAudioElement | null = null;
 
 function ensureCtx() {
   if (!audioCtx) {
@@ -32,8 +35,19 @@ function tone(freqs: number[], gainValue: number) {
   return { oscs, gain, gainValue };
 }
 
-export function startRingtone(mode: 'incoming' | 'outgoing') {
+export function startRingtone(mode: 'incoming' | 'outgoing', customUrl?: string | null) {
   stopRingtone();
+  // Персональная мелодия вызова: зацикленный файл из настроек профиля
+  if (mode === 'incoming' && customUrl) {
+    customAudio = new Audio(customUrl);
+    customAudio.loop = true;
+    customAudio.volume = 0.5;
+    customAudio.play().catch(() => {
+      customAudio = null;
+      startRingtone(mode);
+    });
+    return;
+  }
   if (mode === 'incoming') {
     // Классический ритм вызова: 1 с звоним, 2 с тишина
     let active = false;
@@ -66,6 +80,10 @@ export function startRingtone(mode: 'incoming' | 'outgoing') {
 }
 
 export function stopRingtone() {
+  if (customAudio) {
+    try { customAudio.pause(); customAudio.src = ''; } catch { /* уже остановлен */ }
+    customAudio = null;
+  }
   if (patternTimer) {
     clearInterval(patternTimer);
     patternTimer = null;

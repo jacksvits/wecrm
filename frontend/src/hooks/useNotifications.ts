@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from './useAuth';
 import { api } from '../api/client';
 import { updateAppBadge } from '../lib/appBadge';
-import { playNotificationSound } from '../lib/sound';
+import { playMessageSound, playTaskSound } from '../lib/sound';
 import { isNotificationSuppressed } from '../lib/notificationSuppress';
 
 /**
@@ -42,9 +42,16 @@ export function useNotifications() {
       // Звук — только для сообщений обсуждений задач (type: 'comment').
       // Назначения задач, напоминания и прочие уведомления приходят молча —
       // иначе колокольчик звенит на всё подряд
-      const isDiscussionMessage = msg.notification?.type === 'comment';
-      if (soundEnabled && msg.type === 'notification' && isDiscussionMessage) {
-        playNotificationSound((user as any)?.soundEnabled);
+      // Звук сообщений — для комментариев обсуждений и сообщений каналов,
+      // звук задач — для назначений/изменений. Остальные типы приходят молча,
+      // иначе колокольчик звенит на всё подряд
+      const notifType = msg.notification?.type;
+      if (soundEnabled && msg.type === 'notification') {
+        if (notifType === 'task') {
+          playTaskSound((user as any)?.soundEnabled, (user as any)?.soundTask);
+        } else if (notifType === 'comment') {
+          playMessageSound((user as any)?.soundEnabled, (user as any)?.soundMessage);
+        }
       }
     };
     es.onerror = () => {};

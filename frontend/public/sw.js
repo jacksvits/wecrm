@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wecrm-v12';
+const CACHE_NAME = 'wecrm-v13';
 
 // Состояние чата, которое страница присылает через postMessage: пока чат открыт
 // на видимой вкладке в фокусе, push о новых сообщениях чата не показываем —
@@ -19,6 +19,7 @@ const STATIC_ASSETS = [
   '/icon-192x192.png',
   '/icon-512x512.png',
   '/icq-message.mp3',
+  '/new-task.mp3',
   // Примечание: /splash.mp4 намеренно НЕ кешируется в SW — медиа-запросы с Range
   // некорректно обрабатываются Cache API в iOS Safari. Видео кешируется nginx (1 неделя).
 ];

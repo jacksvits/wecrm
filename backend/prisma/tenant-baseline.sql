@@ -2119,7 +2119,10 @@ CREATE TABLE public.users (
     calendar_timeline_pos text DEFAULT 'bottom'::text NOT NULL,
     calendar_timeline_size integer DEFAULT 420 NOT NULL,
     calendar_theme text DEFAULT 'classic'::text NOT NULL,
-    timezone text
+    timezone text,
+    sound_message text,
+    sound_task text,
+    sound_call text
 );
 
 
@@ -5734,3 +5737,4 @@ INSERT INTO public._prisma_migrations VALUES ('c4a8f2e1-7b3d-4e5a-9c6f-1a2b3d4e5
 -- «Роль по умолчанию»: роль при самостоятельной регистрации (миграция 20261203190000_role_is_default)
 INSERT INTO public._prisma_migrations VALUES ('d5b9e3f2-8c4e-4f6b-8d7a-2b3c4e5f6a71', 'a3bea58687452ec66a3e60fbf54e5d813c1bae3843495f5b157b44b5df8438ea', '2026-12-03 19:00:00+00', '20261203190000_role_is_default', NULL, NULL, '2026-12-03 19:00:00+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('4730eab2-bf62-47a8-a2b7-a32ff99fef8b', '7062a087924a4b6f4a84d72f7dd8d1493eaef063353fabafa48631eff8871024', '2026-12-05 12:00:00.000000+00', '20261205120000_vk_peer_state', NULL, NULL, '2026-12-05 12:00:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('9087199a-e5df-4f62-993f-398fd33c94bd', 'be64b182c371b807fa74e51f843f0c23cf1cec5b0dd1474b28f21a353ba7f940', '2026-12-05 17:00:00.000000+00', '20261205170000_user_custom_sounds', NULL, NULL, '2026-12-05 17:00:00.000000+00', 1);

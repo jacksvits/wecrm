@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { playNotificationSound } from '../lib/sound';
+import { playMessageSound } from '../lib/sound';
 import { isGlobalChatOpen, isViewingChatRoom } from '../lib/notificationSuppress';
 
 // Звук новых сообщений общего чата на ЛЮБОЙ странице. Компонент GlobalChat
@@ -38,7 +38,7 @@ export function useChatSound(user: any) {
           // Этот же чат открыт у меня на ДРУГОМ устройстве/вкладке (heartbeat
           // на сервере) — звук там не нужен, сообщение падает в открытую комнату
           if ((data as any).viewing) return;
-          playNotificationSound((userRef.current as any)?.soundEnabled);
+          playMessageSound((userRef.current as any)?.soundEnabled, (userRef.current as any)?.soundMessage);
         } catch {
           // некорректный кадр — игнорируем
         }

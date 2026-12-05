@@ -94,6 +94,10 @@ model User {
   notifyDeal        Boolean @default(true) @map("notify_deal")
   notifyNews        Boolean @default(true) @map("notify_news")
   soundEnabled      Boolean @default(true) @map("sound_enabled")
+  // Персональные звуки уведомлений (null = стандартный: ICQ / new-task.mp3 / WebAudio-рингтон)
+  soundMessage      String? @map("sound_message")
+  soundTask         String? @map("sound_task")
+  soundCall         String? @map("sound_call")
 
   // Novofon extension (internal number)
   novofonExtension String? @map("novofon_extension")

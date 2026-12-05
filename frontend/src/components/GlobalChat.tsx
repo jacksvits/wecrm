@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../api/client';
-import { playNotificationSound } from '../lib/sound';
+import { playMessageSound } from '../lib/sound';
 import { startGlobalChatSession, isViewingChatRoom } from '../lib/notificationSuppress';
 import { ChatMessage, FileAttachment, User } from '../types';
 import { FileUpload } from './FileUpload';
@@ -223,7 +223,7 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
               return [...prev, msg];
             });
             if (!initialLoadRef.current && msg.authorId !== user?.id && !data.viewing && !isViewingChatRoom(msg.chatId)) {
-              playNotificationSound((user as any)?.soundEnabled);
+              playMessageSound((user as any)?.soundEnabled, (user as any)?.soundMessage);
             }
           }
           if (data.channel === 'chat' && data.action === 'update_reaction' && data.message) {
@@ -252,7 +252,7 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
             return [...prev, ...uniqueNew];
           });
           if (!initialLoadRef.current && hasOthersMessages && !newMsgs.some(m => m.chatId && isViewingChatRoom(m.chatId))) {
-            playNotificationSound((user as any)?.soundEnabled);
+            playMessageSound((user as any)?.soundEnabled, (user as any)?.soundMessage);
           }
         }
       } catch (e) {}

@@ -4,6 +4,7 @@ import { CallConference } from '../types';
 import { startRingtone, stopRingtone } from '../lib/callSound';
 import { setConferenceBusy } from '../lib/callBusy';
 import { useCall } from './CallContext';
+import { useAuth } from '../hooks/useAuth';
 
 // Контекст видеоконференций групповых чатов (mesh WebRTC, многосторонняя).
 // Сигналинг — тот же WebSocket /api/calls/ws (сообщения conf_signal ретранслирует
@@ -68,6 +69,8 @@ const ICE_SERVERS: RTCIceServer[] = [
 ];
 
 export function ConferenceProvider({ children }: { children: React.ReactNode }) {
+  const { user: authUser } = useAuth();
+  const soundCallUrl = (authUser as any)?.soundCall || null;
   const [phase, setPhase] = useState<ConfPhase>('idle');
   const [conference, setConference] = useState<CallConference | null>(null);
   const [peers, setPeers] = useState<Record<string, ConfPeer>>({});
@@ -379,7 +382,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
           confRef.current = msg.conference;
           setIsHost(false);
           setPhase('incoming');
-          startRingtone('incoming');
+          startRingtone('incoming', soundCallUrl);
           break;
         }
         case 'conf_signal': {
@@ -496,7 +499,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
           await joinConference();
         } else {
           setPhase('incoming');
-          startRingtone('incoming');
+          startRingtone('incoming', soundCallUrl);
         }
       })
       .catch(() => {});
