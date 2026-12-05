@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { playMessageSound } from '../lib/sound';
+import { loadSoundSettings, getSoundSettings } from '../lib/soundSettings';
 import { isGlobalChatOpen, isViewingChatRoom } from '../lib/notificationSuppress';
 
 // Звук новых сообщений общего чата на ЛЮБОЙ странице. Компонент GlobalChat
@@ -17,6 +18,7 @@ export function useChatSound(user: any) {
     let stopped = false;
     // Антидубль: при повторном подключении SSE может повторить свежие события —
     // звук играем только для сообщений, которых ещё не было в этой сессии
+    loadSoundSettings().catch(() => {});
     const seen = new Set<string>();
     const connect = () => {
       if (stopped) return;
@@ -38,7 +40,7 @@ export function useChatSound(user: any) {
           // Этот же чат открыт у меня на ДРУГОМ устройстве/вкладке (heartbeat
           // на сервере) — звук там не нужен, сообщение падает в открытую комнату
           if ((data as any).viewing) return;
-          playMessageSound((userRef.current as any)?.soundEnabled, (userRef.current as any)?.soundMessage);
+          playMessageSound((userRef.current as any)?.soundEnabled, getSoundSettings()?.message ?? null);
         } catch {
           // некорректный кадр — игнорируем
         }

@@ -3,6 +3,7 @@ import { useAuth } from './useAuth';
 import { api } from '../api/client';
 import { updateAppBadge } from '../lib/appBadge';
 import { playMessageSound, playTaskSound } from '../lib/sound';
+import { loadSoundSettings, getSoundSettings } from '../lib/soundSettings';
 import { isNotificationSuppressed } from '../lib/notificationSuppress';
 
 /**
@@ -26,6 +27,7 @@ export function useNotifications() {
 
   useEffect(() => {
     if (!user) return;
+    loadSoundSettings().catch(() => {});
     loadNotifications();
     const token = localStorage.getItem('token');
     const es = new EventSource('/api/notifications/stream' + (token ? '?token=' + encodeURIComponent(token) : ''));
@@ -48,9 +50,9 @@ export function useNotifications() {
       const notifType = msg.notification?.type;
       if (soundEnabled && msg.type === 'notification') {
         if (notifType === 'task') {
-          playTaskSound((user as any)?.soundEnabled, (user as any)?.soundTask);
+          playTaskSound((user as any)?.soundEnabled, getSoundSettings()?.task ?? null);
         } else if (notifType === 'comment') {
-          playMessageSound((user as any)?.soundEnabled, (user as any)?.soundMessage);
+          playMessageSound((user as any)?.soundEnabled, getSoundSettings()?.message ?? null);
         }
       }
     };

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../api/client';
 import { playMessageSound } from '../lib/sound';
+import { loadSoundSettings, getSoundSettings } from '../lib/soundSettings';
 import { startGlobalChatSession, isViewingChatRoom } from '../lib/notificationSuppress';
 import { ChatMessage, FileAttachment, User } from '../types';
 import { FileUpload } from './FileUpload';
@@ -223,7 +224,7 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
               return [...prev, msg];
             });
             if (!initialLoadRef.current && msg.authorId !== user?.id && !data.viewing && !isViewingChatRoom(msg.chatId)) {
-              playMessageSound((user as any)?.soundEnabled, (user as any)?.soundMessage);
+              playMessageSound((user as any)?.soundEnabled, getSoundSettings()?.message ?? null);
             }
           }
           if (data.channel === 'chat' && data.action === 'update_reaction' && data.message) {
@@ -239,7 +240,8 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
       };
     }
 
-    // Fallback polling каждые 5 секунд (реже, чем раньше, т.к. есть SSE)
+    loadSoundSettings().catch(() => {});
+  // Fallback polling каждые 5 секунд (реже, чем раньше, т.к. есть SSE)
     const interval = setInterval(async () => {
       try {
         const afterId = latestIdRef.current;
@@ -252,7 +254,7 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
             return [...prev, ...uniqueNew];
           });
           if (!initialLoadRef.current && hasOthersMessages && !newMsgs.some(m => m.chatId && isViewingChatRoom(m.chatId))) {
-            playMessageSound((user as any)?.soundEnabled, (user as any)?.soundMessage);
+            playMessageSound((user as any)?.soundEnabled, getSoundSettings()?.message ?? null);
           }
         }
       } catch (e) {}

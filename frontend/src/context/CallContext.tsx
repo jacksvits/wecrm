@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { WebCall } from '../types';
 import { startRingtone, stopRingtone } from '../lib/callSound';
 import { isConferenceBusy } from '../lib/callBusy';
-import { useAuth } from '../hooks/useAuth';
+import { loadSoundSettings } from '../lib/soundSettings';
 
 // Контекст аудио/видеозвонков (WebRTC peer-to-peer, 1-на-1).
 // Сигнальный канал — WebSocket /api/calls/ws (релей SDP/ICE через бэкенд),
@@ -53,8 +53,12 @@ const ICE_SERVERS: RTCIceServer[] = [
 ];
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { user: authUser } = useAuth();
-  const soundCallUrl = (authUser as any)?.soundCall || null;
+  // Персональный звук вызова: грузим настройки проекта, держим URL в ref
+  // (синхронно нужен в обработчиках WS-сигналов)
+  const soundCallRef = useRef<string | null>(null);
+  useEffect(() => {
+    loadSoundSettings().then((s) => { soundCallRef.current = s.call; }).catch(() => {});
+  }, []);
   const [phase, setPhase] = useState<CallPhase>('idle');
   const [call, setCall] = useState<WebCall | null>(null);
   const [peer, setPeer] = useState<CallPeer | null>(null);
@@ -302,7 +306,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           setPeer(msg.from);
           setIsCaller(false);
           setPhase('incoming');
-          startRingtone('incoming', soundCallUrl);
+          startRingtone('incoming', soundCallRef.current);
           break;
         }
         case 'call_accepted': {
@@ -409,7 +413,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
               setupMedia(true).then(flushPendingSignals);
             } else {
               setPhase('incoming');
-              startRingtone('incoming', soundCallUrl);
+              startRingtone('incoming', soundCallRef.current);
             }
           }
         } else if (activeCall.status === 'ongoing') {
@@ -567,7 +571,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       if (!interacted) return;
       try { navigator.vibrate?.([800, 400, 800]); } catch {}
     }, 3000);
-    const unlock = () => { startRingtone('incoming', soundCallUrl); };
+    const unlock = () => { startRingtone('incoming', soundCallRef.current); };
     document.addEventListener('pointerdown', unlock, { once: true });
     return () => {
       clearInterval(vib);

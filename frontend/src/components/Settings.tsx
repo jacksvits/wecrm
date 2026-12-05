@@ -36,8 +36,9 @@ import { YandexMetrikaSettings } from "./YandexMetrikaSettings";
 import { SystemSettings } from "./SystemSettings";
 import { ScheduleSettings } from "./ScheduleSettings";
 import { SecuritySettings } from "./SecuritySettings";
+import { SoundSettings } from "./SoundSettings";
 
-type MainTab = "roles" | "statuses" | "users" | "contactTypes" | "schedule" | "integrations" | "security" | "system";
+type MainTab = "roles" | "statuses" | "users" | "contactTypes" | "schedule" | "integrations" | "security" | "system" | "sounds";
 type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss";
 
 // Интеграции («плагины»): карточка с группой, заголовком и статусом активности
@@ -277,6 +278,8 @@ export function Settings() {
         return isPlatformAdmin ? <SecuritySettings /> : null;
       case "system":
         return <SystemSettings />;
+      case "sounds":
+        return <SoundSettings />;
       default:
         return null;
     }
@@ -589,6 +592,9 @@ export function Settings() {
       <div style={{ display: "flex", gap: 8, marginBottom: 24, flexWrap: "wrap" }}>
         <button style={tabStyle(activeTab === "system")} onClick={() => setActiveTab("system")}>
           Системные
+        </button>
+        <button style={tabStyle(activeTab === "sounds")} onClick={() => setActiveTab("sounds")}>
+          Звуки
         </button>
         <button style={tabStyle(activeTab === "roles")} onClick={() => setActiveTab("roles")}>
           Права доступа

@@ -4,9 +4,6 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { getLinkedContact, linkUserToContactByPhone, normalizePhone } from '../lib/contact-link.js';
-import fs from 'fs';
-import path from 'path';
-import { uploadsRoot, tenantUploadPrefix } from '../lib/tenant.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -32,10 +29,6 @@ const updateSchema = z.object({
   notifyDeal: z.boolean().optional(),
   notifyNews: z.boolean().optional(),
   soundEnabled: z.boolean().optional(),
-  // Персональные звуки уведомлений (null = стандартный)
-  soundMessage: z.string().nullable().optional(),
-  soundTask: z.string().nullable().optional(),
-  soundCall: z.string().nullable().optional(),
   mobileNav: z.array(z.string()).optional(),
   timezone: z.string().nullable().optional(),
   // Телефон (только один). Указывается один раз: при совпадении с телефоном
@@ -82,9 +75,6 @@ router.get('/', async (req: any, res) => {
     notifyDeal: user.notifyDeal,
     notifyNews: user.notifyNews,
     soundEnabled: user.soundEnabled,
-    soundMessage: user.soundMessage,
-    soundTask: user.soundTask,
-    soundCall: user.soundCall,
     createdAt: user.createdAt,
     lastActiveAt: user.lastActiveAt,
   });
@@ -164,9 +154,6 @@ router.patch('/', async (req: any, res) => {
       notifyDeal: user.notifyDeal,
       notifyNews: user.notifyNews,
       soundEnabled: user.soundEnabled,
-    soundMessage: user.soundMessage,
-    soundTask: user.soundTask,
-    soundCall: user.soundCall,
       lastActiveAt: user.lastActiveAt,
     });
   } catch (err: any) {
@@ -174,57 +161,6 @@ router.patch('/', async (req: any, res) => {
   }
 });
 
-
-// Персональные звуки уведомлений: загрузка своего аудиофайла (message/task/call).
-// Хранение — по образцу аватарок: uploadsRoot()/sounds/<userId>-<kind>.<ext>,
-// URL отдаётся через tenantUploadPrefix(). null в БД = стандартный звук.
-const SOUND_KINDS: Record<string, string> = { message: 'soundMessage', task: 'soundTask', call: 'soundCall' };
-const SOUND_MIME_EXT: Record<string, string> = { mpeg: 'mp3', mp3: 'mp3', wav: 'wav', ogg: 'ogg', mp4: 'm4a', 'x-m4a': 'm4a' };
-const SOUND_MAX_BYTES = 2 * 1024 * 1024;
-
-router.post('/sound', async (req: any, res) => {
-  try {
-    const { kind, audio } = z.object({ kind: z.enum(['message', 'task', 'call']), audio: z.string().min(1) }).parse(req.body);
-    const match = audio.match(/^data:audio\/([\w-]+);base64,(.+)$/);
-    const ext = match ? SOUND_MIME_EXT[match[1]] : undefined;
-    if (!match || !ext) {
-      return res.status(400).json({ error: 'Неверный формат аудио. Поддерживаются MP3, WAV, OGG' });
-    }
-    const buf = Buffer.from(match[2], 'base64');
-    if (buf.length === 0) return res.status(400).json({ error: 'Пустой файл' });
-    if (buf.length > SOUND_MAX_BYTES) return res.status(400).json({ error: 'Файл слишком большой (максимум 2 МБ)' });
-    const soundDir = path.join(uploadsRoot(), 'sounds');
-    if (!fs.existsSync(soundDir)) fs.mkdirSync(soundDir, { recursive: true });
-    // Убираем старые файлы этого звука с другими расширениями, чтобы не копить сироты
-    for (const old of fs.readdirSync(soundDir).filter((f: string) => f.startsWith(`${req.user!.id}-${kind}.`) && f !== `${req.user!.id}-${kind}.${ext}`)) {
-      try { fs.unlinkSync(path.join(soundDir, old)); } catch { /* ignore */ }
-    }
-    fs.writeFileSync(path.join(soundDir, `${req.user!.id}-${kind}.${ext}`), buf);
-    const url = `${tenantUploadPrefix() || '/uploads'}/sounds/${req.user!.id}-${kind}.${ext}`;
-    await prisma.user.update({ where: { id: req.user!.id }, data: { [SOUND_KINDS[kind]]: url } });
-    res.json({ url });
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-// Сброс персонального звука к стандартному
-router.delete('/sound/:kind', async (req: any, res) => {
-  try {
-    const kind = req.params.kind;
-    if (!SOUND_KINDS[kind]) return res.status(400).json({ error: 'Неизвестный тип звука' });
-    const soundDir = path.join(uploadsRoot(), 'sounds');
-    if (fs.existsSync(soundDir)) {
-      for (const f of fs.readdirSync(soundDir).filter((f: string) => f.startsWith(`${req.user!.id}-${kind}.`))) {
-        try { fs.unlinkSync(path.join(soundDir, f)); } catch { /* ignore */ }
-      }
-    }
-    await prisma.user.update({ where: { id: req.user!.id }, data: { [SOUND_KINDS[kind]]: null } });
-    res.json({ success: true });
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
-  }
-});
 
 router.post('/change-password', async (req: any, res) => {
   try {
