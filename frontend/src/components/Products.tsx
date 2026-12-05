@@ -1663,7 +1663,7 @@ const CRM_PLUGIN_FALLBACK: { key: string; label: string }[] = [
 
 function ProductModal({ product, categories, division, onClose, onSaved }: { product: Product | 'new'; categories: ProductCategory[]; division: 'sale' | 'production'; onClose: () => void; onSaved: () => void }) {
   const isNew = product === 'new';
-  const [form, setForm] = useState<{ name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages: string[]; payLink: string; payLinkYear: string; crmRenewMonths: string; crmCameras: boolean; crmSubscriptions: boolean; crmAccounting: boolean; crmVideoNotes: boolean; crmCalls: boolean; crmIntegrations: string[]; sku: string; unit: string; barcode: string; weight: string; width: string; height: string; depth: string; brand: string; tnved: string; syncToVk: boolean; syncToOzon: boolean; syncToWb: boolean; onVitrine: boolean; isSubscription: boolean; description: string; tags: string[] }>({
+  const [form, setForm] = useState<{ name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages: string[]; payLink: string; payLinkYear: string; crmRenewMonths: string; crmCameras: boolean; crmSubscriptions: boolean; crmAccounting: boolean; crmVideoNotes: boolean; crmCalls: boolean; crmIntegrations: string[]; sku: string; unit: string; barcode: string; weight: string; width: string; height: string; depth: string; brand: string; tnved: string; syncToVk: boolean; syncToOzon: boolean; syncToWb: boolean; onVitrine: boolean; ownProduction: boolean; isSubscription: boolean; description: string; tags: string[] }>({
     name: isNew ? '' : product.name,
     kind: isNew ? 'product' : (product.kind as any) || 'product',
     crmAllowedPages: isNew ? [] : (Array.isArray((product as any).crmAllowedPages) ? (product as any).crmAllowedPages : []),
@@ -1685,6 +1685,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
     syncToOzon: isNew ? false : product.syncToOzon,
     syncToWb: isNew ? false : (product as any).syncToWb,
     onVitrine: isNew ? false : product.onVitrine,
+    ownProduction: isNew ? false : !!product.ownProduction,
     isSubscription: isNew ? false : product.isSubscription,
     description: isNew ? '' : product.description || '',
     tags: isNew ? [] : (product.tags || []),
@@ -1926,6 +1927,13 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
                 <input type="number" step="0.1" min="0" value={form.depth} onChange={e => setForm({ ...form, depth: e.target.value })} style={inputStyle} />
               </div>
             </div>
+          )}
+          {/* «Собственное производство»: товар реализации, дополнительно видимый в контуре «Производство» */}
+          {division === 'sale' && form.kind !== 'crm_subscription' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
+              <input type="checkbox" checked={form.ownProduction} onChange={e => setForm({ ...form, ownProduction: e.target.checked })} style={{ width: 16, height: 16 }} />
+              Собственное производство
+            </label>
           )}
           {division === 'sale' && form.kind !== 'crm_subscription' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>

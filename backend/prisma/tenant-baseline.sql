@@ -1298,7 +1298,8 @@ CREATE TABLE public.products (
     wb_product_id bigint,
     wb_synced_at timestamp with time zone,
     source text DEFAULT 'system'::text NOT NULL,
-    division text DEFAULT 'sale'::text NOT NULL
+    division text DEFAULT 'sale'::text NOT NULL,
+    own_production boolean DEFAULT false NOT NULL
 );
 
 
@@ -5750,3 +5751,4 @@ INSERT INTO public._prisma_migrations VALUES ('9087199a-e5df-4f62-993f-398fd33c9
 INSERT INTO public._prisma_migrations VALUES ('9b2aebb1-6dd7-4b0d-a065-0ad3e662a458', 'fa034bc17546e73cde98ac45895e2b6ea146c9c61366ae82a8802ffa0bf610eb', '2026-12-05 18:00:00.000000+00', '20261205180000_project_sounds', NULL, NULL, '2026-12-05 18:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('43b2ff1e-363a-45c8-814e-f704730c0aaa', 'aa7fd2e93bc116c39285cb76448f280b31047f28d077dbce809004f2bd784791', '2026-12-05 20:00:00.000000+00', '20261205200000_product_division', NULL, NULL, '2026-12-05 20:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('49873117-a2fe-4eed-83a5-9737772b0690', 'ed80906edb848dabb6a53a2fed81f4ad93a08f65ecd13d7e387dbe61fd97d2c5', '2026-12-05 21:00:00.000000+00', '20261205210000_production_contour', NULL, NULL, '2026-12-05 21:00:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('42d9aff5-78a8-4c45-a6f2-b3ebfd8999a6', 'b0529524ffce7a25dc07760430a55c1551781ef2ea4cc9d34f33ccdb1e56953f', '2026-12-05 22:00:00.000000+00', '20261205220000_own_production', NULL, NULL, '2026-12-05 22:00:00.000000+00', 1);

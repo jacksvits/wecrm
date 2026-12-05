@@ -911,7 +911,11 @@ router.get('/', async (req, res) => {
     const where: any = {};
     // Контур складского учёта: sale (реализация) | production (производство).
     // Без параметра — все товары (совместимость с остальными экранами).
-    if (division === 'sale' || division === 'production') where.division = division;
+    if (division === 'sale') where.division = 'sale';
+    // «Производство» = свои товары контура + отмеченные «Собственное производство» товары реализации
+    else if (division === 'production') {
+      where.OR = [{ division: 'production' }, { division: 'sale', ownProduction: true }];
+    }
     if (q) {
       const s = q as string;
       where.OR = [
@@ -958,7 +962,7 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, kind, syncToVk, syncToOzon, syncToWb, onVitrine, isSubscription, categoryId, tags, division } = req.body;
+    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, kind, syncToVk, syncToOzon, syncToWb, onVitrine, isSubscription, categoryId, tags, division, ownProduction } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
     const productKind = ['service', 'crm_subscription'].includes(kind) ? kind : 'product';
     // Категория из дерева 1С (группы/виды номенклатуры)
@@ -978,6 +982,8 @@ router.post('/', async (req, res) => {
         source: 'system',
         // Контур складского учёта: только sale | production
         division: division === 'production' ? 'production' : 'sale',
+        // «Собственное производство» имеет смысл только у товара реализации
+        ownProduction: division === 'production' ? false : !!ownProduction,
         name: name.trim(),
         sku: sku?.trim() || null,
         kind: productKind,
@@ -1063,7 +1069,7 @@ router.get('/:id', async (req, res) => {
  */
 router.patch('/:id', async (req, res) => {
   try {
-    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, isActive, kind, syncToVk, syncToOzon, syncToWb, onVitrine, isSubscription, categoryId, tags } = req.body;
+    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, isActive, kind, syncToVk, syncToOzon, syncToWb, onVitrine, isSubscription, categoryId, tags, ownProduction } = req.body;
     const existing = await prisma.product.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Товар не найден' });
     const data: any = {};
@@ -1085,6 +1091,7 @@ router.patch('/:id', async (req, res) => {
     if (req.body.crmIntegrations !== undefined) data.crmIntegrations = Array.isArray(req.body.crmIntegrations) ? req.body.crmIntegrations : null;    if (barcode !== undefined) data.barcode = barcode?.trim() || null;
     if (isActive !== undefined) data.isActive = !!isActive;
     if (syncToVk !== undefined) data.syncToVk = !!syncToVk;
+    if (ownProduction !== undefined) data.ownProduction = !!ownProduction;
     // «OZON Seller» актуально только для товаров, не для услуг
     if (syncToOzon !== undefined) data.syncToOzon = (data.kind ?? existing.kind) === 'product' && !!syncToOzon;
     // «WB Seller» актуально только для товаров, не для услуг
@@ -1117,6 +1124,7 @@ router.patch('/:id', async (req, res) => {
       data.syncToOzon = false;
       data.syncToWb = false;
       data.onVitrine = false;
+      data.ownProduction = false;
     }
     const product = await prisma.product.update({
       where: { id: req.params.id },
@@ -1429,7 +1437,8 @@ router.post('/assemble', async (req, res) => {
 
     const product = await prisma.product.findUnique({ where: { id: productId } });
     if (!product) return res.status(404).json({ error: 'Изделие не найдено' });
-    if (product.division !== 'production') return res.status(400).json({ error: 'Сборка/разборка доступна только в контуре «Производство»' });
+    const inProduction = (p: { division: string; ownProduction: boolean }) => p.division === 'production' || (p.division === 'sale' && p.ownProduction);
+    if (!inProduction(product)) return res.status(400).json({ error: 'Сборка/разборка доступна только для товаров контура «Производство» и «Собственное производство»' });
     const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
     if (!warehouse) return res.status(400).json({ error: 'Склад не найден' });
     if (warehouse.division !== 'production') return res.status(400).json({ error: 'Нужен склад контура «Производство»' });
@@ -1438,7 +1447,7 @@ router.post('/assemble', async (req, res) => {
     const comps = await prisma.product.findMany({ where: { id: { in: compIds } } });
     if (comps.length !== compIds.length) return res.status(400).json({ error: 'Компонент не найден' });
     for (const c of comps) {
-      if (c.division !== 'production') return res.status(400).json({ error: `Компонент «${c.name}» не из контура «Производство»` });
+      if (!inProduction(c)) return res.status(400).json({ error: `Компонент «${c.name}» не из контура «Производство» и не отмечен «Собственное производство»` });
     }
 
     // Цены последних приходов (себестоимость компонентов)
@@ -1528,8 +1537,13 @@ router.post('/:id/movements', async (req, res) => {
     if (!product) return res.status(404).json({ error: 'Товар не найден' });
     const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
     if (!warehouse) return res.status(400).json({ error: 'Склад не найден' });
-    // Склад обязан быть из того же контура, что и товар
-    if ((product.division || 'sale') !== (warehouse.division || 'sale')) {
+    // Склад обязан быть из того же контура, что и товар.
+    // Исключение: товар реализации с флагом «Собственное производство»
+    // может обслуживаться на складах производства.
+    const productAllowed = (whDiv: string) =>
+      (product.division || 'sale') === whDiv ||
+      (product.division === 'sale' && product.ownProduction && whDiv === 'production');
+    if (!productAllowed(warehouse.division || 'sale')) {
       return res.status(400).json({ error: 'Склад из другого контура' });
     }
 

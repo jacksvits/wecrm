@@ -1641,6 +1641,9 @@ model Product {
   // Контур складского учёта: sale (реализация) | production (производство).
   // Товары разных контуров полностью независимы: свои остатки и свои цены.
   division    String   @default("sale") @map("division")
+  // «Собственное производство»: товар реализации, который дополнительно виден
+  // в контуре «Производство» (сборка/разборка, склады производства).
+  ownProduction Boolean @default(false) @map("own_production")
   syncToVk    Boolean  @default(false) @map("sync_to_vk")
   vkItemId    Int?     @unique @map("vk_item_id")
   // «OZON Seller»: выгружать позицию в маркетплейс OZON
