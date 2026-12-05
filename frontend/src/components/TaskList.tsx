@@ -397,6 +397,12 @@ export function TaskList() {
       case "priority":
         const p = { urgent: 4, high: 3, medium: 2, low: 1 };
         return (p[b.priority] || 0) - (p[a.priority] || 0);
+      case "lastMessage":
+        // По дате последнего комментария; у задач без сообщений — по дате создания
+        return (
+          new Date(b.lastCommentAt || b.createdAt).getTime() -
+          new Date(a.lastCommentAt || a.createdAt).getTime()
+        );
       case "createdAt":
       default:
         return (
@@ -1692,6 +1698,7 @@ export function TaskList() {
         >
           {" "}
           <option value="createdAt">По дате создания</option>
+          <option value="lastMessage">По последнему сообщению</option>
           <option value="dueDate">По сроку</option>
           <option value="priority">По приоритету</option>{" "}
         </select>{" "}
