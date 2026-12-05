@@ -1132,11 +1132,37 @@ router.post('/analogs/link', async (req, res) => {
       return res.status(400).json({ error: 'Аналоги должны быть в одном контуре (Реализация/Производство)' });
     }
     if (analog.analogGroupId) return res.status(400).json({ error: 'Эта карточка уже в группе аналогов' });
-    // У аналога не должно быть собственного остатка — иначе физический учёт разойдётся
+    // Собственный остаток аналога: по умолчанию мешает привязке (физический учёт разойдётся),
+    // но с флагом resetBalance его сбрасываем списанием — остаток группы после привязки един
     const analogBalances = await prisma.stockBalance.findMany({ where: { productId: analogId } });
     const analogQty = analogBalances.reduce((sum, b) => sum + b.quantity, 0);
+    if (analogQty !== 0 && !req.body.resetBalance) {
+      return res.status(400).json({ error: `У карточки «${analog.name}» есть собственный остаток (${analogQty}) — привяжите со сбросом остатка` });
+    }
+
+    // Сброс собственного остатка аналога: списание по каждому складу + обнуление балансов
     if (analogQty !== 0) {
-      return res.status(400).json({ error: `У карточки «${analog.name}» есть собственный остаток (${analogQty}) — привязывать можно только при нулевом остатке` });
+      const lastIncome = await prisma.stockMovement.findFirst({
+        where: { productId: analogId, type: 'income', price: { not: null } },
+        orderBy: { date: 'desc' },
+        select: { price: true },
+      });
+      await prisma.$transaction(async (tx) => {
+        for (const b of analogBalances) {
+          if (!b.quantity) continue;
+          await tx.stockMovement.create({
+            data: {
+              productId: analogId, warehouseId: b.warehouseId, type: 'outcome',
+              quantity: b.quantity, price: lastIncome?.price ?? null,
+              comment: 'Привязка аналога: сброс собственного остатка', userId: (req as any).user.id,
+            },
+          });
+          await tx.stockBalance.update({
+            where: { productId_warehouseId: { productId: analogId, warehouseId: b.warehouseId } },
+            data: { quantity: 0 },
+          });
+        }
+      });
     }
 
     let group = product.analogGroupId

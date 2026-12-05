@@ -412,7 +412,7 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     // Аналоги: карточки с единым складским остатком
     analogs: {
       get: (productId: string): Promise<AnalogGroupInfo> => fetchApi(`/api/products/analogs/${productId}`),
-      link: (productId: string, analogId: string): Promise<{ groupId: string }> => fetchApi('/api/products/analogs/link', { method: 'POST', body: JSON.stringify({ productId, analogId }) }),
+      link: (productId: string, analogId: string, resetBalance = false): Promise<{ groupId: string }> => fetchApi('/api/products/analogs/link', { method: 'POST', body: JSON.stringify({ productId, analogId, resetBalance }) }),
       unlink: (productId: string): Promise<{ ok: boolean }> => fetchApi(`/api/products/analogs/${productId}`, { method: 'DELETE' }),
     },
     // Сборка / разборка изделия в контуре «Производство»

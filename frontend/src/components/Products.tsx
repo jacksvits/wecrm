@@ -2005,6 +2005,9 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
                   .filter(p => !q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)
                     || (p.article || '').toLowerCase().includes(q) || (p.brand || '').toLowerCase().includes(q))
                   .slice(0, 20);
+            // Собственный остаток выбранной карточки — при привязке он будет сброшен списанием
+            const selCand = analogCandidates.find(c => c.id === analogSel);
+            const selQty = (selCand?.stocks || []).reduce((a, b) => a + b.quantity, 0);
             return (<>
           {/* ===== Аналоги: карточки с единым складским остатком ===== */}
           {!isNewProduct && (
@@ -2053,10 +2056,10 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
                 </div>
                 <button type="button" disabled={!analogSel || analogBusy} onClick={async () => {
                   setAnalogBusy(true); setAnalogErr('');
-                  try { await api.products.analogs.link(analogSelfId, analogSel); setAnalogSel(''); refreshAnalogs(); }
+                  try { await api.products.analogs.link(analogSelfId, analogSel, selQty > 0); setAnalogSel(''); setAnalogQuery(''); refreshAnalogs(); }
                   catch (e: any) { setAnalogErr(e.message || 'Ошибка'); }
                   finally { setAnalogBusy(false); }
-                }} style={btnPrimary}>Привязать</button>
+                }} style={btnPrimary}>{selQty > 0 ? `Сбросить ${selQty} шт и привязать` : 'Привязать'}</button>
               </div>
               <button type="button" disabled={analogBusy} style={{ ...btnGhost, marginTop: 8 }} onClick={async () => {
                 // Создать карточку-аналог из текущей и сразу привязать к группе
