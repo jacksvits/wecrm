@@ -383,16 +383,20 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     upload: (tab: string, folderPath: string, formData: FormData) => fetch(`/api/files/upload?tab=${encodeURIComponent(tab)}&path=${encodeURIComponent(folderPath)}`, { method: "POST", headers: { "X-Auth-Token": getToken()! }, body: formData }).then(r => r.json()),
   },
   products: {
-    list: (params?: string | { q?: string; categoryId?: string; noCategory?: boolean; kind?: string }): Promise<Product[]> => {
+    list: (params?: string | { q?: string; categoryId?: string; noCategory?: boolean; kind?: string; division?: 'sale' | 'production' }): Promise<Product[]> => {
       const p = typeof params === 'string' ? { q: params } : (params ?? {});
       const qs = new URLSearchParams();
       if (p.q) qs.set('q', p.q);
       if (p.categoryId) qs.set('categoryId', p.categoryId);
       if (p.noCategory) qs.set('noCategory', '1');
       if (p.kind) qs.set('kind', p.kind);
+      if (p.division) qs.set('division', p.division);
       const str = qs.toString();
       return fetchApi(`/api/products${str ? `?${str}` : ''}`);
     },
+    // Инвентаризация за период: приход/расход/остаток в закупочной цене по контурам
+    inventory: (dateFrom: string, dateTo: string): Promise<{ items: InventoryItem[]; totals: { sale: { qty: number; sum: number }; production: { qty: number; sum: number } } }> =>
+      fetchApi(`/api/products/meta/inventory?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}`),
     categories: {
       list: (): Promise<ProductCategory[]> => fetchApi('/api/products/meta/categories'),
       create: (data: Partial<ProductCategory>) => fetchApi('/api/products/meta/categories', { method: 'POST', body: JSON.stringify(data) }),

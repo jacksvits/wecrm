@@ -149,9 +149,23 @@ export interface MostActiveItem { key: string; name: string; unit: string; ops: 
 // Страница журнала складских движений (пагинация «Показать ещё»)
 export interface StockMovementsPage { items: StockMovement[]; total: number; }
 
+// Строка инвентаризации за период (контур: реализация / производство)
+export interface InventoryItem {
+  productId: string;
+  name: string;
+  unit: string;
+  division: 'sale' | 'production';
+  incomeQty: number;
+  outcomeQty: number;
+  remainderQty: number;
+  purchasePrice: number;
+  sum: number;
+  currentQty: number;
+}
+
 export interface PriceHistory { id: string; productId: string; priceTypeId: string; oldPrice: number; newPrice: number; createdAt: string; source?: string | null; priceType?: { label: string }; user?: { name: string } | null; }
 export interface ProductImage { id: string; productId: string; attachmentId: string; url: string; sortOrder: number; createdAt: string; }
-export interface Product { id: string; sku?: string | null; article?: string | null; name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages?: string[] | null; crmRenewMonths?: number | null; crmCameras?: boolean; crmSubscriptions?: boolean; crmAccounting?: boolean; crmVideoNotes?: boolean; description?: string | null; category?: string | null; subcategory?: string | null; categoryId?: string | null; unit: string; barcode?: string | null; weight?: number | null; width?: number | null; height?: number | null; depth?: number | null; brand?: string | null; tnved?: string | null; syncToVk: boolean; vkItemId?: number | null; syncToOzon: boolean; ozonProductId?: string | null; ozonSyncedAt?: string | null; syncToWb: boolean; wbProductId?: string | null; wbSyncedAt?: string | null; isActive: boolean; onVitrine: boolean; isSubscription: boolean; tags?: string[]; createdAt: string; updatedAt: string; stocks?: StockBalance[]; prices?: ProductPrice[]; images?: ProductImage[]; }
+export interface Product { id: string; sku?: string | null; article?: string | null; name: string; division?: 'sale' | 'production'; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages?: string[] | null; crmRenewMonths?: number | null; crmCameras?: boolean; crmSubscriptions?: boolean; crmAccounting?: boolean; crmVideoNotes?: boolean; description?: string | null; category?: string | null; subcategory?: string | null; categoryId?: string | null; unit: string; barcode?: string | null; weight?: number | null; width?: number | null; height?: number | null; depth?: number | null; brand?: string | null; tnved?: string | null; syncToVk: boolean; vkItemId?: number | null; syncToOzon: boolean; ozonProductId?: string | null; ozonSyncedAt?: string | null; syncToWb: boolean; wbProductId?: string | null; wbSyncedAt?: string | null; isActive: boolean; onVitrine: boolean; isSubscription: boolean; tags?: string[]; createdAt: string; updatedAt: string; stocks?: StockBalance[]; prices?: ProductPrice[]; images?: ProductImage[]; }
 
 // Категория товара: группа/вид номенклатуры из 1С (дерево, как в «Виды и свойства»)
 export interface ProductCategory { id: string; onecId?: string | null; name: string; isGroup: boolean; parentId?: string | null; ozonTypeId?: number | null; isCrmTariff?: boolean; }

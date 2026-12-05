@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import { navItems } from '../lib/navItems';
 import { useAuth } from '../hooks/useAuth';
 import { Vitrine } from './Vitrine';
-import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSellerItem, MostActiveItem, PriceHistory } from '../types';
+import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSellerItem, MostActiveItem, PriceHistory, InventoryItem } from '../types';
 import { useBrandProductDefaultImage } from '../lib/branding';
 import OzonOrdersPanel from './OzonOrdersPanel';
 
@@ -27,13 +27,20 @@ const TABS = [
   { key: 'stockgroup', label: 'Складской учёт' },
 ];
 
-// Под-вкладки внутри «Складской учёт»
+// Верхний уровень «Складского учёта»: контуры + инвентаризация + статистика + OZON
+const STOCK_DIVISION_TABS = [
+  { key: 'sale', label: 'Реализация' },
+  { key: 'production', label: 'Производство' },
+  { key: 'inventory', label: 'Инвентаризация' },
+  { key: 'stats', label: 'Статистика' },
+  { key: 'ozon', label: 'OZON Заказы' },
+];
+
+// Под-вкладки внутри контура: своя номенклатура / склад / цены у каждого контура
 const STOCK_TABS = [
   { key: 'nomenclature', label: 'Номенклатура' },
   { key: 'stock', label: 'Склад' },
   { key: 'prices', label: 'Цены' },
-  { key: 'stats', label: 'Статистика' },
-  { key: 'ozon', label: 'OZON Заказы' },
 ];
 
 const KIND_LABELS: Record<string, string> = { product: 'Товар', service: 'Услуга' };
@@ -62,10 +69,16 @@ interface CategoryNode { key: string; name: string; children: CategoryNode[]; pr
 
 export function Products() {
   const [tab, setTab] = useState('vitrine');
-  // Активная под-вкладка внутри «Складской учёт»
-  const [stockTab, setStockTab] = useState('nomenclature');
+  // Активная под-вкладка внутри «Складского учёта».
+  // Формат: '<контур>.<раздел>' для контуров (sale.nomenclature, production.stock, ...)
+  // либо прямой ключ для «Инвентаризация» / «Статистика» / «OZON Заказы».
+  const [stockTab, setStockTab] = useState('sale.nomenclature');
+  // Последний открытый раздел у каждого контура (возвращаемся туда при переключении контура)
+  const [divisionSubTab, setDivisionSubTab] = useState<Record<string, string>>({ sale: 'nomenclature', production: 'nomenclature' });
+  // Активный контур склада: sale (реализация) | production (производство) | null (прочие вкладки)
+  const stockDivision = stockTab.startsWith('sale.') ? 'sale' : stockTab.startsWith('production.') ? 'production' : null;
   // Фактически показываемая вкладка контента
-  const effectiveTab = tab === 'stockgroup' ? stockTab : tab;
+  const effectiveTab = tab === 'stockgroup' ? (stockDivision ? stockTab.split('.')[1] : stockTab) : tab;
   const { user } = useAuth();
   const isAdmin = (user as any)?.role === 'admin';
   // Складской учёт: администратор, менеджер или пользователь с опцией «Доступ к складскому учёту»
@@ -172,7 +185,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const load = async () => {
     try {
       const [p, w, t, c, tg] = await Promise.all([
-        api.products.list(),
+        api.products.list({ division: stockDivision ?? 'sale' }),
         api.products.warehouses.list(),
         api.products.priceTypes.list(),
         api.products.categories.list(),
@@ -189,7 +202,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       setLoading(false);
     }
   };
-  useEffect(() => { load(); }, []);
+  // Перезагрузка каталога при смене контура: склад отдаёт товары только активного контура
+  useEffect(() => { setSelected(new Set()); load(); }, [stockDivision]);
 
   // мобильная версия (паттерн как в Layout/ContactList): вкладки на всю ширину экрана
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -725,18 +739,42 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
         ))}
       </div>
 
-      {/* Под-вкладки «Складского учёта» */}
+      {/* Верхний уровень «Складского учёта»: контуры + инвентаризация + статистика + OZON */}
       {tab === 'stockgroup' && (
+        <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-color)', marginBottom: 8, flexWrap: 'wrap' }}>
+          {STOCK_DIVISION_TABS.map(st => {
+            const active = st.key === 'sale' || st.key === 'production' ? stockDivision === st.key : stockTab === st.key;
+            return (
+              <button
+                key={st.key}
+                onClick={() => setStockTab(st.key === 'sale' || st.key === 'production' ? `${st.key}.${divisionSubTab[st.key] ?? 'nomenclature'}` : st.key)}
+                style={{
+                  padding: '10px 16px', border: 'none',
+                  background: active ? 'var(--bg-hover)' : 'transparent',
+                  color: active ? '#007AFF' : 'var(--text-primary)',
+                  borderBottom: active ? '2px solid #007AFF' : '2px solid transparent',
+                  cursor: 'pointer', fontSize: 14, fontWeight: 500, borderRadius: '8px 8px 0 0',
+                }}
+              >
+                {st.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Под-вкладки активного контура: Номенклатура | Склад | Цены */}
+      {tab === 'stockgroup' && stockDivision && (
         <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-color)', marginBottom: 12, flexWrap: 'wrap' }}>
           {STOCK_TABS.map(st => (
             <button
               key={st.key}
-              onClick={() => setStockTab(st.key)}
+              onClick={() => { setDivisionSubTab(prev => ({ ...prev, [stockDivision]: st.key })); setStockTab(`${stockDivision}.${st.key}`); }}
               style={{
                 padding: '8px 14px', border: 'none',
-                background: stockTab === st.key ? 'var(--bg-hover)' : 'transparent',
-                color: stockTab === st.key ? '#007AFF' : 'var(--text-muted)',
-                borderBottom: stockTab === st.key ? '2px solid #007AFF' : '2px solid transparent',
+                background: effectiveTab === st.key ? 'var(--bg-hover)' : 'transparent',
+                color: effectiveTab === st.key ? '#007AFF' : 'var(--text-muted)',
+                borderBottom: effectiveTab === st.key ? '2px solid #007AFF' : '2px solid transparent',
                 cursor: 'pointer', fontSize: 13, fontWeight: 500, borderRadius: '8px 8px 0 0',
               }}
             >
@@ -1054,6 +1092,9 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
         />
       )}
 
+      {/* ===== Инвентаризация ===== */}
+      {effectiveTab === 'inventory' && <InventoryTab />}
+
       {/* ===== Статистика ===== */}
       {effectiveTab === 'stats' && (
         <div className='mobile-grid-1' style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(520px, 1fr))', gap: 16, alignItems: 'start' }}>
@@ -1354,7 +1395,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 
       {/* ===== Модалки ===== */}
       {productModal && (
-        <ProductModal product={productModal} categories={categories}
+        <ProductModal product={productModal} categories={categories} division={stockDivision ?? 'sale'}
           onClose={() => setProductModal(null)} onSaved={() => { setProductModal(null); load(); }} />
       )}
       {movementModal && (
@@ -1607,7 +1648,7 @@ const CRM_PLUGIN_FALLBACK: { key: string; label: string }[] = [
   { key: 'yandexMetrika', label: 'Яндекс.Метрика' },
 ];
 
-function ProductModal({ product, categories, onClose, onSaved }: { product: Product | 'new'; categories: ProductCategory[]; onClose: () => void; onSaved: () => void }) {
+function ProductModal({ product, categories, division, onClose, onSaved }: { product: Product | 'new'; categories: ProductCategory[]; division: 'sale' | 'production'; onClose: () => void; onSaved: () => void }) {
   const isNew = product === 'new';
   const [form, setForm] = useState<{ name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages: string[]; payLink: string; payLinkYear: string; crmRenewMonths: string; crmCameras: boolean; crmSubscriptions: boolean; crmAccounting: boolean; crmVideoNotes: boolean; crmCalls: boolean; crmIntegrations: string[]; sku: string; unit: string; barcode: string; weight: string; width: string; height: string; depth: string; brand: string; tnved: string; syncToVk: boolean; syncToOzon: boolean; syncToWb: boolean; onVitrine: boolean; isSubscription: boolean; description: string; tags: string[] }>({
     name: isNew ? '' : product.name,
@@ -1689,7 +1730,7 @@ function ProductModal({ product, categories, onClose, onSaved }: { product: Prod
     setSaving(true); setError('');
     try {
       const num = (v: string) => (v === '' ? null : Number(v));
-      const payload = { ...form, categoryId: categoryId || null, weight: num(form.weight), width: num(form.width), height: num(form.height), depth: num(form.depth), brand: form.brand.trim() || null, tnved: form.tnved.trim() || null, crmRenewMonths: form.crmRenewMonths === '' ? null : Number(form.crmRenewMonths) };
+      const payload = { ...form, division, categoryId: categoryId || null, weight: num(form.weight), width: num(form.width), height: num(form.height), depth: num(form.depth), brand: form.brand.trim() || null, tnved: form.tnved.trim() || null, crmRenewMonths: form.crmRenewMonths === '' ? null : Number(form.crmRenewMonths) };
       if (isNew) await api.products.create(payload);
       else await api.products.update(product.id, payload);
       onSaved();
@@ -3640,6 +3681,131 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+
+// ===== Вкладка «Инвентаризация» =====
+// Сравнение прихода/расхода за период (неделя/месяц) по контурам:
+// у каждого контура свой остаток в своей закупочной цене, между контурами — разница в количестве и цене.
+function InventoryTab() {
+  const [period, setPeriod] = useState<'week' | 'month'>('week');
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [totals, setTotals] = useState<{ sale: { qty: number; sum: number }; production: { qty: number; sum: number } }>({ sale: { qty: 0, sum: 0 }, production: { qty: 0, sum: 0 } });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  // Границы периода: неделя — последние 7 дней, месяц — текущий календарный месяц
+  const range = useMemo(() => {
+    const to = new Date();
+    const from = new Date();
+    if (period === 'week') from.setDate(to.getDate() - 6);
+    else from.setDate(1);
+    const f = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { from: f(from), to: f(to) };
+  }, [period]);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    api.products.inventory(range.from, range.to)
+      .then(d => { if (!alive) return; setItems(d.items); setTotals(d.totals); setError(''); })
+      .catch(e => { if (alive) setError(e.message || 'Ошибка загрузки'); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [range.from, range.to]);
+
+  const fmtDate = (iso: string) => iso.split('-').reverse().join('.');
+
+  const saleItems = useMemo(() => items.filter(i => i.division === 'sale'), [items]);
+  const prodItems = useMemo(() => items.filter(i => i.division === 'production'), [items]);
+  const diffQty = totals.sale.qty - totals.production.qty;
+  const diffSum = totals.sale.sum - totals.production.sum;
+  const hasAny = saleItems.length > 0 || prodItems.length > 0;
+
+  const segBtn = (active: boolean): React.CSSProperties => ({ padding: '6px 16px', borderRadius: 10, border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: active ? 500 : 400, background: active ? 'var(--bg-card)' : 'transparent', color: active ? 'var(--text-primary)' : 'var(--text-muted)', boxShadow: active ? '0 1px 3px rgba(0,0,0,0.12)' : 'none' });
+  const sumCard: React.CSSProperties = { flex: 1, minWidth: 200, border: '1px solid var(--border-color)', borderRadius: 10, padding: '12px 14px', background: 'var(--bg-card)' };
+  const sumTitle: React.CSSProperties = { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 };
+  const num = (v: number) => fmtMoney(Math.round(v * 100) / 100);
+  const signed = (v: number) => `${v > 0 ? '+' : ''}${num(v)}`;
+
+  const groupHeader = (label: string, color: string) => (
+    <tr>
+      <td colSpan={6} style={{ ...tdStyle, fontWeight: 600, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em', color, background: 'var(--bg-hover)' }}>{label}</td>
+    </tr>
+  );
+  const row = (i: InventoryItem) => (
+    <tr key={`${i.division}-${i.productId}`}>
+      <td style={tdStyle}>{i.name}</td>
+      <td style={{ ...tdStyle, textAlign: 'right' }}>{num(i.incomeQty)} {i.unit}</td>
+      <td style={{ ...tdStyle, textAlign: 'right' }}>{num(i.outcomeQty)} {i.unit}</td>
+      <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 500 }}>{num(i.remainderQty)} {i.unit}</td>
+      <td style={{ ...tdStyle, textAlign: 'right' }}>{i.purchasePrice ? `${num(i.purchasePrice)} ₽` : '—'}</td>
+      <td style={{ ...tdStyle, textAlign: 'right', fontWeight: 500, color: i.sum < 0 ? '#ff3b30' : undefined }}>{num(i.sum)} ₽</td>
+    </tr>
+  );
+  const totalRow = (label: string, qty: number, sum: number, unit = 'шт') => (
+    <tr style={{ background: 'var(--bg-hover)', fontWeight: 600 }}>
+      <td style={tdStyle}>{label}</td>
+      <td colSpan={2} style={tdStyle} />
+      <td style={{ ...tdStyle, textAlign: 'right' }}>{num(qty)} {unit}</td>
+      <td style={tdStyle} />
+      <td style={{ ...tdStyle, textAlign: 'right', color: sum < 0 ? '#ff3b30' : undefined }}>{num(sum)} ₽</td>
+    </tr>
+  );
+
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'inline-flex', background: 'var(--bg-hover)', borderRadius: 12, padding: 3 }}>
+          <button onClick={() => setPeriod('week')} style={segBtn(period === 'week')}>Неделя</button>
+          <button onClick={() => setPeriod('month')} style={segBtn(period === 'month')}>Месяц</button>
+        </div>
+        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{fmtDate(range.from)} — {fmtDate(range.to)}</span>
+        <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 'auto' }}>Остаток = Приход − Расход · оценка в закупочной цене контура</span>
+      </div>
+
+      <div style={{ display: 'flex', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
+        <div style={sumCard}>
+          <div style={sumTitle}>Реализация — остаток</div>
+          <div style={{ fontSize: 17, fontWeight: 600 }}>{num(totals.sale.qty)} шт · {num(totals.sale.sum)} ₽</div>
+        </div>
+        <div style={sumCard}>
+          <div style={sumTitle}>Производство — остаток</div>
+          <div style={{ fontSize: 17, fontWeight: 600 }}>{num(totals.production.qty)} шт · {num(totals.production.sum)} ₽</div>
+        </div>
+        <div style={{ ...sumCard, borderColor: '#ffd9a8' }}>
+          <div style={sumTitle}>Разница (Р − П)</div>
+          <div style={{ fontSize: 17, fontWeight: 600, color: diffSum < 0 ? '#ff3b30' : '#34c759' }}>{signed(diffQty)} шт · {signed(diffSum)} ₽</div>
+        </div>
+      </div>
+
+      {error && <div style={{ color: '#ff3b30', marginBottom: 12 }}>{error}</div>}
+      {loading && <div style={{ padding: 12, color: 'var(--text-muted)' }}>Загрузка...</div>}
+      {!loading && !error && !hasAny && (
+        <div style={{ padding: 16, color: 'var(--text-muted)', fontSize: 14 }}>Нет движений за выбранный период.</div>
+      )}
+      {!loading && hasAny && (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr>
+                <th style={thStyle}>Товар</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Приход</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Расход</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Остаток</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Закупочная</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>Сумма остатка</th>
+              </tr>
+            </thead>
+            <tbody>
+              {saleItems.length > 0 && (<>{groupHeader('Реализация', '#007AFF')}{saleItems.map(row)}{totalRow('Итого: реализация', totals.sale.qty, totals.sale.sum)}</>)}
+              {prodItems.length > 0 && (<>{groupHeader('Производство', '#7b61ff')}{prodItems.map(row)}{totalRow('Итого: производство', totals.production.qty, totals.production.sum)}</>)}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

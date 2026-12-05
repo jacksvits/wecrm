@@ -431,6 +431,80 @@ router.delete('/meta/price-types/:id', async (req, res) => {
  * История складских движений с фильтром по дате и пагинацией («Показать ещё»).
  * Возвращает { items, total } — total нужен виджету для кнопки «Показать ещё».
  */
+/**
+ * GET /api/products/meta/inventory?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
+ * Инвентаризация за период по обоим контурам (реализация / производство).
+ * По каждому товару: приход и расход за период, остаток = приход − расход,
+ * закупочная цена (цена последнего прихода за период, иначе последнего прихода вообще),
+ * сумма остатка в закупочной цене контура. Итоги считаются отдельно по контурам.
+ */
+router.get('/meta/inventory', async (req, res) => {
+  try {
+    const { dateFrom, dateTo } = req.query;
+    if (!dateFrom || !dateTo) return res.status(400).json({ error: 'Укажите dateFrom и dateTo' });
+    const from = new Date(`${dateFrom}T00:00:00.000`);
+    const to = new Date(`${dateTo}T23:59:59.999`);
+    const products = await prisma.product.findMany({
+      where: { division: { in: ['sale', 'production'] } },
+      select: { id: true, name: true, unit: true, division: true, stocks: { select: { quantity: true } } },
+      orderBy: { name: 'asc' },
+    });
+    const emptyTotals = () => ({ sale: { qty: 0, sum: 0 }, production: { qty: 0, sum: 0 } });
+    if (!products.length) return res.json({ items: [], totals: emptyTotals() });
+    const ids = products.map(p => p.id);
+    const movements = await prisma.stockMovement.findMany({
+      where: { productId: { in: ids }, date: { gte: from, lte: to }, type: { in: ['income', 'outcome'] } },
+      select: { productId: true, type: true, quantity: true, price: true, date: true },
+      orderBy: { date: 'asc' },
+    });
+    // цена последнего прихода с указанной ценой (вне периода — запасной вариант)
+    const lastIncomeEver = await prisma.stockMovement.findMany({
+      where: { productId: { in: ids }, type: 'income', price: { not: null } },
+      select: { productId: true, price: true },
+      orderBy: { date: 'desc' },
+      distinct: ['productId'],
+    });
+    const fallbackPrice = new Map<string, number>();
+    for (const m of lastIncomeEver) if (m.price != null) fallbackPrice.set(m.productId, m.price);
+    const agg = new Map<string, { income: number; outcome: number; lastPrice: number | null; lastDate: Date | null }>();
+    for (const m of movements) {
+      const a = agg.get(m.productId) ?? { income: 0, outcome: 0, lastPrice: null, lastDate: null };
+      if (m.type === 'income') {
+        a.income += m.quantity;
+        if (m.price != null && (a.lastDate === null || m.date > a.lastDate)) { a.lastPrice = m.price; a.lastDate = m.date; }
+      } else {
+        a.outcome += m.quantity;
+      }
+      agg.set(m.productId, a);
+    }
+    const items: any[] = [];
+    const totals = emptyTotals();
+    for (const p of products) {
+      const a = agg.get(p.id);
+      const income = a?.income ?? 0;
+      const outcome = a?.outcome ?? 0;
+      const remainder = income - outcome;
+      const purchase = (a?.lastPrice ?? fallbackPrice.get(p.id)) ?? 0;
+      const sum = remainder * purchase;
+      const division = p.division === 'production' ? 'production' : 'sale';
+      totals[division].qty += remainder;
+      totals[division].sum += sum;
+      // позиции без движений за период не показываем — иначе таблица засорена нулями
+      if (!a) continue;
+      items.push({
+        productId: p.id, name: p.name, unit: p.unit, division,
+        incomeQty: income, outcomeQty: outcome, remainderQty: remainder,
+        purchasePrice: purchase, sum,
+        currentQty: (p.stocks || []).reduce((s, b) => s + b.quantity, 0),
+      });
+    }
+    res.json({ items, totals });
+  } catch (err: any) {
+    console.error('[products:inventory]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get('/meta/movements', async (req, res) => {
   try {
     const { productId, warehouseId, dateFrom, dateTo } = req.query;
@@ -821,8 +895,11 @@ router.delete('/meta/categories/:id', async (req, res) => {
  */
 router.get('/', async (req, res) => {
   try {
-    const { q, categoryId, noCategory, kind } = req.query;
+    const { q, categoryId, noCategory, kind, division } = req.query;
     const where: any = {};
+    // Контур складского учёта: sale (реализация) | production (производство).
+    // Без параметра — все товары (совместимость с остальными экранами).
+    if (division === 'sale' || division === 'production') where.division = division;
     if (q) {
       const s = q as string;
       where.OR = [
@@ -869,7 +946,7 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, kind, syncToVk, syncToOzon, syncToWb, onVitrine, isSubscription, categoryId, tags } = req.body;
+    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, kind, syncToVk, syncToOzon, syncToWb, onVitrine, isSubscription, categoryId, tags, division } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
     const productKind = ['service', 'crm_subscription'].includes(kind) ? kind : 'product';
     // Категория из дерева 1С (группы/виды номенклатуры)
@@ -887,6 +964,8 @@ router.post('/', async (req, res) => {
       data: {
         article,
         source: 'system',
+        // Контур складского учёта: только sale | production
+        division: division === 'production' ? 'production' : 'sale',
         name: name.trim(),
         sku: sku?.trim() || null,
         kind: productKind,
