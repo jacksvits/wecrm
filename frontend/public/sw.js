@@ -12,24 +12,39 @@ self.addEventListener('message', (event) => {
     chatState.focused = !!msg.focused;
   }
 });
+// Медиа (звуки icq-message.mp3 / new-task.mp3, splash.mp4) намеренно НЕ кешируются
+// в SW: запросы к ним проходят мимо (см. fetch-обработчик). Медиа-потоки режутся
+// на Range/Partial Content (206) — прокси, iOS Safari и некоторые браузерные
+// расширения — а Cache API отказывается принимать 206. Это роняло install целиком
+// (cache.addAll атомарно падает от одного 206) и превращало сбои fetch внутри SW
+// в ERR_FAILED у страницы. Кешированием медиа занимается браузер/nginx.
 const STATIC_ASSETS = [
   '/manifest.json',
   '/favicon.ico',
   '/apple-touch-icon.png',
   '/icon-192x192.png',
   '/icon-512x512.png',
-  '/icq-message.mp3',
-  '/new-task.mp3',
-  // Примечание: /splash.mp4 намеренно НЕ кешируется в SW — медиа-запросы с Range
-  // некорректно обрабатываются Cache API в iOS Safari. Видео кешируется nginx (1 неделя).
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(STATIC_ASSETS))
-      .catch((err) => console.error('[SW] Install cache failed:', err))
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    // Кладём по одному: сбой/не-200 у одного ассета не должен ронять install
+    // (addAll отклонял весь промис из-за одного 206 — SW оставался старым).
+    // Cache API не принимает Partial Content — кладём только полные ответы 200.
+    for (const url of STATIC_ASSETS) {
+      try {
+        const res = await fetch(url, { cache: 'no-cache' });
+        if (res && res.status === 200) {
+          await cache.put(url, res);
+        } else {
+          console.warn('[SW] precache skip (status ' + (res && res.status) + '):', url);
+        }
+      } catch (e) {
+        console.warn('[SW] precache failed:', url, e && e.message);
+      }
+    }
+  })());
   self.skipWaiting();
 });
 
@@ -136,6 +151,14 @@ self.addEventListener('fetch', (event) => {
   // которые ломаются при отдаче полного ответа из Cache API (iOS Safari).
   // Кешированием занимается nginx (Cache-Control: public, max-age=604800).
   if (url.pathname === '/splash.mp4') {
+    return;
+  }
+
+  // Аудио (звуки уведомлений и пользовательские из /uploads/sounds/) — обходим SW.
+  // Медиа-потоки нередко приходят с 206 Partial Content (прокси/расширения), а
+  // сбой fetch внутри SW иначе превращается в ERR_FAILED у Audio-элемента
+  // и NotSupportedError в плеере. Звуки и так грузятся браузером с сервера.
+  if (event.request.destination === 'audio' || url.pathname.match(/\.(mp3|wav|ogg|m4a)(\?|$)/i)) {
     return;
   }
 
