@@ -888,6 +888,19 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           {selected.size > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, padding: '8px 12px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 14, fontWeight: 600 }}>Выбрано: {selected.size}</span>
+              {/* Объединение в аналоги: общий остаток = наибольший из выбранных */}
+              {selected.size >= 2 && (
+                <button onClick={async () => {
+                  if (!confirm(`Объединить ${selected.size} выбранных позиций в группу аналогов?\nОстанется общий остаток — наибольший из выбранных; собственные остатки остальных спишутся.`)) return;
+                  setBulkBusy(true);
+                  try {
+                    const res = await api.products.analogs.merge([...selected]);
+                    alert(`Объединено. Общий остаток группы: ${res.keptQty} шт.`);
+                    setSelected(new Set()); load();
+                  } catch (e: any) { alert(e.message || 'Ошибка'); }
+                  finally { setBulkBusy(false); }
+                }} disabled={bulkBusy} style={btnPrimary}>Объединить</button>
+              )}
               <select value={bulkCat} onChange={e => setBulkCat(e.target.value)} style={{ ...inputStyle, maxWidth: 280 }}>
                 <option value="">— Без категории —</option>
                 {categoryOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}

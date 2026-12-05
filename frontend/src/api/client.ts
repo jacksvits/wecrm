@@ -414,6 +414,8 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       get: (productId: string): Promise<AnalogGroupInfo> => fetchApi(`/api/products/analogs/${productId}`),
       link: (productId: string, analogId: string, resetBalance = false): Promise<{ groupId: string }> => fetchApi('/api/products/analogs/link', { method: 'POST', body: JSON.stringify({ productId, analogId, resetBalance }) }),
       unlink: (productId: string): Promise<{ ok: boolean }> => fetchApi(`/api/products/analogs/${productId}`, { method: 'DELETE' }),
+      // Объединить карточки в группу аналогов: общий остаток = наибольший из выбранных
+      merge: (ids: string[]): Promise<{ groupId: string; stockProductId: string; keptQty: number }> => fetchApi('/api/products/analogs/merge', { method: 'POST', body: JSON.stringify({ ids }) }),
     },
     // Сборка / разборка изделия в контуре «Производство»
     assemble: (data: { kind: 'assemble' | 'disassemble'; productId: string; quantity: number; warehouseId: string; date?: string; components: { productId: string; quantity: number }[] }) => fetchApi('/api/products/assemble', { method: 'POST', body: JSON.stringify(data) }),

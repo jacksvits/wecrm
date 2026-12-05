@@ -1181,6 +1181,73 @@ router.post('/analogs/link', async (req, res) => {
   }
 });
 
+// POST /api/products/analogs/merge { ids: string[] } — объединить карточки в группу аналогов.
+// Общий остаток = наибольший из выбранных (держатель), остальные собственные остатки списываются.
+router.post('/analogs/merge', async (req, res) => {
+  try {
+    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.filter((x: any) => typeof x === 'string') : [];
+    if (ids.length < 2) return res.status(400).json({ error: 'Выберите хотя бы две позиции' });
+    const products = await prisma.product.findMany({ where: { id: { in: ids } } });
+    if (products.length !== ids.length) return res.status(404).json({ error: 'Не все товары найдены' });
+    if (products.some(p => p.analogGroupId)) {
+      return res.status(400).json({ error: 'Среди выбранных есть карточки, уже состоящие в группах аналогов — сначала отвяжите их' });
+    }
+    if (new Set(products.map(p => p.division)).size > 1) {
+      return res.status(400).json({ error: 'Объединять можно только позиции одного контура (Реализация или Производство)' });
+    }
+
+    // Собственные остатки каждой карточки
+    const balances = await prisma.stockBalance.findMany({ where: { productId: { in: ids } } });
+    const qtyById = new Map<string, number>(ids.map(id => [id, 0]));
+    for (const b of balances) qtyById.set(b.productId, (qtyById.get(b.productId) || 0) + b.quantity);
+
+    // Держатель — карточка с наибольшим остатком (при равенстве — первая выбранная)
+    let holderId = ids[0];
+    for (const id of ids) {
+      if ((qtyById.get(id) || 0) > (qtyById.get(holderId) || 0)) holderId = id;
+    }
+    const keptQty = qtyById.get(holderId) || 0;
+
+    const group = await prisma.$transaction(async (tx) => {
+      const g = await tx.productAnalogGroup.create({ data: { stockProductId: holderId } });
+      for (const p of products) {
+        // Остатки не-держателей списываем — остаётся только наибольший (общий)
+        if (p.id !== holderId) {
+          const pBalances = balances.filter(b => b.productId === p.id && b.quantity > 0);
+          if (pBalances.length) {
+            const lastIncome = await tx.stockMovement.findFirst({
+              where: { productId: p.id, type: 'income', price: { not: null } },
+              orderBy: { date: 'desc' },
+              select: { price: true },
+            });
+            for (const b of pBalances) {
+              await tx.stockMovement.create({
+                data: {
+                  productId: p.id, warehouseId: b.warehouseId, type: 'outcome',
+                  quantity: b.quantity, price: lastIncome?.price ?? null,
+                  comment: 'Объединение в аналоги: сброс собственного остатка',
+                  userId: (req as any).user.id,
+                },
+              });
+              await tx.stockBalance.update({
+                where: { productId_warehouseId: { productId: p.id, warehouseId: b.warehouseId } },
+                data: { quantity: 0 },
+              });
+            }
+          }
+        }
+        await tx.product.update({ where: { id: p.id }, data: { analogGroupId: g.id } });
+      }
+      return g;
+    });
+
+    res.status(201).json({ groupId: group.id, stockProductId: holderId, keptQty });
+  } catch (err: any) {
+    console.error('[products:analogs:merge]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // DELETE /api/products/analogs/:productId — отвязать карточку от группы
 router.delete('/analogs/:productId', async (req, res) => {
   try {
