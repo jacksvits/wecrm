@@ -357,6 +357,22 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Контакты и эквайринг — только для авторизованных (публичная витрина /vitrine работает без них).
+  // Скрытые типы контактов бэкенд исключает по умолчанию (includeHidden не передаём).
+  useEffect(() => {
+    if (!user) return;
+    api.contacts.list('kind=contact').then((list: any) => setContacts(Array.isArray(list) ? list : [])).catch(() => {});
+    api.tochkaAcquiring.get().then((s: any) => setTochkaActive(!!s.isActive)).catch(() => {});
+  }, [user]);
+
+  // Контакты могут догрузиться после открытия панели резерва —
+  // тогда подставляем имя выбранного заказчика (контакта задачи) в строку поиска
+  useEffect(() => {
+    if (reserveOpen && reserveContactId && !reserveContactQuery && contacts.length) {
+      setReserveContactQuery(contacts.find((c: any) => c.id === reserveContactId)?.name || '');
+    }
+  }, [contacts, reserveOpen]);
+
   const filteredReserveContacts = contacts.filter((c: any) => {
     if (!reserveContactQuery.trim()) return true;
     const q = reserveContactQuery.toLowerCase();
@@ -389,11 +405,6 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     };
     load();
     return () => { cancelled = true; };
-    // Контакты и эквайринг — только для авторизованных (публичная витрина /vitrine работает без них)
-    if (user) {
-      api.contacts.list('kind=contact').then(setContacts).catch(() => {});
-      api.tochkaAcquiring.get().then((s: any) => setTochkaActive(!!s.isActive)).catch(() => {});
-    }
     api.products.vitrineCategories()
       .then((cats) => {
         setCategories(cats);
