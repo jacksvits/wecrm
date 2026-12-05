@@ -1599,6 +1599,24 @@ export function TaskList() {
             {viewBtn("kanban", "Канбан", "▦")}{" "}
             {viewBtn("calendar", "Календарь", "📅")}{" "}
           </div>{" "}
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            title="Сортировка задач"
+            style={{
+              padding: "6px 12px",
+              borderRadius: 12,
+              border: "1px solid var(--border-color)",
+              background: "var(--bg-hover)",
+              color: "var(--text-primary)",
+              fontSize: 14,
+            }}
+          >
+            <option value="createdAt">По дате создания</option>
+            <option value="lastMessage">По последнему сообщению</option>
+            <option value="dueDate">По сроку</option>
+            <option value="priority">По приоритету</option>
+          </select>{" "}
           {!isGuest && (
             <button
               className="btn-action"
