@@ -15,7 +15,7 @@ interface VitrineCard {
   image: any;
 }
 
-export function Vitrine({ search = '', embedded = false }: { search?: string; embedded?: boolean }) {
+export function Vitrine({ search = '', embedded = false, taskContactId }: { search?: string; embedded?: boolean; taskContactId?: string }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
@@ -86,12 +86,21 @@ export function Vitrine({ search = '', embedded = false }: { search?: string; em
     setSaveError("");
     setSaveOk("");
     setPaymentMethod("postpone");
+    // Заказчик по умолчанию — контакт задачи (сотрудник может сменить поиском)
+    setReserveContactId(taskContactId || '');
+    setReserveContactQuery(taskContactId ? (contacts.find((c: any) => c.id === taskContactId)?.name || '') : '');
     setReserveOpen(true);
   };
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [contacts, setContacts] = useState<any[]>([]);
+  // Заказчик резерва: сотрудник может выбрать контрагента через поиск контакта
+  // (по умолчанию — контакт задачи, если витрина открыта внутри задачи)
+  const [reserveContactId, setReserveContactId] = useState('');
+  const [reserveContactQuery, setReserveContactQuery] = useState('');
+  const [showReserveContactDd, setShowReserveContactDd] = useState(false);
+  const reserveContactDdRef = useRef<HTMLDivElement>(null);
   // Подробная информация о товаре (открывается по нажатию на карточку)
   const [details, setDetails] = useState<Product | null>(null);
   // Информация о складе (карточка товара): карта, адрес, график, телефон
@@ -328,7 +337,7 @@ export function Vitrine({ search = '', embedded = false }: { search?: string; em
 
   // Открытие резерв-листа по событию из шапки страницы «Товары»
   useEffect(() => {
-    const h = () => { setSaveError(''); setSaveOk(''); setPaymentMethod('postpone'); setReserveOpen(true); };
+    const h = () => { setSaveError(''); setSaveOk(''); setPaymentMethod('postpone'); setReserveContactId(taskContactId || ''); setReserveContactQuery(taskContactId ? (contacts.find((c: any) => c.id === taskContactId)?.name || '') : ''); setReserveOpen(true); };
     window.addEventListener('wecrm:open-reserve', h);
     return () => window.removeEventListener('wecrm:open-reserve', h);
   }, []);
@@ -336,6 +345,29 @@ export function Vitrine({ search = '', embedded = false }: { search?: string; em
   const { user } = useAuth();
   // Роль «Пользователь»: резерв оформляется на себя — контакт не выбирается
   const isUserRole = (user as any)?.role === 'user';
+
+  // Закрывать выпадающий список контактов резерва при клике вне него
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (reserveContactDdRef.current && !reserveContactDdRef.current.contains(event.target as Node)) {
+        setShowReserveContactDd(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const filteredReserveContacts = contacts.filter((c: any) => {
+    if (!reserveContactQuery.trim()) return true;
+    const q = reserveContactQuery.toLowerCase();
+    return (
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q) ||
+      (c.phone || '').toLowerCase().includes(q) ||
+      (c.emails || []).some((e: string) => e.toLowerCase().includes(q)) ||
+      (c.phones || []).some((p: string) => p.toLowerCase().includes(q))
+    );
+  });
 
   useEffect(() => {
     // Автоповтор при сетевых сбоях (например, окно перезапуска контейнеров
@@ -702,6 +734,7 @@ export function Vitrine({ search = '', embedded = false }: { search?: string; em
     try {
       const r: any = await api.reservations.create({
         // контрагент не передаём — backend подставит личный контакт автора (ФИО пользователя)
+        ...(!isUserRole && reserveContactId ? { contactId: reserveContactId } : {}),
         paymentMethod,
         comment: reserveComment,
         items: reserveList.map((i) => ({ productId: i.productId, quantity: i.quantity, price: effPrice(i) })),
@@ -1491,7 +1524,38 @@ export function Vitrine({ search = '', embedded = false }: { search?: string; em
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Заказчик</span>
-                <input value={user?.name || ''} readOnly title="Заказ оформляется на вас — ваше ФИО будет указано как контрагент" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-hover)', color: 'var(--text-primary)', fontSize: 14, outline: 'none', boxSizing: 'border-box' }} />
+                {isUserRole ? (
+                  <input value={user?.name || ''} readOnly title="Заказ оформляется на вас — ваше ФИО будет указано как контрагент" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-hover)', color: 'var(--text-primary)', fontSize: 14, outline: 'none', boxSizing: 'border-box' }} />
+                ) : (
+                  <div ref={reserveContactDdRef} style={{ position: 'relative' }}>
+                    <input value={reserveContactQuery} placeholder="Поиск контакта..."
+                      onChange={(e) => { setReserveContactQuery(e.target.value); setShowReserveContactDd(true); if (!e.target.value) setReserveContactId(''); }}
+                      onFocus={() => setShowReserveContactDd(true)}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, outline: 'none', boxSizing: 'border-box' }} />
+                    {reserveContactId && (
+                      <div style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+                        Выбрано: {contacts.find((c: any) => c.id === reserveContactId)?.name || '—'}
+                      </div>
+                    )}
+                    {showReserveContactDd && (
+                      <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, maxHeight: 200, overflow: 'auto', zIndex: 300, boxShadow: '0 4px 20px rgba(0,0,0,0.1)' }}>
+                        {filteredReserveContacts.length === 0 ? (
+                          <div style={{ padding: 10, fontSize: 13, color: 'var(--text-muted)' }}>Ничего не найдено</div>
+                        ) : (
+                          filteredReserveContacts.map((c: any) => (
+                            <div key={c.id}
+                              onMouseDown={(e) => { e.preventDefault(); setReserveContactId(c.id); setReserveContactQuery(c.name); setShowReserveContactDd(false); }}
+                              onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-hover)'; }}
+                              onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                              style={{ padding: '8px 10px', cursor: 'pointer', fontSize: 13, color: 'var(--text-primary)' }}>
+                              {c.name}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Способ оплаты</span>

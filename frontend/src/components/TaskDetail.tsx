@@ -3629,7 +3629,7 @@ export function TaskDetail() {
               </button>
             </div>
             <div className="task-vitrine-body">
-              <Vitrine embedded />
+              <Vitrine embedded taskContactId={task?.contact?.id || undefined} />
             </div>
           </div>
         </div>
