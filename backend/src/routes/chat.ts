@@ -748,13 +748,15 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
     const isAdmin = req.user?.role === 'admin';
     const canEdit = chat.createdById === req.user!.id || req.user?.canAccessSupportChat === true;
     const canAvatar = chat.createdById === req.user!.id || isAdmin;
+    // Состав группы может менять любой её участник (не только создатель/поддержка)
+    const canEditMembers = chat.type === 'group' && chat.members.some((m: any) => m.userId === req.user!.id);
     // Общий чат редактируется только администратором и только аватаром; поддержку нельзя редактировать
     const body0 = (req.body || {}) as any;
     const onlyAvatar = body0.avatar !== undefined && !body0.title && !(body0.addMemberIds?.length) && !(body0.removeMemberIds?.length);
     if (chat.type === 'support' || (chat.type === 'global' && !(onlyAvatar && isAdmin))) {
       return res.status(400).json({ error: 'Этот чат нельзя редактировать' });
     }
-    if (!canEdit && !canAvatar) return res.status(403).json({ error: 'Редактировать может создатель чата или администратор' });
+    if (!canEdit && !canAvatar && !canEditMembers) return res.status(403).json({ error: 'Редактировать может создатель чата или администратор' });
 
     const { title, avatar, addMemberIds, removeMemberIds } = z.object({
       title: z.string().min(1).max(60).optional(),
@@ -776,12 +778,21 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
       });
     }
     if (removeMemberIds?.length) {
-      await prisma.chatMember.deleteMany({
-        where: { chatId: chat.id, userId: { in: removeMemberIds.filter(id => id !== chat.createdById) } },
-      });
+      // Создателя удалить нельзя; группу нельзя опустошить — должен остаться хотя бы один участник
+      const removable = removeMemberIds.filter(id => id !== chat.createdById);
+      if (removable.length >= chat.members.length) {
+        return res.status(400).json({ error: 'Нельзя удалить всех участников группы' });
+      }
+      if (removable.length) {
+        await prisma.chatMember.deleteMany({
+          where: { chatId: chat.id, userId: { in: removable } },
+        });
+      }
     }
     const memberIds = (await prisma.chatMember.findMany({ where: { chatId: chat.id }, select: { userId: true } })).map(m => m.userId);
-    broadcastToUsers('chat', memberIds, { action: 'chats_changed' });
+    // Удалённым участникам тоже шлём событие — у них чат должен исчезнуть из списка
+    const removedIds = (removeMemberIds || []).filter(id => id !== chat.createdById);
+    broadcastToUsers('chat', [...new Set([...memberIds, ...removedIds])], { action: 'chats_changed' });
     res.json(await chatSummary(chat.id, req.user!.id));
   } catch (err: any) {
     res.status(400).json({ error: err.message });

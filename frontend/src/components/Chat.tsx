@@ -87,6 +87,8 @@ export function Chat() {
   // Модалка чата: вкладки «Пользователи» / «Файлы» (клик по картинке чата в шапке)
   const [chatFilesOpen, setChatFilesOpen] = useState(false);
   const [chatFilesTab, setChatFilesTab] = useState<'users' | 'files'>('users');
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [memberSearch, setMemberSearch] = useState('');
   const [chatFiles, setChatFiles] = useState<any[] | null>(null);
   // Полные данные пользователей (должность, lastActiveAt) для вкладки «Пользователи»
   const [usersMap, setUsersMap] = useState<Record<string, any>>({});
@@ -351,6 +353,34 @@ export function Chat() {
 
   const visibleChats = chats.filter(c => c.type === 'support' ? allowSupport : (allowGeneral || (c.type === 'direct' && c.peerIsStaff === true)));
   const selected = visibleChats.find(c => c.id === selectedId) || null;
+
+  // Добавление/удаление участников группы (право имеет любой её участник)
+  const addMember = async (userId: string) => {
+    if (!selected) return;
+    try {
+      await api.chat.updateChat(selected.id, { addMemberIds: [userId] });
+      setAddMemberOpen(false);
+      setMemberSearch('');
+      await loadChats();
+    } catch (e: any) {
+      alert(e.message || 'Не удалось добавить участника');
+    }
+  };
+  const removeMember = async (userId: string, name: string) => {
+    if (!selected) return;
+    if (!window.confirm(`Удалить ${name} из группы?`)) return;
+    try {
+      await api.chat.updateChat(selected.id, { removeMemberIds: [userId] });
+      await loadChats();
+    } catch (e: any) {
+      alert(e.message || 'Не удалось удалить участника');
+    }
+  };
+  // Кандидаты на добавление: все пользователи, кроме уже состоящих в группе
+  const memberCandidates = (users || []).filter((u) =>
+    selected && !(selected.members || []).some((m: any) => (m.user?.id || m.userId) === u.id) &&
+    (!memberSearch || u.name.toLowerCase().includes(memberSearch.toLowerCase()))
+  );
 
   const previewText = (chat: ChatSummary): string => {
     const m = chat.lastMessage;
@@ -750,6 +780,42 @@ export function Chat() {
               <button onClick={() => setChatFilesOpen(false)} title='Закрыть' style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: 4, marginBottom: 8 }}>✕</button>
             </div>
             <div style={{ overflowY: 'auto', padding: 8, minHeight: 180 }}>
+              {chatFilesTab === 'users' && selected?.type === 'group' && (
+                <div style={{ margin: '0 0 6px' }}>
+                  {!addMemberOpen ? (
+                    <button
+                      type='button'
+                      onClick={() => setAddMemberOpen(true)}
+                      style={{ padding: '5px 10px', borderRadius: 8, border: '1px dashed var(--border-color)', background: 'transparent', color: 'var(--text-secondary)', fontSize: 12, cursor: 'pointer', width: '100%' }}
+                    >+ Добавить участника</button>
+                  ) : (
+                    <div style={{ border: '1px solid var(--border-color)', borderRadius: 8, padding: 6 }}>
+                      <input
+                        autoFocus
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                        placeholder='Поиск по имени…'
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)', fontSize: 13, outline: 'none' }}
+                      />
+                      <div style={{ maxHeight: 180, overflowY: 'auto', marginTop: 4 }}>
+                        {memberCandidates.length === 0 && (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 2px' }}>Все пользователи уже в группе</div>
+                        )}
+                        {memberCandidates.map((u) => (
+                          <div
+                            key={u.id}
+                            onClick={() => addMember(u.id)}
+                            style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 2px', cursor: 'pointer', borderRadius: 6 }}
+                          >
+                            <Avatar name={u.name} avatar={u.avatar} size={28} />
+                            <div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               {chatFilesTab === 'users' ? (
                 (() => {
                   const members = (selected.members || []).filter(m => m.user.id !== user?.id);
@@ -787,6 +853,14 @@ export function Chat() {
                             <div style={{ fontSize: 11, color: online ? '#4cd964' : 'var(--text-muted)', flexShrink: 0 }}>
                               {online ? 'онлайн' : formatLastSeen(u.lastActiveAt || userActivity[m.user.id])}
                             </div>
+                            {selected?.type === 'group' && (
+                              <button
+                                type='button'
+                                title='Удалить из группы'
+                                onClick={() => removeMember(m.user.id, m.user.name)}
+                                style={{ padding: '2px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-muted)', fontSize: 12, cursor: 'pointer', flexShrink: 0 }}
+                              >✕</button>
+                            )}
                           </div>
                         );
                       }),
