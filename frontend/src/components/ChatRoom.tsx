@@ -1020,11 +1020,11 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           )}
         </div>
         {/* Эмодзи/стикеры — кнопка слева от микрофона */}
-        <div style={{ position: 'relative' }}>
+        <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
           {emojiOpen && <div style={{ position: 'fixed', inset: 0, zIndex: 1299 }} onClick={() => setEmojiOpen(false)} />}
           <button onClick={() => setEmojiOpen(v => !v)} title='Эмодзи и стикеры'
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px', color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>
-            <svg width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' strokeLinejoin='round'>
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-color)' }}>
+            <svg width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' strokeLinejoin='round'>
               <circle cx='12' cy='12' r='9' />
               <path d='M8.5 14.2c.9 1.1 2.1 1.7 3.5 1.7s2.6-.6 3.5-1.7' />
               <path d='M9 9.6h.01M15 9.6h.01' />
@@ -1042,18 +1042,18 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
           )}
         </div>
         <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 4px', color: recording ? '#ff3b30' : 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}>
+          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, width: recording ? 'auto' : 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: recording ? '#ff3b30' : 'var(--accent-color)' }}>
           {recording ? <span style={{ fontSize: 14, whiteSpace: 'nowrap' }}>⏺ {recordingSec}с</span> : <IconMic />}
         </button>
         <button title='Видеокружок' onClick={() => setVideoReplyFor({ id: 'new' } as ChatMessage)}
-          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px 0 4px', color: 'var(--accent-color)', display: 'inline-flex', alignItems: 'center' }}><IconVideoNote /></button>
+          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-color)' }}><IconVideoNote /></button>
         <button onClick={() => (editing ? handleEditSave() : doSend())}
           disabled={sending || uploading || (!text.trim() && !pendingAttachments.length && !pollComposer)}
           title={editing ? 'Сохранить' : 'Отправить'}
           style={{
             background: 'none', border: 'none', cursor: 'pointer',
-            color: 'var(--accent-color)', flexShrink: 0, padding: '0 4px',
-            display: 'inline-flex', alignItems: 'center',
+            color: 'var(--accent-color)', flexShrink: 0, padding: 0, width: 32, height: 32,
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             opacity: sending || uploading ? 0.5 : 1,
           }}>
           <IconSend />
