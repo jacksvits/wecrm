@@ -72,14 +72,54 @@ export class VkCommunityWorker {
         // выставлен vkMessageId (см. routes/comments.ts, lib/handler-messages.ts)
         const messages = history.items
           .sort((a: VkMessage, b: VkMessage) => a.id - b.id);
+        const maxId = messages[messages.length - 1].id;
+
+        // Вотермарк диалога: старше него — старая переписка, НЕ импортируем.
+        // Раньше воркер грузил все 50 сообщений истории — при первом контакте
+        // с новым клиентом вся старая переписка превращалась в новые
+        // комментарии и заваливала уведомлениями
+        let lastId: number | null = null;
+        const state = await prisma.vkPeerState.findUnique({
+          where: { groupId_peerId: { groupId: this.settings.groupId, peerId } },
+        });
+        if (state) {
+          lastId = state.lastMessageId;
+        } else {
+          // Первый контакт с диалогом: вотермарк = максимум уже импортированного
+          // vk_message_id по задачам/комментариям собеседника (покрывает
+          // диалоги, ранее созданные webhook'ом Callback API)
+          const peerTasks = await prisma.task.findMany({
+            where: { vkGroupId: this.settings.groupId, vkPeerId: peerId },
+            select: { id: true, vkMessageId: true },
+          });
+          const taskIds = peerTasks.map(t => t.id);
+          const maxComment = taskIds.length
+            ? (await prisma.comment.aggregate({
+                where: { taskId: { in: taskIds }, vkMessageId: { not: null } },
+                _max: { vkMessageId: true },
+              }))._max.vkMessageId
+            : null;
+          const maxTask = peerTasks.reduce((m, t) => Math.max(m, t.vkMessageId ?? 0), 0);
+          const dbMax = Math.max(maxComment ?? 0, maxTask);
+          // Диалога в CRM нет вообще — берём ТОЛЬКО самое свежее сообщение
+          // как точку входа; вся старая история остаётся неимпортированной
+          lastId = dbMax > 0 ? dbMax : maxId - 1;
+        }
 
         for (const msg of messages) {
+          if (msg.id <= lastId) continue;
           try {
             await processVkMessage(msg, this.settings);
           } catch (err) {
             console.error(`[VK Community Worker] processVkMessage error for msg ${msg.id} peer ${msg.peer_id}:`, err);
           }
         }
+
+        await prisma.vkPeerState.upsert({
+          where: { groupId_peerId: { groupId: this.settings.groupId, peerId } },
+          update: { lastMessageId: maxId },
+          create: { groupId: this.settings.groupId, peerId, lastMessageId: maxId },
+        });
       } catch (e) {
         console.error('[VK Community Worker] History error for peer ' + peerId + ':', e);
       }

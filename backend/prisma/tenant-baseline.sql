@@ -2216,6 +2216,16 @@ CREATE TABLE public.vk_market_settings (
 );
 
 
+CREATE TABLE public.vk_peer_state (
+    id text NOT NULL,
+    group_id integer NOT NULL,
+    peer_id bigint NOT NULL,
+    last_message_id integer NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
 --
 -- Name: vpn_settings; Type: TABLE; Schema: public; Owner: -
 --
@@ -3292,6 +3302,14 @@ ALTER TABLE ONLY public.vk_community_settings
 
 ALTER TABLE ONLY public.vk_market_settings
     ADD CONSTRAINT vk_market_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: vk_peer_state vk_peer_state_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vk_peer_state
+    ADD CONSTRAINT vk_peer_state_pkey PRIMARY KEY (id);
 
 
 --
@@ -5697,6 +5715,7 @@ CREATE TABLE public.call_conference_participants (
 CREATE INDEX call_conferences_chat_id_created_at_idx ON public.call_conferences USING btree (chat_id, created_at);
 CREATE INDEX call_conference_participants_user_id_idx ON public.call_conference_participants USING btree (user_id);
 CREATE UNIQUE INDEX call_conference_participants_conference_id_user_id_key ON public.call_conference_participants USING btree (conference_id, user_id);
+CREATE UNIQUE INDEX vk_peer_state_group_id_peer_id_key ON public.vk_peer_state USING btree (group_id, peer_id);
 ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
@@ -5714,3 +5733,4 @@ INSERT INTO public._prisma_migrations VALUES ('c4a8f2e1-7b3d-4e5a-9c6f-1a2b3d4e5
 
 -- «Роль по умолчанию»: роль при самостоятельной регистрации (миграция 20261203190000_role_is_default)
 INSERT INTO public._prisma_migrations VALUES ('d5b9e3f2-8c4e-4f6b-8d7a-2b3c4e5f6a71', 'a3bea58687452ec66a3e60fbf54e5d813c1bae3843495f5b157b44b5df8438ea', '2026-12-03 19:00:00+00', '20261203190000_role_is_default', NULL, NULL, '2026-12-03 19:00:00+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4730eab2-bf62-47a8-a2b7-a32ff99fef8b', '7062a087924a4b6f4a84d72f7dd8d1493eaef063353fabafa48631eff8871024', '2026-12-05 12:00:00.000000+00', '20261205120000_vk_peer_state', NULL, NULL, '2026-12-05 12:00:00.000000+00', 1);
