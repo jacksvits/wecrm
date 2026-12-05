@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
-import { testOzonConnection, runOzonFullSync, fetchOzonCategoryTree, importOzonProducts, fetchOzonPostings, ozonApiRaw } from '../lib/ozon.js';
+import { testOzonConnection, runOzonFullSync, fetchOzonCategoryTree, importOzonProducts, fetchOzonPostings, ozonApiRawFull, ozonApiJson } from '../lib/ozon.js';
 
 const router = Router();
 
@@ -151,11 +151,35 @@ router.post('/import', authMiddleware, async (req: AuthRequest, res) => {
 
 // GET /api/ozon-plugin/postings/:postingNumber/label — PDF-наклейка OZON для печати (без входа в Seller-кабинет)
 router.get('/postings/:postingNumber/label', authMiddleware, async (req, res) => {
-  try {
-    const pdf = await ozonApiRaw('/v2/posting/fbs/get-label', 'POST', { posting_id: req.params.postingNumber });
+  const pn = req.params.postingNumber;
+  const sendPdf = (buffer: Buffer) => {
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="label-${req.params.postingNumber}.pdf"`);
-    res.send(pdf);
+    res.setHeader('Content-Disposition', `inline; filename="label-${pn}.pdf"`);
+    res.send(buffer);
+  };
+  try {
+    // 1. Синхронная печать этикетки (прямой PDF для подходящих статусов)
+    const r1 = await ozonApiRawFull('/v2/posting/fbs/package-label', 'POST', { posting_numbers: [pn] });
+    if (r1.status === 200 && r1.contentType.includes('application/pdf') && r1.buffer.length > 100) return sendPdf(r1.buffer);
+
+    // 2. Задача генерации этикеток v3 (актуальный flow после миграции OZON 2026)
+    const created = await ozonApiJson('/v3/posting/fbs/package-label/create', 'POST', { posting_numbers: [pn] });
+    const taskId = created?.result?.task_id ?? created?.result?.taskId;
+    if (taskId) {
+      for (let i = 0; i < 8; i++) {
+        await new Promise(x => setTimeout(x, 1500));
+        const g = await ozonApiJson(`/v3/posting/fbs/package-label/get?task_id=${taskId}`, 'GET');
+        const gr = g?.result;
+        if (gr?.status === 'success' && gr?.file_url) {
+          const dl = await ozonApiRawFull(gr.file_url, 'GET');
+          if (dl.status === 200 && dl.buffer.length > 100) return sendPdf(dl.buffer);
+        }
+        if (gr?.status === 'failed') break;
+      }
+    }
+
+    // 3. Понятная ошибка: после миграции OZON этикетка доступна после перевода в «Ожидает отгрузки»
+    res.status(502).json({ error: 'OZON не выдал этикетку. После обновления OZON этикетка доступна для отправлений в статусе «Ожидает отгрузки» — соберите заказ и переведите его к отгрузке, затем повторите.' });
   } catch (e: any) {
     res.status(502).json({ error: e.message || 'Не удалось получить наклейку из OZON' });
   }

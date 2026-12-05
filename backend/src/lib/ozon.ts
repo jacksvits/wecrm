@@ -21,6 +21,38 @@ export async function ozonApiRaw(path: string, method: string, body?: any): Prom
   }
   return Buffer.from(await r.arrayBuffer());
 }
+
+/**
+ * Полный ответ OZON API без исключений: статус, content-type, тело (Buffer + текст).
+ * path может быть абсолютным URL (для скачивания file_url из заданий package-label).
+ * Ошибки API не бросаются — разбор на вызывающей стороне.
+ */
+export async function ozonApiRawFull(path: string, method: string, body?: any): Promise<{ status: number; contentType: string; buffer: Buffer; text: string }> {
+  const s = await prisma.ozonSellerSettings.findUnique({ where: { id: 1 } });
+  if (!s?.clientId || !s.apiKey) throw new Error('OZON не подключен');
+  const url = path.startsWith('http') ? path : `${OZON_API}${path}`;
+  const r = await fetch(url, {
+    method,
+    headers: { 'Client-Id': s.clientId, 'Api-Key': s.apiKey, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const buffer = Buffer.from(await r.arrayBuffer());
+  return { status: r.status, contentType: r.headers.get('content-type') || '', buffer, text: buffer.toString('utf8') };
+}
+
+// JSON-ответ OZON API; при ошибке — понятное сообщение из поля error
+export async function ozonApiJson(path: string, method: string, body?: any): Promise<any> {
+  const r = await ozonApiRawFull(path, method, body);
+  if (r.status >= 400) {
+    let msg = `OZON API ${r.status}`;
+    try {
+      const j = JSON.parse(r.text);
+      msg = j?.error?.message || j?.error?.error || j?.message || msg;
+    } catch { /* не JSON */ }
+    throw new Error(msg);
+  }
+  return JSON.parse(r.text);
+}
 // Публичный адрес CRM — картинки товаров отдаются по нему, OZON заберёт их при импорте
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://welans.cc').replace(/\/$/, '');
 const UPLOAD_ROOT = process.env.UPLOAD_ROOT || '/app/uploads';
