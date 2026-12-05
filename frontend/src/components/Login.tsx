@@ -374,7 +374,9 @@ export function Login() {
       // Серверный PKCE: code_verifier генерируется и хранится на бэкенде
       // (сессия привязана к state, TTL 10 минут) — localStorage не используем,
       // т.к. iOS Safari/PWA теряли verifier после редиректа на id.vk.ru.
-      const res = await fetch(`${API_URL}/api/vk/login-url`)
+      // Передаём текущий origin: сервер вернёт пользователя после VK OAuth
+      // на этот же хост (тенантский поддомен), а не на главный домен
+      const res = await fetch(`${API_URL}/api/vk/login-url?host=${encodeURIComponent(window.location.origin)}`)
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.url) {
         setError(data.error || 'VK ID not configured')

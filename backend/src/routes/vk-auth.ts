@@ -34,7 +34,8 @@ async function getAuthConfig() {
 // Сессии персистентны: restart бэкенда (деплой, crash) больше не убивает
 // начатые входы — verifier подгружается из файла.
 const VK_SESSIONS_FILE = '/app/data/vk_id_sessions.json';
-function loadVkIdSessions(): Map<string, { verifier: string; expires: number }> {
+interface VkIdSession { verifier: string; expires: number; returnHost?: string }
+function loadVkIdSessions(): Map<string, VkIdSession> {
   try {
     const raw = fs.readFileSync(VK_SESSIONS_FILE, 'utf-8');
     return new Map(JSON.parse(raw));
@@ -46,8 +47,8 @@ function saveVkIdSessions() {
 const vkIdSessions = loadVkIdSessions();
 const VK_ID_SESSION_TTL = 10 * 60 * 1000; // 10 минут
 
-function setVkIdSession(state: string, verifier: string, expires: number) {
-  vkIdSessions.set(state, { verifier, expires });
+function setVkIdSession(state: string, verifier: string, expires: number, returnHost = '') {
+  vkIdSessions.set(state, { verifier, expires, ...(returnHost ? { returnHost } : {}) });
   saveVkIdSessions();
 }
 function deleteVkIdSession(state: string) {
@@ -244,12 +245,27 @@ async function completeVkIdAuth(code: string, deviceId: string, state: string, c
  * Старт серверного VK ID OAuth: возвращает URL для редиректа на id.vk.ru.
  * code_verifier хранится на сервере (привязан к state), на устройство не передаётся.
  */
-router.get('/login-url', rejectBlockedIp, rateLimit({ prefix: 'vk-login-url', windowMs: 15 * 60_000, max: 30 }), async (_req, res) => {
+router.get('/login-url', rejectBlockedIp, rateLimit({ prefix: 'vk-login-url', windowMs: 15 * 60_000, max: 30 }), async (req, res) => {
   try {
     const cfg = await getAuthConfig();
     if (!cfg.isActive) return res.status(403).json({ error: 'Вход через VK ID отключён' });
     if (!cfg.appId) {
       return res.status(400).json({ error: 'VK ID not configured' });
+    }
+    // Хост, с которого начат вход: после callback вернём пользователя на него,
+    // а не на главный домен (redirect_uri фиксирован в настройках VK ID). Иначе
+    // токен попадал в localStorage welans.cc, тенантский поддомен оставался
+    // без сессии и вход «зацикливался» на странице логина тенанта.
+    // Валидация строгая — только welans.cc и его поддомены, против open-redirect.
+    let returnHost = '';
+    const rawHost = typeof req.query.host === 'string' ? req.query.host : '';
+    if (rawHost) {
+      try {
+        const u = new URL(rawHost);
+        if (u.protocol === 'https:' && (u.hostname === 'welans.cc' || u.hostname.endsWith('.welans.cc'))) {
+          returnHost = u.origin;
+        }
+      } catch { /* некорректный URL — вход без возврата на хост */ }
     }
     // Чистка просроченных сессий
     const now = Date.now();
@@ -259,7 +275,7 @@ router.get('/login-url', rejectBlockedIp, rateLimit({ prefix: 'vk-login-url', wi
     const state = randomUUID();
     const deviceId = randomUUID();
     const verifier = randomBytes(32).toString('base64url');
-    setVkIdSession(state, verifier, now + VK_ID_SESSION_TTL);
+    setVkIdSession(state, verifier, now + VK_ID_SESSION_TTL, returnHost);
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const params = new URLSearchParams({
       client_id: cfg.appId,
@@ -350,16 +366,18 @@ router.get('/callback', rejectBlockedIp, rateLimit({ prefix: 'vk-callback', wind
     // Обмен выполняется ровно один раз: промис кладём в pendingVkCallbacks ДО await,
     // чтобы параллельный дубль получил тот же результат.
     interface VkExecOutcome { redirect: string; token?: string; user?: unknown }
+    // Возврат на хост, с которого начат вход (тенантский поддомен); без него — на текущий
+    const origin = session.returnHost || '';
     const execPromise = (async (): Promise<VkExecOutcome> => {
       const result = await completeVkIdAuth(code as string, device_id as string, stateKey, session.verifier);
       if (!result.ok) {
-        return { redirect: `/?vk_error=${result.errorKey}` };
+        return { redirect: `${origin}/?vk_error=${result.errorKey}` };
       }
       await recordAuthEvent(req, { login: result.user.email, userId: result.user.id, authMethod: 'vk-id' });
       // Основной путь: state в query (?vk_state=) — токен фронтенд обменяет через
       // POST /api/vk/exchange. Fragment #vk_token оставлен как фолбэк: iOS Safari
       // после OAuth-редиректа может потерять fragment, query — никогда.
-      return { redirect: `/?vk_state=${stateKey}#vk_token=${result.token}`, token: result.token, user: result.user };
+      return { redirect: `${origin}/?vk_state=${stateKey}#vk_token=${result.token}`, token: result.token, user: result.user };
     })();
     const redirectPromise = execPromise.then((o) => o.redirect);
     pendingVkCallbacks.set(stateKey, redirectPromise);
