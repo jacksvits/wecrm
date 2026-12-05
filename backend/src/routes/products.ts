@@ -69,7 +69,7 @@ async function applySharedStocks(products: any[]): Promise<any[]> {
     const holderId = p.analogGroupId ? holderByGroup.get(p.analogGroupId) : null;
     if (!holderId || (groupSize.get(p.analogGroupId) || 0) < 2) return p;
     const shared = stocksByHolder.get(holderId) || [];
-    return { ...p, stocks: shared.map((b: any) => ({ ...b })), sharedStock: true };
+    return { ...p, stocks: shared.map((b: any) => ({ ...b })), sharedStock: true, analogCount: groupSize.get(p.analogGroupId) || 0 };
   });
 }
 

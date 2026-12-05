@@ -77,6 +77,8 @@ export function Products() {
   const [divisionSubTab, setDivisionSubTab] = useState<Record<string, string>>({ sale: 'nomenclature', production: 'nomenclature' });
   // Модал «Сборка / Разборка» (контур «Производство»)
   const [assemblyOpen, setAssemblyOpen] = useState(false);
+  // Подсветка строк группы аналогов (клик по бейджу «N аналогов»)
+  const [analogHighlight, setAnalogHighlight] = useState<string | null>(null);
   // Активный контур склада: sale (реализация) | production (производство) | null (прочие вкладки)
   const stockDivision = stockTab.startsWith('sale.') ? 'sale' : stockTab.startsWith('production.') ? 'production' : null;
   // Фактически показываемая вкладка контента
@@ -541,6 +543,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           onSaveTags={async (tags) => {
             try { await api.products.update(p.id, { tags }); await load(); } catch (e: any) { alert(e.message || 'Ошибка сохранения тегов'); }
           }}
+          analogHighlighted={!!p.analogGroupId && p.analogGroupId === analogHighlight}
+          onToggleAnalog={(gid) => setAnalogHighlight(prev => (prev === gid ? null : gid))}
         />
       )));
     }
@@ -974,6 +978,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                     onSaveTags={async (tags) => {
                       try { await api.products.update(p.id, { tags }); await load(); } catch (e: any) { alert(e.message || 'Ошибка сохранения тегов'); }
                     }}
+                    analogHighlighted={!!p.analogGroupId && p.analogGroupId === analogHighlight}
+                    onToggleAnalog={(gid) => setAnalogHighlight(prev => (prev === gid ? null : gid))}
                   />
                 ))}
                 {visible.length === 0 && (
@@ -1455,20 +1461,21 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 }
 
 /* ---------- Строка позиции в номенклатуре ---------- */
-function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags }: {
+function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog }: {
   p: Product; indent: number; priceTypes: PriceType[];
   totalStock: number;
   priceOf: (p: Product, ptId: string) => number | undefined;
   onOpen: () => void; onDelete: () => void;
   selected: boolean; onToggle: () => void;
   allTags: string[]; onSaveTags: (tags: string[]) => void;
+  analogHighlighted: boolean; onToggleAnalog: (groupId: string) => void;
 }) {
   const origin = window.location.origin;
   // Товар без фото показываем с изображением по умолчанию из настроек дизайна
   const defaultProductImage = useBrandProductDefaultImage();
   const mainImage = (p.images || [])[0] || (defaultProductImage ? { url: defaultProductImage } : undefined);
   return (
-    <tr style={{ opacity: p.isActive ? 1 : 0.5, cursor: 'pointer' }} onClick={onOpen}>
+    <tr style={{ opacity: p.isActive ? 1 : 0.5, cursor: 'pointer', background: analogHighlighted ? '#eef4ff' : undefined, transition: 'background 0.15s' }} onClick={onOpen}>
       <td style={{ ...tdStyle, width: 1, whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
         <input
           type="checkbox"
@@ -1492,6 +1499,19 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
             <div style={{ fontWeight: 500 }}>{p.name}</div>
             {p.sku && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{p.sku}</div>}
           </div>
+          {/* Бейдж группы аналогов: количество карточек с единым остатком; клик — подсветить группу */}
+          {p.sharedStock && p.analogGroupId && (
+            <span
+              onClick={(e) => { e.stopPropagation(); onToggleAnalog(p.analogGroupId!); }}
+              title="Карточка входит в группу аналогов с единым остатком — клик: подсветить строки группы"
+              style={{
+                marginLeft: 'auto', padding: '3px 10px', borderRadius: 8, fontSize: 12, fontWeight: 500,
+                background: analogHighlighted ? '#007AFF' : '#eef4ff', color: analogHighlighted ? '#fff' : '#007AFF',
+                border: '1px solid #bcd6ff', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, userSelect: 'none',
+              }}>
+              🔗 {p.analogCount} {(p.analogCount || 0) === 1 ? 'аналог' : (p.analogCount || 0) < 5 ? 'аналога' : 'аналогов'}
+            </span>
+          )}
         </div>
       </td>
       <td style={{ ...tdStyle, minWidth: 140 }} onClick={e => e.stopPropagation()}>
