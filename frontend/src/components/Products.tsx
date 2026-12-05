@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import { navItems } from '../lib/navItems';
 import { useAuth } from '../hooks/useAuth';
 import { Vitrine } from './Vitrine';
-import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSellerItem, MostActiveItem, PriceHistory, InventoryItem } from '../types';
+import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSellerItem, MostActiveItem, PriceHistory, InventoryItem, AnalogGroupInfo } from '../types';
 import { useBrandProductDefaultImage } from '../lib/branding';
 import OzonOrdersPanel from './OzonOrdersPanel';
 
@@ -1690,6 +1690,27 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
     description: isNew ? '' : product.description || '',
     tags: isNew ? [] : (product.tags || []),
   });
+
+  // ===== Аналоги: карточки с единым складским остатком =====
+  const isNewProduct = product === 'new';
+  const analogSelfId = product !== 'new' ? product.id : '';
+  const [analogInfo, setAnalogInfo] = useState<AnalogGroupInfo | null>(null);
+  const [analogCandidates, setAnalogCandidates] = useState<Product[]>([]);
+  const [analogSel, setAnalogSel] = useState('');
+  const [analogBusy, setAnalogBusy] = useState(false);
+  const [analogErr, setAnalogErr] = useState('');
+  const refreshAnalogs = () => {
+    if (product === 'new') return;
+    const selfId = product.id;
+    api.products.analogs.get(selfId).then(info => {
+      setAnalogInfo(info);
+      api.products.list({ division }).then(list => {
+        const memberIds = new Set(info.members.map(m => m.id));
+        setAnalogCandidates(list.filter(x => x.id !== selfId && !x.analogGroupId && !memberIds.has(x.id)));
+      }).catch(() => setAnalogCandidates([]));
+    }).catch(() => setAnalogInfo(null));
+  };
+  useEffect(() => { refreshAnalogs(); }, [analogSelfId]);
   // Реестр плагинов с бэкенда — список «Доступные интеграции» строится по нему,
   // поэтому новые плагины появляются в форме автоматически
   const [pluginRegistry, setPluginRegistry] = useState<{ key: string; label: string }[]>(CRM_PLUGIN_FALLBACK);
@@ -1972,6 +1993,66 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
               <input type="checkbox" checked={form.onVitrine} onChange={e => setForm({ ...form, onVitrine: e.target.checked })} style={{ width: 16, height: 16 }} />
               На витрине
             </label>
+          )}
+          
+          {/* ===== Аналоги: карточки с единым складским остатком ===== */}
+          {!isNewProduct && (
+            <div style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: '12px 14px', marginTop: 8 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
+                Аналоги · общий остаток: {analogInfo?.groupId ? `${analogInfo.sharedQty} шт · ${analogInfo.members.length} карточки` : 'не в группе'}
+              </div>
+              {analogInfo?.groupId && (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
+                  Остаток единый: продажа любой карточки списывает его у всех. Цены, бренд и маркетплейсы у каждой карточки свои.
+                </div>
+              )}
+              {analogInfo?.groupId && analogInfo.members.map(m => (
+                <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '3px 0' }}>
+                  <span style={{ flex: 1 }}>{m.name}{m.brand ? ` · ${m.brand}` : ''}{m.sku ? ` (${m.sku})` : ''}</span>
+                  <button type="button" disabled={analogBusy} onClick={async () => {
+                    setAnalogBusy(true); setAnalogErr('');
+                    try { await api.products.analogs.unlink(m.id); refreshAnalogs(); }
+                    catch (e: any) { setAnalogErr(e.message || 'Ошибка'); }
+                    finally { setAnalogBusy(false); }
+                  }} style={btnGhost}>Отвязать</button>
+                </div>
+              ))}
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <select value={analogSel} onChange={e => setAnalogSel(e.target.value)} style={{ ...inputStyle, flex: 1 }}>
+                  <option value="">— Привязать существующую карточку —</option>
+                  {analogCandidates.map(p => <option key={p.id} value={p.id}>{p.name}{p.sku ? ` (${p.sku})` : ''}</option>)}
+                </select>
+                <button type="button" disabled={!analogSel || analogBusy} onClick={async () => {
+                  setAnalogBusy(true); setAnalogErr('');
+                  try { await api.products.analogs.link(analogSelfId, analogSel); setAnalogSel(''); refreshAnalogs(); }
+                  catch (e: any) { setAnalogErr(e.message || 'Ошибка'); }
+                  finally { setAnalogBusy(false); }
+                }} style={btnPrimary}>Привязать</button>
+              </div>
+              <button type="button" disabled={analogBusy} style={{ ...btnGhost, marginTop: 8 }} onClick={async () => {
+                // Создать карточку-аналог из текущей и сразу привязать к группе
+                setAnalogBusy(true); setAnalogErr('');
+                try {
+                  const created = await api.products.create({
+                    name: form.name + ' (копия)', sku: '', article: '',
+                    description: form.description,
+                    unit: form.unit, barcode: form.barcode,
+                    weight: form.weight ? Number(form.weight) : null,
+                    width: form.width ? Number(form.width) : null,
+                    height: form.height ? Number(form.height) : null,
+                    depth: form.depth ? Number(form.depth) : null,
+                    brand: form.brand, tnved: form.tnved, kind: form.kind,
+                    categoryId: categoryId || null, division,
+                    syncToVk: false, syncToOzon: false, syncToWb: false, onVitrine: false,
+                    ownProduction: form.ownProduction,
+                  } as any);
+                  await api.products.analogs.link(analogSelfId, created.id);
+                  refreshAnalogs();
+                } catch (e: any) { setAnalogErr(e.message || 'Ошибка'); }
+                finally { setAnalogBusy(false); }
+              }}>+ Создать аналог из этой карточки</button>
+              {analogErr && <div style={{ color: '#ff3b30', fontSize: 12, marginTop: 6 }}>{analogErr}</div>}
+            </div>
           )}
           <label style={{ fontSize: 14, fontWeight: 500 }}>Теги</label>
           <TagInput value={form.tags} onChange={tags => setForm({ ...form, tags })} suggestions={tagSuggestions} />

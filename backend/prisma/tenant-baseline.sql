@@ -1299,8 +1299,19 @@ CREATE TABLE public.products (
     wb_synced_at timestamp with time zone,
     source text DEFAULT 'system'::text NOT NULL,
     division text DEFAULT 'sale'::text NOT NULL,
-    own_production boolean DEFAULT false NOT NULL
+    own_production boolean DEFAULT false NOT NULL,
+    analog_group_id text
 );
+
+CREATE TABLE public.product_analog_groups (
+    id text NOT NULL,
+    stock_product_id text NOT NULL
+);
+
+
+-- Data for Name: product_analog_groups; Type: TABLE DATA; Schema: public; Owner: -
+COPY public.product_analog_groups (id, stock_product_id) FROM stdin;
+\.
 
 
 --
@@ -5752,3 +5763,4 @@ INSERT INTO public._prisma_migrations VALUES ('9b2aebb1-6dd7-4b0d-a065-0ad3e662a
 INSERT INTO public._prisma_migrations VALUES ('43b2ff1e-363a-45c8-814e-f704730c0aaa', 'aa7fd2e93bc116c39285cb76448f280b31047f28d077dbce809004f2bd784791', '2026-12-05 20:00:00.000000+00', '20261205200000_product_division', NULL, NULL, '2026-12-05 20:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('49873117-a2fe-4eed-83a5-9737772b0690', 'ed80906edb848dabb6a53a2fed81f4ad93a08f65ecd13d7e387dbe61fd97d2c5', '2026-12-05 21:00:00.000000+00', '20261205210000_production_contour', NULL, NULL, '2026-12-05 21:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('42d9aff5-78a8-4c45-a6f2-b3ebfd8999a6', 'b0529524ffce7a25dc07760430a55c1551781ef2ea4cc9d34f33ccdb1e56953f', '2026-12-05 22:00:00.000000+00', '20261205220000_own_production', NULL, NULL, '2026-12-05 22:00:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('39bbb417-41d9-4602-8fba-2fc7f204e368', '74cc09ef8b775426d50f2c61fdc926f1369e2093e7b823fe7a690a6c4ac7f265', '2026-12-05 23:00:00.000000+00', '20261205230000_product_analogs', NULL, NULL, '2026-12-05 23:00:00.000000+00', 1);

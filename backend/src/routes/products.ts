@@ -46,6 +46,33 @@ function normalizeTags(input: unknown): string[] {
   return out;
 }
 
+
+/**
+ * Аналоги: для карточек из группы подставляет остатки держателя группы —
+ * снаружи у всех карточек группы единое количество («главной» карточки нет,
+ * держатель — служебный: на нём физически ведутся балансы).
+ * Проставляет флаг sharedStock у карточек, входящих в группу из 2+ позиций.
+ */
+async function applySharedStocks(products: any[]): Promise<any[]> {
+  const groupIds = [...new Set(products.map(p => p.analogGroupId).filter(Boolean))] as string[];
+  if (!groupIds.length) return products;
+  const groups = await prisma.productAnalogGroup.findMany({ where: { id: { in: groupIds } } });
+  const holderByGroup = new Map(groups.map(g => [g.id, g.stockProductId]));
+  const groupSize = new Map<string, number>();
+  for (const p of products) if (p.analogGroupId) groupSize.set(p.analogGroupId, (groupSize.get(p.analogGroupId) || 0) + 1);
+  const stocksByHolder = new Map<string, any[]>();
+  for (const p of products) {
+    const holderId = p.analogGroupId ? holderByGroup.get(p.analogGroupId) : null;
+    if (holderId && p.id === holderId) stocksByHolder.set(holderId, p.stocks || []);
+  }
+  return products.map(p => {
+    const holderId = p.analogGroupId ? holderByGroup.get(p.analogGroupId) : null;
+    if (!holderId || (groupSize.get(p.analogGroupId) || 0) < 2) return p;
+    const shared = stocksByHolder.get(holderId) || [];
+    return { ...p, stocks: shared.map((b: any) => ({ ...b })), sharedStock: true };
+  });
+}
+
 /**
  * GET /api/products/vitrine
  * Витрина магазина: активные позиции с отметкой «На витрине», с ценами, остатками и фото.
@@ -70,10 +97,12 @@ router.get('/vitrine', async (_req, res) => {
       },
       orderBy: { name: 'asc' },
     });
-    const products = (productsRaw as any[]).map((prod) => ({
+    let products = (productsRaw as any[]).map((prod) => ({
       ...prod,
       prices: (prod.prices || []).map((pr: any) => ({ ...pr, priceType: { ...pr.priceType, forVitrine: flaggedVitrineIds.has(pr.priceTypeId), forCashless: cashlessIds.has(pr.priceTypeId) } })),
     }));
+    // Аналоги: у всех карточек группы — единый остаток держателя
+    products = await applySharedStocks(products);
     res.json(await withPriceFrom(products));
   } catch (err: any) {
     console.error('[products:vitrine]', err);
@@ -451,7 +480,7 @@ router.get('/meta/inventory', async (req, res) => {
     const to = new Date(`${dateTo}T23:59:59.999`);
     const products = await prisma.product.findMany({
       where: { division: { in: ['sale', 'production'] } },
-      select: { id: true, name: true, unit: true, division: true, stocks: { select: { quantity: true } } },
+      select: { id: true, name: true, unit: true, division: true, analogGroupId: true, stocks: { select: { quantity: true } } },
       orderBy: { name: 'asc' },
     });
     const emptyTotals = () => ({ sale: { qty: 0, sum: 0 }, production: { qty: 0, sum: 0 } });
@@ -482,8 +511,17 @@ router.get('/meta/inventory', async (req, res) => {
       }
       agg.set(m.productId, a);
     }
+    // Аналоги: движения всех карточек группы агрегируются в строку держателя —
+    // общий приход/расход группы показывается один раз (остаток у группы единый)
+    const groupIds = [...new Set(products.map(p => p.analogGroupId).filter(Boolean))] as string[];
+    const analogGroups = groupIds.length
+      ? await prisma.productAnalogGroup.findMany({ where: { id: { in: groupIds } } })
+      : [];
+    const holderByGroup = new Map(analogGroups.map(g => [g.id, g.stockProductId]));
+
     const items: any[] = [];
     const totals = emptyTotals();
+    const rowsByHolder = new Map<string, any>();
     for (const p of products) {
       const a = agg.get(p.id);
       const income = a?.income ?? 0;
@@ -496,12 +534,34 @@ router.get('/meta/inventory', async (req, res) => {
       totals[division].sum += sum;
       // позиции без движений за период не показываем — иначе таблица засорена нулями
       if (!a) continue;
-      items.push({
-        productId: p.id, name: p.name, unit: p.unit, division,
+      // Аналоги: складываем движения в строку держателя группы
+      const holderId = p.analogGroupId ? (holderByGroup.get(p.analogGroupId) || p.id) : p.id;
+      const existing = rowsByHolder.get(holderId);
+      if (existing) {
+        existing.incomeQty += income;
+        existing.outcomeQty += outcome;
+        existing.remainderQty += remainder;
+        existing.sum += sum;
+        if (!existing.purchasePrice && purchase) { existing.purchasePrice = purchase; existing.sum = existing.remainderQty * purchase; }
+        continue;
+      }
+      const row = {
+        productId: holderId, name: p.name, unit: p.unit, division,
         incomeQty: income, outcomeQty: outcome, remainderQty: remainder,
         purchasePrice: purchase, sum,
-        currentQty: (p.stocks || []).reduce((s, b) => s + b.quantity, 0),
-      });
+        currentQty: 0,
+      };
+      rowsByHolder.set(holderId, row);
+      items.push(row);
+    }
+    // Текущий остаток на складах — только у держателя группы (остаток единый)
+    for (const p of products) {
+      if (!p.analogGroupId) continue;
+      const holderId = holderByGroup.get(p.analogGroupId);
+      const row = rowsByHolder.get(holderId || '');
+      if (row && p.id === holderId) {
+        row.currentQty = (p.stocks || []).reduce((s, b) => s + b.quantity, 0);
+      }
     }
     res.json({ items, totals });
   } catch (err: any) {
@@ -949,7 +1009,9 @@ router.get('/', async (req, res) => {
       include: { stocks: true, prices: true, images: { orderBy: { sortOrder: 'asc' } } },
       orderBy: { name: 'asc' },
     });
-    res.json(await withPriceFrom(products));
+    // Аналоги: у всех карточек группы — единый остаток держателя
+    const shared = await applySharedStocks(products);
+    res.json(await withPriceFrom(shared));
   } catch (err: any) {
     console.error('[products:list]', err);
     res.status(500).json({ error: err.message });
@@ -1030,7 +1092,125 @@ router.post('/', async (req, res) => {
  * GET /api/products/:id/history
  * История изменения цен товара
  */
+// ===== Аналоги: группы карточек с единым складским остатком =====
+// Физически балансы группы ведутся на держателе (group.stockProductId),
+// «главной» карточки в интерфейсе нет — все карточки равноправны.
+
+// GET /api/products/analogs/:productId — состав группы и общий остаток
+router.get('/analogs/:productId', async (req, res) => {
+  try {
+    const product = await prisma.product.findUnique({ where: { id: req.params.productId } });
+    if (!product) return res.status(404).json({ error: 'Товар не найден' });
+    if (!product.analogGroupId) return res.json({ groupId: null, stockProductId: null, sharedQty: 0, members: [] });
+    const group = await prisma.productAnalogGroup.findUnique({ where: { id: product.analogGroupId } });
+    if (!group) return res.json({ groupId: null, stockProductId: null, sharedQty: 0, members: [] });
+    const members = await prisma.product.findMany({
+      where: { analogGroupId: group.id },
+      select: { id: true, name: true, sku: true, article: true, brand: true },
+      orderBy: { name: 'asc' },
+    });
+    const balances = await prisma.stockBalance.findMany({ where: { productId: group.stockProductId } });
+    const sharedQty = balances.reduce((sum, b) => sum + b.quantity, 0);
+    res.json({ groupId: group.id, stockProductId: group.stockProductId, sharedQty, members });
+  } catch (err: any) {
+    console.error('[products:analogs:get]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/products/analogs/link { productId, analogId } — привязать аналог
+router.post('/analogs/link', async (req, res) => {
+  try {
+    const { productId, analogId } = req.body;
+    if (!productId || !analogId || productId === analogId) {
+      return res.status(400).json({ error: 'Укажите две разные карточки' });
+    }
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    const analog = await prisma.product.findUnique({ where: { id: analogId } });
+    if (!product || !analog) return res.status(404).json({ error: 'Товар не найден' });
+    if (product.division !== analog.division) {
+      return res.status(400).json({ error: 'Аналоги должны быть в одном контуре (Реализация/Производство)' });
+    }
+    if (analog.analogGroupId) return res.status(400).json({ error: 'Эта карточка уже в группе аналогов' });
+    // У аналога не должно быть собственного остатка — иначе физический учёт разойдётся
+    const analogBalances = await prisma.stockBalance.findMany({ where: { productId: analogId } });
+    const analogQty = analogBalances.reduce((sum, b) => sum + b.quantity, 0);
+    if (analogQty !== 0) {
+      return res.status(400).json({ error: `У карточки «${analog.name}» есть собственный остаток (${analogQty}) — привязывать можно только при нулевом остатке` });
+    }
+
+    let group = product.analogGroupId
+      ? await prisma.productAnalogGroup.findUnique({ where: { id: product.analogGroupId } })
+      : null;
+    if (!group) {
+      // Первая связка: создаём группу, держателем становится инициатор
+      group = await prisma.productAnalogGroup.create({ data: { stockProductId: productId } });
+      await prisma.product.update({ where: { id: productId }, data: { analogGroupId: group.id } });
+    }
+    await prisma.product.update({ where: { id: analogId }, data: { analogGroupId: group.id } });
+    res.status(201).json({ groupId: group.id, stockProductId: group.stockProductId });
+  } catch (err: any) {
+    console.error('[products:analogs:link]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/products/analogs/:productId — отвязать карточку от группы
+router.delete('/analogs/:productId', async (req, res) => {
+  try {
+    const product = await prisma.product.findUnique({ where: { id: req.params.productId } });
+    if (!product || !product.analogGroupId) return res.json({ ok: true });
+    const group = await prisma.productAnalogGroup.findUnique({ where: { id: product.analogGroupId } });
+    if (!group) {
+      await prisma.product.update({ where: { id: req.params.productId }, data: { analogGroupId: null } });
+      return res.json({ ok: true });
+    }
+    const members = await prisma.product.findMany({
+      where: { analogGroupId: group.id, id: { not: req.params.productId } },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!members.length) {
+      // Последний член — группа расформировывается, остаток остаётся у карточки
+      await prisma.productAnalogGroup.delete({ where: { id: group.id } });
+      await prisma.product.update({ where: { id: req.params.productId }, data: { analogGroupId: null } });
+      return res.json({ ok: true, dissolved: true });
+    }
+    if (group.stockProductId === req.params.productId) {
+      // Уходит держатель: переносим балансы на нового держателя
+      const nextId = members[0].id;
+      const balances = await prisma.stockBalance.findMany({ where: { productId: group.stockProductId } });
+      for (const b of balances) {
+        const existing = await prisma.stockBalance.findUnique({
+          where: { productId_warehouseId: { productId: nextId, warehouseId: b.warehouseId } },
+        });
+        if (existing) {
+          await prisma.stockBalance.update({
+            where: { productId_warehouseId: { productId: nextId, warehouseId: b.warehouseId } },
+            data: { quantity: { increment: b.quantity } },
+          });
+          await prisma.stockBalance.delete({
+            where: { productId_warehouseId: { productId: b.productId, warehouseId: b.warehouseId } },
+          });
+        } else {
+          await prisma.stockBalance.update({
+            where: { productId_warehouseId: { productId: b.productId, warehouseId: b.warehouseId } },
+            data: { productId: nextId },
+          });
+        }
+      }
+      await prisma.productAnalogGroup.update({ where: { id: group.id }, data: { stockProductId: nextId } });
+    }
+    await prisma.product.update({ where: { id: req.params.productId }, data: { analogGroupId: null } });
+    res.json({ ok: true });
+  } catch (err: any) {
+    console.error('[products:analogs:unlink]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get('/:id/history', async (req, res) => {
+
   try {
     const history = await prisma.priceHistory.findMany({
       where: { productId: req.params.id },
@@ -1473,13 +1653,22 @@ router.post('/assemble', async (req, res) => {
       ? [{ product, quantity: qty, price: unitCost }]
       : comps.map(c => ({ product: c, quantity: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }));
 
+    // Аналоги: баланс группы ведётся на держателе (история — по реальной карточке)
+    const analogGroupIds = [...new Set([product.analogGroupId, ...comps.map(c => c.analogGroupId)].filter(Boolean))] as string[];
+    const analogGroups = analogGroupIds.length
+      ? await prisma.productAnalogGroup.findMany({ where: { id: { in: analogGroupIds } } })
+      : [];
+    const holderByGroup = new Map(analogGroups.map(g => [g.id, g.stockProductId]));
+    const holderOf = (pid: string, gid: string | null | undefined) => (gid ? (holderByGroup.get(gid) || pid) : pid);
+
     const movements = await prisma.$transaction(async (tx) => {
       const created: any[] = [];
       // Проверка остатков и списание
       for (const item of toConsume) {
         const need = kind === 'assemble' ? (compMap.get(item.id) || 0) : qty;
+        const hId = holderOf(item.id, item.analogGroupId);
         const balance = await tx.stockBalance.findUnique({
-          where: { productId_warehouseId: { productId: item.id, warehouseId: warehouse.id } },
+          where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
         });
         if (!balance || balance.quantity < need) {
           throw new Error(`Недостаточно остатка: «${item.name}» — доступно ${balance?.quantity || 0} ${item.unit}`);
@@ -1492,13 +1681,14 @@ router.post('/assemble', async (req, res) => {
           },
         });
         await tx.stockBalance.update({
-          where: { productId_warehouseId: { productId: item.id, warehouseId: warehouse.id } },
+          where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
           data: { quantity: { decrement: need } },
         });
         created.push(m);
       }
       // Оприходование
       for (const p of toProduce) {
+        const hId = holderOf(p.product.id, p.product.analogGroupId);
         const m = await tx.stockMovement.create({
           data: {
             productId: p.product.id, warehouseId: warehouse.id, type: 'income',
@@ -1507,8 +1697,8 @@ router.post('/assemble', async (req, res) => {
           },
         });
         await tx.stockBalance.upsert({
-          where: { productId_warehouseId: { productId: p.product.id, warehouseId: warehouse.id } },
-          create: { productId: p.product.id, warehouseId: warehouse.id, quantity: p.quantity },
+          where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
+          create: { productId: hId, warehouseId: warehouse.id, quantity: p.quantity },
           update: { quantity: { increment: p.quantity } },
         });
         created.push(m);
@@ -1547,10 +1737,16 @@ router.post('/:id/movements', async (req, res) => {
       return res.status(400).json({ error: 'Склад из другого контура' });
     }
 
+    // Аналоги: баланс группы ведётся на держателе (история — по продающей карточке)
+    const holderGroup = product.analogGroupId
+      ? await prisma.productAnalogGroup.findUnique({ where: { id: product.analogGroupId } })
+      : null;
+    const balanceProductId = holderGroup?.stockProductId || product.id;
+
     const movement = await prisma.$transaction(async (tx) => {
       if (type === 'outcome') {
         const balance = await tx.stockBalance.findUnique({
-          where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
+          where: { productId_warehouseId: { productId: balanceProductId, warehouseId: warehouse.id } },
         });
         if (!balance || balance.quantity < qty) {
           throw new Error(`Недостаточно остатка: доступно ${balance?.quantity || 0} ${product.unit}`);
@@ -1570,15 +1766,15 @@ router.post('/:id/movements', async (req, res) => {
       });
       if (type === 'adjust') {
         await tx.stockBalance.upsert({
-          where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
-          create: { productId: product.id, warehouseId: warehouse.id, quantity: qty },
+          where: { productId_warehouseId: { productId: balanceProductId, warehouseId: warehouse.id } },
+          create: { productId: balanceProductId, warehouseId: warehouse.id, quantity: qty },
           update: { quantity: qty },
         });
       } else {
         const delta = type === 'income' ? qty : -qty;
         await tx.stockBalance.upsert({
-          where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
-          create: { productId: product.id, warehouseId: warehouse.id, quantity: Math.max(delta, 0) },
+          where: { productId_warehouseId: { productId: balanceProductId, warehouseId: warehouse.id } },
+          create: { productId: balanceProductId, warehouseId: warehouse.id, quantity: Math.max(delta, 0) },
           update: { quantity: { increment: delta } },
         });
       }

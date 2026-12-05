@@ -1644,6 +1644,11 @@ model Product {
   // «Собственное производство»: товар реализации, который дополнительно виден
   // в контуре «Производство» (сборка/разборка, склады производства).
   ownProduction Boolean @default(false) @map("own_production")
+  // Группа аналогов: карточки с общим складским остатком (разные бренды/цены/маркетплейсы).
+  // Остаток физически хранится на держателе группы (ProductAnalogGroup.stockProductId),
+  // снаружи все карточки равноправны.
+  analogGroupId String?  @map("analog_group_id")
+  analogGroup   ProductAnalogGroup? @relation(fields: [analogGroupId], references: [id], onDelete: SetNull)
   syncToVk    Boolean  @default(false) @map("sync_to_vk")
   vkItemId    Int?     @unique @map("vk_item_id")
   // «OZON Seller»: выгружать позицию в маркетплейс OZON
@@ -1826,6 +1831,16 @@ model StockBalance {
   @@unique([productId, warehouseId])
   @@index([warehouseId])
   @@map("stock_balances")
+}
+
+// Группа аналогов: несколько карточек одной физической позиции с единым остатком.
+// Держатель остатка служебный — «главной» карточки в интерфейсе нет.
+model ProductAnalogGroup {
+  id             String  @id @default(cuid())
+  // Карточка, на которой физически ведётся складской учёт группы
+  stockProductId String  @map("stock_product_id")
+  products       Product[]
+  @@map("product_analog_groups")
 }
 
 model StockMovement {
