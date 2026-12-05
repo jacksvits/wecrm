@@ -404,13 +404,13 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         .finally(() => { if (!cancelled) setLoading(false); });
     };
     load();
-    return () => { cancelled = true; };
     api.products.vitrineCategories()
       .then((cats) => {
         setCategories(cats);
         setExpanded(new Set(cats.map((c) => c.id))); // дерево раскрыто по умолчанию
       })
       .catch(() => {});
+    return () => { cancelled = true; };
   }, []);
 
   const origin = window.location.origin;
