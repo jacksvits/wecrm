@@ -458,7 +458,10 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
 
   const countInCategory = (id: string) => {
     const ids = collectSubtree(id);
-    return cards.filter((c) => c.product.categoryId && ids.has(c.product.categoryId)).length;
+    // При включённом «В наличии» считаем только позиции с остатком (услуги — всегда)
+    return cards.filter((c) =>
+      c.product.categoryId && ids.has(c.product.categoryId) &&
+      (!inStockOnly || c.inStock || c.product.kind === 'service')).length;
   };
 
   // Карточки после фильтров категории/наличия/поиска — без учёта тегов:
