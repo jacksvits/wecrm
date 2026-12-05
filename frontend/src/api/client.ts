@@ -159,6 +159,8 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     postings: (days = 30): Promise<{ postings: any[]; reserves: any[] }> => fetchApi(`/api/ozon-plugin/postings?days=${days}`),
     // PDF-наклейка отправления для печати (без входа в OZON Seller)
     label: (postingNumber: string): Promise<Blob> => fetchBlob(`/api/ozon-plugin/postings/${encodeURIComponent(postingNumber)}/label`),
+    // «Передать к отгрузке» — перевод сборки в статус «Ожидает отгрузки»
+    ship: (postingNumber: string): Promise<{ ok: boolean }> => fetchApi(`/api/ozon-plugin/postings/${encodeURIComponent(postingNumber)}/ship`, { method: 'POST' }),
   },
   cdekPlugin: {
     get: (): Promise<any> => fetchApi('/api/cdek-plugin'),

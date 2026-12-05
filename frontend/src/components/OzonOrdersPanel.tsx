@@ -35,6 +35,21 @@ export default function OzonOrdersPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [labelBusy, setLabelBusy] = useState('');
+  const [shipBusy, setShipBusy] = useState('');
+
+  // «Передать к отгрузке» — статус «Ожидает отгрузки» (далее доступна печать этикетки)
+  const shipOrder = async (postingNumber: string) => {
+    setShipBusy(postingNumber);
+    setError('');
+    try {
+      await api.ozonPlugin.ship(postingNumber);
+      load();
+    } catch (e: any) {
+      setError(e.message || 'Не удалось перевести отправление к отгрузке');
+    } finally {
+      setShipBusy('');
+    }
+  };
 
   // Печать PDF-наклейки OZON по отправлению — без входа в Seller-кабинет
   const printLabel = async (postingNumber: string) => {
@@ -131,13 +146,22 @@ export default function OzonOrdersPanel() {
                       </td>
                       <td style={tdStyle}>{sum ? sum.toLocaleString('ru-RU') + ' ₽' : '—'}</td>
                       <td style={tdStyle}>
-                        <button
-                          onClick={() => printLabel(p.posting_number)}
-                          disabled={labelBusy === p.posting_number}
-                          title="Распечатать наклейку OZON (PDF)"
-                          style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                          {labelBusy === p.posting_number ? '…' : 'Наклейка'}
-                        </button>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            onClick={() => { if (confirm(`Перевести отправление ${p.posting_number} в статус «Ожидает отгрузки»? После этого можно распечатать наклейку.`)) shipOrder(p.posting_number); }}
+                            disabled={shipBusy === p.posting_number || labelBusy === p.posting_number}
+                            title="Передать к отгрузке (аналог кнопки в OZON Seller)"
+                            style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: '#eef4ff', color: '#007AFF', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                            {shipBusy === p.posting_number ? '…' : 'К отгрузке'}
+                          </button>
+                          <button
+                            onClick={() => printLabel(p.posting_number)}
+                            disabled={labelBusy === p.posting_number || shipBusy === p.posting_number}
+                            title="Распечатать наклейку OZON (PDF)"
+                            style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                            {labelBusy === p.posting_number ? '…' : 'Наклейка'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

@@ -149,6 +149,16 @@ router.post('/import', authMiddleware, async (req: AuthRequest, res) => {
   }
 });
 
+// POST /api/ozon-plugin/postings/:postingNumber/ship — «Передать к отгрузке» (аналог кнопки в Seller-кабинете)
+router.post('/postings/:postingNumber/ship', authMiddleware, async (req, res) => {
+  try {
+    const r = await ozonApiJson('/v2/posting/fbs/ship', 'POST', { posting_number: req.params.postingNumber });
+    res.json({ ok: r?.result !== false });
+  } catch (e: any) {
+    res.status(502).json({ error: e.message || 'Не удалось перевести отправление к отгрузке' });
+  }
+});
+
 // GET /api/ozon-plugin/postings/:postingNumber/label — PDF-наклейка OZON для печати (без входа в Seller-кабинет)
 router.get('/postings/:postingNumber/label', authMiddleware, async (req, res) => {
   const pn = req.params.postingNumber;
