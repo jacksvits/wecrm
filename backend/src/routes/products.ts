@@ -123,7 +123,9 @@ router.get('/vitrine/categories', async (_req, res) => {
     });
     const usedIds = [...new Set(vitrineProducts.map((p) => p.categoryId as string))];
     if (!usedIds.length) return res.json([]);
+    // На витрине не показываем категории производства — только реализация
     const all = await prisma.productCategory.findMany({
+      where: { division: 'sale' },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, isGroup: true, parentId: true },
     });
