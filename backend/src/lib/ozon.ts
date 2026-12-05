@@ -5,6 +5,22 @@ import { shopDirFor, shopUrlPrefix } from './shop-dir.js';
 import { generateUniqueArticle } from './article.js';
 
 const OZON_API = 'https://api-seller.ozon.ru';
+
+// Аналог ozonApi, но возвращает сырые байты ответа — для PDF-наклеек OZON
+export async function ozonApiRaw(path: string, method: string, body?: any): Promise<Buffer> {
+  const s = await prisma.ozonSellerSettings.findUnique({ where: { id: 1 } });
+  if (!s?.clientId || !s.apiKey) throw new Error('OZON не подключен');
+  const r = await fetch(`${OZON_API}${path}`, {
+    method,
+    headers: { 'Client-Id': s.clientId, 'Api-Key': s.apiKey, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    throw new Error(`OZON API ${r.status}: ${t.slice(0, 200)}`);
+  }
+  return Buffer.from(await r.arrayBuffer());
+}
 // Публичный адрес CRM — картинки товаров отдаются по нему, OZON заберёт их при импорте
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'https://welans.cc').replace(/\/$/, '');
 const UPLOAD_ROOT = process.env.UPLOAD_ROOT || '/app/uploads';

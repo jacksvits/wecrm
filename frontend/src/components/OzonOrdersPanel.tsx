@@ -34,6 +34,23 @@ export default function OzonOrdersPanel() {
   const [data, setData] = useState<{ postings: any[]; reserves: any[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [labelBusy, setLabelBusy] = useState('');
+
+  // Печать PDF-наклейки OZON по отправлению — без входа в Seller-кабинет
+  const printLabel = async (postingNumber: string) => {
+    setLabelBusy(postingNumber);
+    setError('');
+    try {
+      const blob = await api.ozonPlugin.label(postingNumber);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e: any) {
+      setError(e.message || 'Не удалось получить наклейку. Этикетка доступна для отправлений «Собирается» / «Ожидает отгрузки».');
+    } finally {
+      setLabelBusy('');
+    }
+  };
 
   const load = async (d = days) => {
     setBusy(true);
@@ -86,6 +103,7 @@ export default function OzonOrdersPanel() {
                   <th style={thStyle}>Статус</th>
                   <th style={thStyle}>Позиции</th>
                   <th style={thStyle}>Сумма</th>
+                  <th style={thStyle}></th>
                 </tr>
               </thead>
               <tbody>
@@ -112,11 +130,20 @@ export default function OzonOrdersPanel() {
                         ))}
                       </td>
                       <td style={tdStyle}>{sum ? sum.toLocaleString('ru-RU') + ' ₽' : '—'}</td>
+                      <td style={tdStyle}>
+                        <button
+                          onClick={() => printLabel(p.posting_number)}
+                          disabled={labelBusy === p.posting_number}
+                          title="Распечатать наклейку OZON (PDF)"
+                          style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                          {labelBusy === p.posting_number ? '…' : 'Наклейка'}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
                 {!postings.length && !busy && (
-                  <tr><td colSpan={5} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>Заказов за выбранный период нет</td></tr>
+                  <tr><td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>Заказов за выбранный период нет</td></tr>
                 )}
               </tbody>
             </table>

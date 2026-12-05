@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
-import { testOzonConnection, runOzonFullSync, fetchOzonCategoryTree, importOzonProducts, fetchOzonPostings } from '../lib/ozon.js';
+import { testOzonConnection, runOzonFullSync, fetchOzonCategoryTree, importOzonProducts, fetchOzonPostings, ozonApiRaw } from '../lib/ozon.js';
 
 const router = Router();
 
@@ -146,6 +146,18 @@ router.post('/import', authMiddleware, async (req: AuthRequest, res) => {
   } catch (err: any) {
     console.error('[ozon-plugin] import error:', err.message);
     res.status(400).json({ error: err.message });
+  }
+});
+
+// GET /api/ozon-plugin/postings/:postingNumber/label — PDF-наклейка OZON для печати (без входа в Seller-кабинет)
+router.get('/postings/:postingNumber/label', authMiddleware, async (req, res) => {
+  try {
+    const pdf = await ozonApiRaw('/v2/posting/fbs/get-label', 'POST', { posting_id: req.params.postingNumber });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="label-${req.params.postingNumber}.pdf"`);
+    res.send(pdf);
+  } catch (e: any) {
+    res.status(502).json({ error: e.message || 'Не удалось получить наклейку из OZON' });
   }
 });
 
