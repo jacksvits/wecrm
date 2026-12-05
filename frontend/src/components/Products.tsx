@@ -1697,6 +1697,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
   const [analogInfo, setAnalogInfo] = useState<AnalogGroupInfo | null>(null);
   const [analogCandidates, setAnalogCandidates] = useState<Product[]>([]);
   const [analogSel, setAnalogSel] = useState('');
+  const [analogQuery, setAnalogQuery] = useState('');
   const [analogBusy, setAnalogBusy] = useState(false);
   const [analogErr, setAnalogErr] = useState('');
   const refreshAnalogs = () => {
@@ -1995,6 +1996,16 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
             </label>
           )}
           
+          {/* Быстрый поиск по вводу: фильтр кандидатов по названию/артикулу/бренду */}
+          {(() => {
+            const q = analogQuery.trim().toLowerCase();
+            const analogFiltered = analogSel
+              ? []
+              : analogCandidates
+                  .filter(p => !q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)
+                    || (p.article || '').toLowerCase().includes(q) || (p.brand || '').toLowerCase().includes(q))
+                  .slice(0, 20);
+            return (<>
           {/* ===== Аналоги: карточки с единым складским остатком ===== */}
           {!isNewProduct && (
             <div style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: '12px 14px', marginTop: 8 }}>
@@ -2018,10 +2029,28 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
                 </div>
               ))}
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                <select value={analogSel} onChange={e => setAnalogSel(e.target.value)} style={{ ...inputStyle, flex: 1 }}>
-                  <option value="">— Привязать существующую карточку —</option>
-                  {analogCandidates.map(p => <option key={p.id} value={p.id}>{p.name}{p.sku ? ` (${p.sku})` : ''}</option>)}
-                </select>
+                <div style={{ position: 'relative', flex: 1 }}>
+                  <input
+                    value={analogQuery}
+                    onChange={e => { setAnalogQuery(e.target.value); setAnalogSel(''); }}
+                    placeholder="Поиск карточки по названию, артикулу, бренду…"
+                    style={{ ...inputStyle, width: '100%' }}
+                  />
+                  {analogQuery.trim() && (
+                    <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, maxHeight: 220, overflowY: 'auto', zIndex: 20, boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
+                      {!analogFiltered.length && <div style={{ padding: '10px 12px', color: 'var(--text-muted)', fontSize: 13 }}>Ничего не найдено</div>}
+                      {analogFiltered.map(p => (
+                        <div key={p.id}
+                          onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                          onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                          onClick={() => { setAnalogSel(p.id); setAnalogQuery(`${p.name}${p.brand ? ' · ' + p.brand : ''}${p.sku ? ' (' + p.sku + ')' : ''}`); }}
+                          style={{ padding: '9px 12px', cursor: 'pointer', fontSize: 13, borderBottom: '1px solid var(--border-color)' }}>
+                          {p.name}{p.brand ? ` · ${p.brand}` : ''}{p.sku ? ` (${p.sku})` : ''}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button type="button" disabled={!analogSel || analogBusy} onClick={async () => {
                   setAnalogBusy(true); setAnalogErr('');
                   try { await api.products.analogs.link(analogSelfId, analogSel); setAnalogSel(''); refreshAnalogs(); }
@@ -2054,6 +2083,8 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
               {analogErr && <div style={{ color: '#ff3b30', fontSize: 12, marginTop: 6 }}>{analogErr}</div>}
             </div>
           )}
+            </>);
+          })()}
           <label style={{ fontSize: 14, fontWeight: 500 }}>Теги</label>
           <TagInput value={form.tags} onChange={tags => setForm({ ...form, tags })} suggestions={tagSuggestions} />
           <label style={{ fontSize: 14, fontWeight: 500 }}>Бренд</label>
