@@ -1539,18 +1539,6 @@ model VkPeerState {
   @@map("vk_peer_state")
 }
 
-model VkPeerState {
-  id            String   @id @default(cuid())
-  groupId       Int      @map("group_id")
-  peerId        BigInt   @map("peer_id")
-  lastMessageId Int      @map("last_message_id")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
-
-  @@unique([groupId, peerId])
-  @@map("vk_peer_state")
-}
-
 model TaskTransaction {
   id          String   @id @default(cuid())
   taskId      String   @map("task_id")
