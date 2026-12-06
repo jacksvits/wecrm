@@ -103,7 +103,7 @@ router.get('/orders', authMiddleware, async (req: AuthRequest, res) => {
     }
 
     const client = new OneCClient(s.serviceUrl, s.login, s.password);
-    const orders = await client.getCustomerOrders({ dateFrom, dateTo, search, limit, includePaymentStatus: req.query.withPaymentStatus !== '0' });
+    const orders = await client.getCustomerOrders({ dateFrom, dateTo, search, limit, includePaymentStatus: req.query.withPaymentStatus === '1' });
     res.json({ orders, days, limit, search });
   } catch (err: any) {
     console.error('[onec-plugin] orders error:', err.message);
