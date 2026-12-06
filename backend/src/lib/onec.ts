@@ -654,7 +654,12 @@ export class OneCClient {
       row['Комментарий'],
     ].filter(Boolean).join('\n').toLowerCase();
     if (!text) return false;
-    return this.getOrderNumberAliases(order.number).some((alias) => text.includes(alias));
+    // Берём только явные указания на ЗАКАЗ: «по заказу клиента № We-125».
+    // Не считаем оплатой заказа ссылки вида «СЧ.№WE-134» — это счёт, а не заказ.
+    return this.getOrderNumberAliases(order.number).some((alias) => {
+      const safeAlias = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:заказ|заказу|заказа|заказом)[^\\n]{0,80}№\\s*[:№]?\\s*${safeAlias}(?![0-9])`, 'i').test(text);
+    });
   }
 
   private findOrderIdForPaymentRow(row: Record<string, any>, orders: OneCOrder[]): string | undefined {
