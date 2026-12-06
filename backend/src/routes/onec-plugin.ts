@@ -103,10 +103,31 @@ router.get('/orders', authMiddleware, async (req: AuthRequest, res) => {
     }
 
     const client = new OneCClient(s.serviceUrl, s.login, s.password);
-    const orders = await client.getCustomerOrders({ dateFrom, dateTo, search, limit });
+    const orders = await client.getCustomerOrders({ dateFrom, dateTo, search, limit, includePaymentStatus: req.query.withPaymentStatus !== '0' });
     res.json({ orders, days, limit, search });
   } catch (err: any) {
     console.error('[onec-plugin] orders error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/onec-plugin/orders/:id/details — связанные документы и оплата заказа
+router.get('/orders/:id/details', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Только администратор' });
+    const tenant = currentTenant();
+    if (!tenant?.isMain) return res.status(403).json({ error: 'Доступно только в главном проекте' });
+
+    const s = await prisma.oneCPluginSettings.findUnique({ where: { id: 1 } });
+    if (!s?.isActive || !s.serviceUrl || !s.login || !s.password) {
+      return res.status(400).json({ error: 'Плагин 1С не настроен или не активен' });
+    }
+
+    const client = new OneCClient(s.serviceUrl, s.login, s.password);
+    const details = await client.getCustomerOrderDetails(String(req.params.id));
+    res.json(details);
+  } catch (err: any) {
+    console.error('[onec-plugin] order details error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

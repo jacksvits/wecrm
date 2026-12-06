@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Fragment } from 'react';
 import { api } from '../api/client';
+
+type OneCOrderPaymentStatus = {
+  status: 'paid' | 'partial' | 'unpaid' | 'unknown';
+  paidAmount: number;
+  debt?: number;
+};
 
 type OneCDocumentOrder = {
   id: string;
@@ -9,6 +16,24 @@ type OneCDocumentOrder = {
   counterparty?: string;
   amount?: number;
   comment?: string;
+  paymentStatus?: OneCOrderPaymentStatus;
+};
+
+type OneCLinkedDocument = {
+  id: string;
+  kind: string;
+  title: string;
+  number: string;
+  date: string;
+  amount?: number;
+  posted?: boolean;
+};
+
+type OneCOrderDetails = {
+  order: OneCDocumentOrder;
+  linkedDocuments: OneCLinkedDocument[];
+  payments: OneCLinkedDocument[];
+  paymentStatus: OneCOrderPaymentStatus;
 };
 
 const thStyle: React.CSSProperties = { textAlign: 'left', fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, padding: '10px 12px', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' };
@@ -23,20 +48,64 @@ function formatDate(value: string) {
   return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+function formatDateShort(value: string) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
 function formatAmount(value?: number) {
   if (value === undefined || value === null || !Number.isFinite(value)) return '—';
   return value.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' ₽';
 }
 
-/** Раздел «Документы»: первый этап — read-only список заказов клиента из 1С */
+function paymentMeta(status?: OneCOrderPaymentStatus) {
+  if (!status) return { label: 'Оплата: —', color: '#6b7280', bg: '#f3f4f6' };
+  if (status.status === 'paid') return { label: 'Оплачен', color: '#16a34a', bg: '#dcfce7' };
+  if (status.status === 'partial') return { label: 'Частично оплачен', color: '#b45309', bg: '#fef3c7' };
+  if (status.status === 'unpaid') return { label: 'Не оплачен', color: '#b91c1c', bg: '#fee2e2' };
+  return { label: 'Оплата не определена', color: '#6b7280', bg: '#f3f4f6' };
+}
+
+function paymentSummaryText(status: OneCOrderPaymentStatus) {
+  if (status.status === 'unknown') return `Оплачено: ${formatAmount(status.paidAmount)}`;
+  const debt = status.debt ?? 0;
+  return `Оплачено: ${formatAmount(status.paidAmount)} · Остаток: ${formatAmount(debt)}`;
+}
+
+function LinkedDocRow({ doc }: { doc: OneCLinkedDocument }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.2fr) 120px 110px 120px 110px', gap: 12, padding: '9px 0', borderBottom: '1px solid var(--border-color)', fontSize: 13, alignItems: 'center' }}>
+      <div>
+        <div style={{ fontWeight: 600 }}>{doc.title}</div>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{doc.kind}</div>
+      </div>
+      <div style={{ fontWeight: 600 }}>{doc.number || '—'}</div>
+      <div>{formatDateShort(doc.date)}</div>
+      <div style={{ textAlign: 'right' }}>{formatAmount(doc.amount)}</div>
+      <div>
+        <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: doc.posted ? '#dcfce7' : '#fef3c7', color: doc.posted ? '#16a34a' : '#b45309' }}>
+          {doc.posted ? 'Проведён' : 'Не проведён'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Раздел «Документы»: заказы клиента из 1С, раскрытие связанных документов и оплаты */
 export default function Documents() {
   const [orders, setOrders] = useState<OneCDocumentOrder[]>([]);
-  const [days, setDays] = useState(90);
+  const [days, setDays] = useState(7);
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [meta, setMeta] = useState<{ days: number; limit: number; search: string } | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [detailsById, setDetailsById] = useState<Record<string, OneCOrderDetails>>({});
+  const [detailsBusyId, setDetailsBusyId] = useState<string | null>(null);
+  const [detailsErrorById, setDetailsErrorById] = useState<Record<string, string>>({});
 
   const load = async (nextDays = days, nextSearch = appliedSearch) => {
     setBusy(true);
@@ -53,9 +122,31 @@ export default function Documents() {
     }
   };
 
-  useEffect(() => { load(90, ''); }, []);
+  useEffect(() => { load(7, ''); }, []);
 
-  const visibleOrders = useMemo(() => orders, [orders]);
+  const loadDetails = async (order: OneCDocumentOrder) => {
+    if (detailsById[order.id]) return;
+    setDetailsBusyId(order.id);
+    setDetailsErrorById((prev) => ({ ...prev, [order.id]: '' }));
+    try {
+      const details = await api.onecPlugin.orderDetails(order.id);
+      setDetailsById((prev) => ({ ...prev, [order.id]: details }));
+      setOrders((prev) => prev.map((item) => item.id === order.id ? { ...item, paymentStatus: details.paymentStatus || item.paymentStatus } : item));
+    } catch (e: any) {
+      setDetailsErrorById((prev) => ({ ...prev, [order.id]: e.message || 'Не удалось загрузить документы заказа' }));
+    } finally {
+      setDetailsBusyId(null);
+    }
+  };
+
+  const toggleOrder = (order: OneCDocumentOrder) => {
+    if (expandedId === order.id) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(order.id);
+    loadDetails(order);
+  };
 
   return (
     <div style={{ padding: '20px 24px', maxWidth: 1400, margin: '0 auto' }}>
@@ -98,13 +189,13 @@ export default function Documents() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'var(--surface, #f9fafb)' }}>
           <div style={{ fontWeight: 700, fontSize: 14 }}>Заказы 1С</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {busy ? 'Загружаем…' : `Показано: ${visibleOrders.length}`}
+            {busy ? 'Загружаем…' : `Показано: ${orders.length}`}
             {meta ? ` · период: ${meta.days} дн. · лимит: ${meta.limit}` : ''}
           </div>
         </div>
 
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 960 }}>
             <thead>
               <tr>
                 <th style={thStyle}>Номер</th>
@@ -116,31 +207,82 @@ export default function Documents() {
               </tr>
             </thead>
             <tbody>
-              {!busy && visibleOrders.length === 0 && !error && (
+              {!busy && orders.length === 0 && !error && (
                 <tr>
                   <td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)', padding: '28px 12px' }}>
                     Заказы за выбранный период не найдены
                   </td>
                 </tr>
               )}
-              {visibleOrders.map((order) => (
-                <tr key={order.id || order.number} style={{ background: 'transparent' }}>
-                  <td style={{ ...tdStyle, fontWeight: 600, whiteSpace: 'nowrap' }}>{order.number || '—'}</td>
-                  <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{formatDate(order.date)}</td>
-                  <td style={tdStyle}>{order.counterparty || '—'}</td>
-                  <td style={{ ...tdStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(order.amount)}</td>
-                  <td style={tdStyle}>
-                    <span style={{
-                      display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 12, fontWeight: 600,
-                      background: order.posted ? '#dcfce7' : '#fef3c7',
-                      color: order.posted ? '#16a34a' : '#b45309',
-                    }}>
-                      {order.posted ? 'Проведён' : 'Не проведён'}
-                    </span>
-                  </td>
-                  <td style={{ ...tdStyle, color: 'var(--text-muted)', maxWidth: 360 }}>{order.comment || '—'}</td>
-                </tr>
-              ))}
+              {orders.map((order) => {
+                const pay = paymentMeta(order.paymentStatus);
+                const details = detailsById[order.id];
+                const detailsBusy = detailsBusyId === order.id;
+                const detailsError = detailsErrorById[order.id];
+                return (
+                  <Fragment key={order.id || order.number}>
+                    <tr onClick={() => toggleOrder(order)} style={{ cursor: 'pointer' }}>
+                      <td style={{ ...tdStyle, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{expandedId === order.id ? '▾' : '▸'}</span>
+                          <span>{order.number || '—'}</span>
+                        </div>
+                      </td>
+                      <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{formatDate(order.date)}</td>
+                      <td style={tdStyle}>{order.counterparty || '—'}</td>
+                      <td style={{ ...tdStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(order.amount)}</td>
+                      <td style={tdStyle}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                          <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: order.posted ? '#dcfce7' : '#fef3c7', color: order.posted ? '#16a34a' : '#b45309' }}>
+                            {order.posted ? 'Проведён' : 'Не проведён'}
+                          </span>
+                          {order.paymentStatus && (
+                            <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: pay.bg, color: pay.color }}>
+                              {pay.label}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td style={{ ...tdStyle, color: 'var(--text-muted)', maxWidth: 360 }}>{order.comment || '—'}</td>
+                    </tr>
+                    {expandedId === order.id && (
+                      <tr>
+                        <td colSpan={6} style={{ ...tdStyle, background: 'rgba(0,0,0,0.02)', padding: '14px 16px 18px' }}>
+                          {detailsBusy && <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Загружаем связанные документы и оплату…</div>}
+                          {detailsError && <div style={{ fontSize: 13, color: '#b91c1c', marginBottom: 10 }}>{detailsError}</div>}
+                          {details && !detailsBusy && (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 1fr) minmax(320px, 1fr)', gap: 14 }}>
+                              <div style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: 12, background: 'var(--bg-card)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 8 }}>
+                                  <div style={{ fontWeight: 700, fontSize: 14 }}>Связанные документы</div>
+                                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{details.linkedDocuments.length}</div>
+                                </div>
+                                {details.linkedDocuments.length === 0 && <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '10px 0' }}>Связанные документы не найдены</div>}
+                                {details.linkedDocuments.map((doc) => <LinkedDocRow key={`${doc.kind}-${doc.id}`} doc={doc} />)}
+                              </div>
+
+                              <div style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: 12, background: 'var(--bg-card)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 8 }}>
+                                  <div style={{ fontWeight: 700, fontSize: 14 }}>Оплата</div>
+                                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{details.payments.length}</div>
+                                </div>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                                  <span style={{ display: 'inline-block', padding: '4px 9px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: paymentMeta(details.paymentStatus).bg, color: paymentMeta(details.paymentStatus).color }}>
+                                    {paymentMeta(details.paymentStatus).label}
+                                  </span>
+                                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{paymentSummaryText(details.paymentStatus)}</span>
+                                </div>
+                                {details.payments.length === 0 && <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '10px 0' }}>Платежи по заказу не найдены</div>}
+                                {details.payments.map((doc) => <LinkedDocRow key={`${doc.kind}-${doc.id}`} doc={doc} />)}
+                              </div>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
