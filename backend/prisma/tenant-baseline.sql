@@ -1776,6 +1776,8 @@ CREATE TABLE public.assembly_operations (
     quantity integer NOT NULL,
     warehouse_id text NOT NULL,
     warehouse_name text NOT NULL,
+    warehouse_to_id text DEFAULT ''::text NOT NULL,
+    warehouse_to_name text DEFAULT ''::text NOT NULL,
     cost double precision DEFAULT 0 NOT NULL,
     unit text DEFAULT 'шт.'::text NOT NULL,
     components jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -5785,3 +5787,4 @@ INSERT INTO public._prisma_migrations VALUES ('49873117-a2fe-4eed-83a5-9737772b0
 INSERT INTO public._prisma_migrations VALUES ('42d9aff5-78a8-4c45-a6f2-b3ebfd8999a6', 'b0529524ffce7a25dc07760430a55c1551781ef2ea4cc9d34f33ccdb1e56953f', '2026-12-05 22:00:00.000000+00', '20261205220000_own_production', NULL, NULL, '2026-12-05 22:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('39bbb417-41d9-4602-8fba-2fc7f204e368', '74cc09ef8b775426d50f2c61fdc926f1369e2093e7b823fe7a690a6c4ac7f265', '2026-12-05 23:00:00.000000+00', '20261205230000_product_analogs', NULL, NULL, '2026-12-05 23:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('b0e20ca1-99a2-4a47-957f-581a33707312', '9dd7d9a224f9932c55e3de81c0a6afe24262c5d994dfdb0fb8154f0811e5f992', '2026-12-06 09:00:00.000000+00', '20261206090000_assembly_history', NULL, NULL, '2026-12-06 09:00:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b24c2dee-ee0c-486f-9e00-d1c18790cc0d', '912375a7e6beef3f3eb52978afd83447202f89c47b58001081033ab1617d8ada', '2026-12-06 11:00:00.000000+00', '20261206110000_assembly_warehouse_to', NULL, NULL, '2026-12-06 11:00:00.000000+00', 1);

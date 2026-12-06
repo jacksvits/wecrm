@@ -1698,7 +1698,7 @@ router.delete('/:id/images/:imageId', async (req, res) => {
  * Разборка (kind = 'disassemble'): зеркально.
  */
 async function performAssembly(body: any, userId: string) {
-  const { kind, productId, warehouseId, date, components } = body;
+  const { kind, productId, warehouseId, warehouseToId, date, components } = body;
   const qty = Number(body.quantity);
   if (!['assemble', 'disassemble'].includes(kind)) throw new Error('Тип операции: assemble или disassemble');
   if (!Number.isFinite(qty) || qty <= 0) throw new Error('Количество должно быть больше 0');
@@ -1719,8 +1719,14 @@ async function performAssembly(body: any, userId: string) {
   const inProduction = (p: { division: string; ownProduction: boolean }) => p.division === 'production' || (p.division === 'sale' && p.ownProduction);
   if (!inProduction(product)) throw new Error('Сборка/разборка доступна только для товаров контура «Производство» и «Собственное производство»');
   const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
-  if (!warehouse) throw new Error('Склад не найден');
-  if (warehouse.division !== 'production') throw new Error('Нужен склад контура «Производство»');
+  if (!warehouse) throw new Error('Склад списания не найден');
+  if (warehouse.division !== 'production') throw new Error('Склад списания должен быть контура «Производство»');
+  // Склад выпуска: куда оприходуется результат (по умолчанию — тот же)
+  const warehouseTo = warehouseToId && warehouseToId !== warehouseId
+    ? await prisma.warehouse.findUnique({ where: { id: warehouseToId } })
+    : warehouse;
+  if (!warehouseTo) throw new Error('Склад выпуска не найден');
+  if (warehouseTo.division !== 'production') throw new Error('Склад выпуска должен быть контура «Производство»');
 
   const compIds = [...compMap.keys()];
   const comps = await prisma.product.findMany({ where: { id: { in: compIds } } });
@@ -1785,14 +1791,14 @@ async function performAssembly(body: any, userId: string) {
       const hId = holderOf(p.product.id, p.product.analogGroupId);
       const m = await tx.stockMovement.create({
         data: {
-          productId: p.product.id, warehouseId: warehouse.id, type: 'income',
+          productId: p.product.id, warehouseId: warehouseTo.id, type: 'income',
           quantity: p.quantity, price: p.price || null,
           comment: opComment, date: opDate, userId,
         },
       });
       await tx.stockBalance.upsert({
-        where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
-        create: { productId: hId, warehouseId: warehouse.id, quantity: p.quantity },
+        where: { productId_warehouseId: { productId: hId, warehouseId: warehouseTo.id } },
+        create: { productId: hId, warehouseId: warehouseTo.id, quantity: p.quantity },
         update: { quantity: { increment: p.quantity } },
       });
       created.push(m);
@@ -1800,7 +1806,7 @@ async function performAssembly(body: any, userId: string) {
     return created;
   });
 
-  return { product, warehouse, qty, comps, compMap, priceOf, unitCost, movements, userId };
+  return { product, warehouse, warehouseTo, qty, comps, compMap, priceOf, unitCost, movements, userId };
 }
 
 // Снимок состава операции (с id карточек — нужно для отката при изменении/удалении)
@@ -1817,6 +1823,8 @@ async function createAssemblyRecord(r: any, kind: string) {
       quantity: r.qty,
       warehouseId: r.warehouse.id,
       warehouseName: r.warehouse.name,
+      warehouseToId: r.warehouseTo.id,
+      warehouseToName: r.warehouseTo.name,
       cost: kind === 'assemble' ? r.unitCost : 0,
       unit: r.product.unit || 'шт.',
       components: snapshotComponents(r.comps, r.compMap, r.priceOf) as any,
@@ -1837,31 +1845,33 @@ async function rollbackAssembly(op: any, userId: string) {
   };
   const resolved = [] as { id: string; qty: number; price: number }[];
   for (const c of comps) resolved.push({ id: await resolveId(c), qty: c.qty, price: c.price || 0 });
-  const inv = async (pid: string, qty: number, type: 'income' | 'outcome', price: number | null, comment: string) => {
+  const whFrom = op.warehouseId;
+  const whTo = op.warehouseToId || op.warehouseId; // у старых записей склад выпуска совпадает
+  const inv = async (pid: string, qty: number, type: 'income' | 'outcome', price: number | null, comment: string, whId: string) => {
     if (type === 'outcome') {
-      const bal = await prisma.stockBalance.findUnique({ where: { productId_warehouseId: { productId: pid, warehouseId: op.warehouseId } } });
+      const bal = await prisma.stockBalance.findUnique({ where: { productId_warehouseId: { productId: pid, warehouseId: whId } } });
       if (!bal || bal.quantity < qty) throw new Error('Недостаточно остатка для отката операции');
-      await prisma.stockBalance.update({ where: { productId_warehouseId: { productId: pid, warehouseId: op.warehouseId } }, data: { quantity: { decrement: qty } } });
+      await prisma.stockBalance.update({ where: { productId_warehouseId: { productId: pid, warehouseId: whId } }, data: { quantity: { decrement: qty } } });
     } else {
       await prisma.stockBalance.upsert({
-        where: { productId_warehouseId: { productId: pid, warehouseId: op.warehouseId } },
-        create: { productId: pid, warehouseId: op.warehouseId, quantity: qty },
+        where: { productId_warehouseId: { productId: pid, warehouseId: whId } },
+        create: { productId: pid, warehouseId: whId, quantity: qty },
         update: { quantity: { increment: qty } },
       });
     }
     await prisma.stockMovement.create({
-      data: { productId: pid, warehouseId: op.warehouseId, type, quantity: qty, price, comment, userId },
+      data: { productId: pid, warehouseId: whId, type, quantity: qty, price, comment, userId },
     });
   };
   const comment = `Откат: ${op.kind === 'assemble' ? 'сборка' : 'разборка'} «${op.productName}»`;
   if (op.kind === 'assemble') {
-    // вернуть компоненты, списать изделие
-    for (const c of resolved) await inv(c.id, c.qty, 'income', c.price, comment);
-    await inv(op.productId, op.quantity, 'outcome', null, comment);
+    // вернуть компоненты на склад списания, списать изделие со склада выпуска
+    for (const c of resolved) await inv(c.id, c.qty, 'income', c.price, comment, whFrom);
+    await inv(op.productId, op.quantity, 'outcome', null, comment, whTo);
   } else {
-    // вернуть изделие, списать компоненты
-    await inv(op.productId, op.quantity, 'income', null, comment);
-    for (const c of resolved) await inv(c.id, c.qty, 'outcome', null, comment);
+    // вернуть изделие на склад списания, списать полученные позиции со склада выпуска
+    await inv(op.productId, op.quantity, 'income', null, comment, whFrom);
+    for (const c of resolved) await inv(c.id, c.qty, 'outcome', null, comment, whTo);
   }
 }
 

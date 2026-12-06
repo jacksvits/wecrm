@@ -85,12 +85,12 @@ export function Products() {
   // Действия над операциями сборки/разборки (виджет под-вкладки «Сборки / Разборки»)
   const resolveCompId = (c: any) => c.productId || products.find(p => p.name === c.name)?.id || '';
   const openAssemblyRepeat = (op: any) => {
-    setAssemblyInitial({ kind: op.kind, productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: resolveCompId(c), quantity: c.qty })) });
+    setAssemblyInitial({ kind: op.kind, productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, warehouseToId: op.warehouseToId || op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: resolveCompId(c), quantity: c.qty })) });
     setAssemblyEditId(null);
     setAssemblyOpen(true);
   };
   const openAssemblyEdit = (op: any) => {
-    setAssemblyInitial({ kind: op.kind, productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: resolveCompId(c), quantity: c.qty })) });
+    setAssemblyInitial({ kind: op.kind, productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, warehouseToId: op.warehouseToId || op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: resolveCompId(c), quantity: c.qty })) });
     setAssemblyEditId(op.id);
     setAssemblyOpen(true);
   };
@@ -4102,6 +4102,7 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
   const goods = useMemo(() => products.filter(p => p.kind === 'product'), [products]);
   const [kind, setKind] = useState<'assemble' | 'disassemble'>(initial?.kind === 'disassemble' ? 'disassemble' : 'assemble');
   const [warehouseId, setWarehouseId] = useState(initial?.warehouseId || warehouses[0]?.id || '');
+  const [warehouseToId, setWarehouseToId] = useState(initial?.warehouseToId || initial?.warehouseId || warehouses[0]?.id || ''); // склад выпуска
   const [productId, setProductId] = useState(initial?.productId || '');
   const [prodQuery, setProdQuery] = useState(initial?.productId ? (labelOf0(products.find(x => x.id === initial.productId)) || '') : '');
   const [quantity, setQuantity] = useState(initial?.quantity ? String(initial.quantity) : '1');
@@ -4173,8 +4174,9 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
     }
     setSaving(true);
     try {
+      if (!warehouseToId) return setError('Выберите склад выпуска');
       const payload = {
-        kind, productId, warehouseId, quantity: q,
+        kind, productId, warehouseId, warehouseToId, quantity: q,
         components: comps.map(c => ({ productId: c.productId, quantity: Number(c.quantity) })),
       };
       const res = editId ? await api.products.assembleUpdate(editId, payload) : await api.products.assemble(payload);
@@ -4223,11 +4225,23 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
           </div>
         </div>
 
-        <label style={{ fontSize: 14, fontWeight: 500 }}>Склад</label>
-        <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} style={{ ...inputStyle, width: '100%', marginBottom: 12 }}>
-          {!warehouses.length && <option value="">Нет складов — создайте в «Управление складами»</option>}
-          {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-        </select>
+        {/* Два склада: списание (откуда) и выпуск (куда) */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+          <div>
+            <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Склад списания (компоненты)' : 'Склад списания (изделие)'}</label>
+            <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} style={{ ...inputStyle, width: '100%' }}>
+              {!warehouses.length && <option value="">Нет складов — создайте в «Управление складами»</option>}
+              {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Склад выпуска (изделие)' : 'Склад выпуска (позиции)'}</label>
+            <select value={warehouseToId} onChange={e => setWarehouseToId(e.target.value)} style={{ ...inputStyle, width: '100%' }}>
+              {!warehouses.length && <option value="">Нет складов</option>}
+              {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </div>
+        </div>
 
         <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Компоненты (списываются)' : 'Получаемые позиции (оприходуются)'}</label>
         {components.map((c, idx) => (
@@ -4294,7 +4308,7 @@ function AssemblyHistoryWidget({ asmRefreshKey = 0, onRepeatOperation, onEditOpe
                 </span>
                 <span style={{ fontWeight: 600 }}>{op.productName}</span>
                 <span style={{ color: 'var(--text-muted)' }}>× {op.quantity} {op.unit}</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>· {op.warehouseName}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>· {op.warehouseName}{op.warehouseToName && op.warehouseToName !== op.warehouseName ? ` → ${op.warehouseToName}` : ''}</span>
                 {op.kind === 'assemble' && op.cost > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>· себестоимость {fmtMoney(op.cost)} ₽/шт</span>}
                 <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 12 }}>{new Date(op.createdAt).toLocaleString('ru-RU')}</span>
                 {/* Действия: повторить / изменить */}

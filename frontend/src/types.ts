@@ -160,6 +160,8 @@ export interface AssemblyOperation {
   quantity: number;
   warehouseId: string;
   warehouseName: string;
+  warehouseToId?: string;
+  warehouseToName?: string;
   cost: number;
   unit: string;
   components: { name: string; unit: string; qty: number; price: number }[];

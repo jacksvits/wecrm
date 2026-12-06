@@ -1851,8 +1851,12 @@ model AssemblyOperation {
   productId     String   @map("product_id")
   productName   String   @map("product_name")
   quantity      Int
+  // Склад списания (компоненты / разбираемое изделие)
   warehouseId   String   @map("warehouse_id")
   warehouseName String   @map("warehouse_name")
+  // Склад выпуска (оприходование изделия / полученных позиций)
+  warehouseToId   String @default("") @map("warehouse_to_id")
+  warehouseToName String @default("") @map("warehouse_to_name")
   cost          Float    @default(0) // себестоимость единицы изделия (у сборки)
   unit          String   @default("шт.")
   components    Json     @default("[]") // [{ name, unit, qty, price }]
