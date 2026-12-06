@@ -566,8 +566,8 @@ export class OneCClient {
   // --- Заказы клиента (Document_ЗаказКлиента): read-only список для раздела «Документы» ---
   async getCustomerOrders(options: { dateFrom?: Date; dateTo?: Date; search?: string; limit?: number } = {}): Promise<OneCOrder[]> {
     const entitySet = encodeURI('Document_ЗаказКлиента');
-    const fullSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,Контрагент_Key,Контрагент,Partner_Key,Partner,СуммаДокумента,Комментарий';
-    const baseSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,Контрагент_Key,Контрагент,Partner_Key,Partner,СуммаДокумента';
+    const fullSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,Контрагент_Key,СуммаДокумента,Комментарий';
+    const baseSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,Контрагент_Key,СуммаДокумента';
     let rows: any[];
     try {
       rows = await this.readCollection(entitySet, fullSelect);
@@ -577,7 +577,7 @@ export class OneCClient {
     }
 
     const counterpartyKeys = [...new Set(rows
-      .map((r) => this.pick(r, ['Контрагент_Key', 'Контрагент', 'Partner_Key', 'Partner']))
+      .map((r) => this.pick(r, ['Контрагент_Key']))
       .filter(Boolean))] as string[];
     const counterpartyNames = new Map<string, string>();
     if (counterpartyKeys.length) {
@@ -592,7 +592,7 @@ export class OneCClient {
     const dateFromTime = options.dateFrom?.getTime();
     const dateToTime = options.dateTo?.getTime();
     const prepared = rows.map((row) => {
-      const counterpartyKey = this.pick(row, ['Контрагент_Key', 'Контрагент', 'Partner_Key', 'Partner']);
+      const counterpartyKey = this.pick(row, ['Контрагент_Key']);
       const date = parseOneCDate(row.Date);
       const amount = Number(row['СуммаДокумента']);
       return {
