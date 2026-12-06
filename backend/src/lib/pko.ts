@@ -87,14 +87,17 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
 
       const amount = data.amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const director = data.directorName || '';
-      const shortOrganization = data.organization.split(/\s+/).slice(0, 2).join(' ');
+      const orgParts = data.organization.trim().split(/\s+/);
+      const shortOrganization = orgParts.length > 2
+        ? `${orgParts[0]} ${orgParts[1]} ${orgParts.slice(2).map((part) => `${part.charAt(0)}.`).join('')}`
+        : data.organization;
 
       const white = (x: number, y: number, w: number, h: number) => doc.rect(x, y, w, h).fill('#ffffff');
       const text = (value: string, x: number, y: number, size = 10, width = 100, align: PDFKit.Mixins.TextOptions['align'] = 'left') => {
         doc.fillColor('#000000').fontSize(size).text(value, x, y, { width, align, lineGap: 0 });
       };
 
-      text(data.organization, 35, 126, 11, 240);
+      text(shortOrganization, 35, 126, 10, 240);
       text(shortOrganization, 422, 81, 9, 138);
       text(data.number, 235, 192, 9, 83, 'center');
       text(data.date, 318, 192, 9, 82, 'center');
@@ -104,8 +107,8 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       text(data.amountWords, 35, 350, 11, 370);
       text('В том числе: Без налога (НДС)', 35, 369, 11, 250);
       text(data.attachment || '', 87, 388, 10, 325);
-      text(director, 250, 432, 10, 140, 'center');
-      text(director, 250, 448, 10, 140, 'center');
+      text(director, 250, 406, 10, 140, 'center');
+      text(director, 250, 434, 10, 140, 'center');
 
       text(data.number, 465, 125, 9, 95, 'center');
       text(data.date, 465, 138, 9, 95, 'center');
