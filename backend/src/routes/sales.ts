@@ -192,6 +192,10 @@ router.get('/:id/pko.pdf', async (req: any, res) => {
       amount,
       amountWords: amountToWords(amount),
       attachment: `Заказ витрины ${number}`,
+      directorName: requisites?.directorName || '',
+      directorPosition: requisites?.directorPosition || '',
+      directorName: requisites?.directorName || '',
+      directorPosition: requisites?.directorPosition || '',
     });
 
     res.setHeader('Content-Type', 'application/pdf');
