@@ -3305,6 +3305,7 @@ function SalesTab({ prefixes }: { prefixes: { reservePrefix: string; salePrefix:
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [payingSaleId, setPayingSaleId] = useState<string | null>(null);
+  const [pkoSaleId, setPkoSaleId] = useState<string | null>(null);
 
   // Онлайн-оплата продажи: создаём (или переиспользуем) платёжную ссылку Точки и переходим на неё
   const paySaleOnline = async (s: any) => {
@@ -3354,6 +3355,17 @@ function SalesTab({ prefixes }: { prefixes: { reservePrefix: string; salePrefix:
     const t = setInterval(check, 10000);
     return () => clearInterval(t);
   }, []);
+
+  const downloadPko = async (s: any) => {
+    setPkoSaleId(s.id);
+    try {
+      await api.sales.pkoPdf(s.id, saleNo(s));
+    } catch (e: any) {
+      alert(e.message || 'Ошибка формирования ПКО');
+    } finally {
+      setPkoSaleId(null);
+    }
+  };
 
   const changeStatus = async (s: any, status: string) => {
     if (!canChangeStatus) return;
@@ -3419,6 +3431,14 @@ function SalesTab({ prefixes }: { prefixes: { reservePrefix: string; salePrefix:
                         {payingSaleId === s.id ? 'Создание...' : 'Оплатить'}
                       </button>
                       <button style={{ ...btnGhost }} onClick={() => api.sales.downloadPdf(s.id, s.number)}>Счёт</button>
+                      <button
+                        style={{ ...btnGhost }}
+                        disabled={pkoSaleId === s.id}
+                        title="Приходный кассовый ордер"
+                        onClick={() => downloadPko(s)}
+                      >
+                        {pkoSaleId === s.id ? 'ПКО…' : 'ПКО'}
+                      </button>
                     </div>
                   )}
                 </td>

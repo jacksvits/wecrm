@@ -186,7 +186,6 @@ export default function Documents() {
   const [detailsById, setDetailsById] = useState<Record<string, OneCOrderDetails>>({});
   const [detailsBusyId, setDetailsBusyId] = useState<string | null>(null);
   const [detailsErrorById, setDetailsErrorById] = useState<Record<string, string>>({});
-  const [pkoBusyId, setPkoBusyId] = useState<string | null>(null);
 
   const load = async (nextSearch = appliedSearch, nextOffset = pageOffset, mode = grouping) => {
     setBusy(true);
@@ -238,18 +237,6 @@ export default function Documents() {
       setDetailsErrorById((prev) => ({ ...prev, [order.id]: e.message || 'Не удалось загрузить документы заказа' }));
     } finally {
       setDetailsBusyId(null);
-    }
-  };
-
-  const downloadPko = async (order: OneCDocumentOrder) => {
-    setPkoBusyId(order.id);
-    setDetailsErrorById((prev) => ({ ...prev, [order.id]: '' }));
-    try {
-      await api.onecPlugin.orderPkoPdf(order.id, `ПКО_${order.number}.pdf`);
-    } catch (e: any) {
-      setDetailsErrorById((prev) => ({ ...prev, [order.id]: e.message || 'Не удалось сформировать ПКО' }));
-    } finally {
-      setPkoBusyId(null);
     }
   };
 
@@ -378,14 +365,7 @@ export default function Documents() {
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                               <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{expandedId === order.id ? '▾' : '▸'}</span>
                               <span>{order.number || '—'}</span>
-                              <button
-                                onClick={(e) => { e.stopPropagation(); downloadPko(order); }}
-                                disabled={pkoBusyId === order.id}
-                                title="Сформировать приходный кассовый ордер"
-                                style={{ ...compactBadge, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer' }}
-                              >
-                                {pkoBusyId === order.id ? 'ПКО…' : 'ПКО'}
-                              </button>
+
                             </div>
                           </td>
                           <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{formatDate(order.date)}</td>

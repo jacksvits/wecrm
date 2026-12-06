@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { buildSalePdf } from '../lib/sale-pdf.js';
+import { amountToWords, buildPkoPdf, formatDate } from '../lib/pko.js';
+import { currentTenant } from '../lib/tenant.js';
 import { getSalePrefix, formatSaleNumber } from '../lib/number-prefixes.js';
 
 const router = Router();
@@ -158,6 +160,45 @@ router.get('/:id/pdf', async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="nakladnaya-${formatSaleNumber(await getSalePrefix(), s.number)}.pdf"`);
   doc.pipe(res);
   doc.end();
+});
+
+// Приходный кассовый ордер (ПКО) по заказу витрины
+router.get('/:id/pko.pdf', async (req: any, res) => {
+  try {
+    const s = await prisma.sale.findUnique({
+      where: { id: req.params.id },
+      include: { items: { include: { product: true } }, contact: true, warehouse: true, user: true },
+    });
+    if (!s) return res.status(404).json({ error: 'Продажа не найдена' });
+
+    const isPrivileged = ['admin', 'manager'].includes(req.user?.role) || !!req.user?.stockAccess;
+    if (!isPrivileged && s.userId !== req.user?.id) {
+      return res.status(403).json({ error: 'Нет доступа к заказу' });
+    }
+
+    const number = formatSaleNumber(await getSalePrefix(), s.number);
+    const amount = Number(s.total);
+    const tenant = currentTenant();
+    const operationDate = s.paidAt ? new Date(s.paidAt) : new Date(s.createdAt);
+    const orderDate = new Date(s.createdAt);
+    const pdf = await buildPkoPdf({
+      number,
+      date: formatDate(operationDate),
+      dateShort: formatDate(operationDate),
+      organization: tenant?.name || 'WeLANS IT Consulting',
+      payer: s.contact?.name || '—',
+      basis: `Оплата по заказу витрины ${number} от ${formatDate(orderDate)}`,
+      amount,
+      amountWords: amountToWords(amount),
+      attachment: `Заказ витрины ${number}`,
+    });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="PKO-${number}.pdf"; filename*=UTF-8''${encodeURIComponent(`PKO-${number}.pdf`)}`);
+    res.send(pdf);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message || 'Ошибка формирования ПКО' });
+  }
 });
 
 export default router;
