@@ -179,13 +179,14 @@ router.get('/:id/pko.pdf', async (req: any, res) => {
     const number = formatSaleNumber(await getSalePrefix(), s.number);
     const amount = Number(s.total);
     const tenant = currentTenant();
+    const requisites = await prisma.organizationRequisites.findFirst();
     const operationDate = s.paidAt ? new Date(s.paidAt) : new Date(s.createdAt);
     const orderDate = new Date(s.createdAt);
     const pdf = await buildPkoPdf({
       number,
       date: formatDate(operationDate),
       dateShort: formatDate(operationDate),
-      organization: tenant?.name || 'WeLANS IT Consulting',
+      organization: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting',
       payer: s.contact?.name || '—',
       basis: `Оплата по заказу витрины ${number} от ${formatDate(orderDate)}`,
       amount,

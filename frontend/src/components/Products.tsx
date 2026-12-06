@@ -3433,16 +3433,14 @@ function SalesTab({ prefixes }: { prefixes: { reservePrefix: string; salePrefix:
                       <button style={{ ...btnGhost }} onClick={() => api.sales.downloadPdf(s.id, s.number)}>Счёт</button>
                     </div>
                   )}
-                  {s.status === 'paid' && (
-                    <button
-                      style={{ ...btnGhost }}
-                      disabled={pkoSaleId === s.id}
-                      title="Приходный кассовый ордер"
-                      onClick={() => downloadPko(s)}
-                    >
-                      {pkoSaleId === s.id ? 'ПКО…' : 'ПКО'}
-                    </button>
-                  )}
+                  <button
+                    style={{ ...btnGhost }}
+                    disabled={pkoSaleId === s.id}
+                    title="Приходный кассовый ордер"
+                    onClick={() => downloadPko(s)}
+                  >
+                    {pkoSaleId === s.id ? 'ПКО…' : 'ПКО'}
+                  </button>
                 </td>
               </tr>
               {expanded === s.id && (
