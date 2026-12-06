@@ -81,12 +81,10 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     console.log(`[Worker] Status auto-change scheduled (${key})`);
   }
 
-  // --- Email Workers: email_settings + все ящики из mail_accounts ---
-  // Один воркер на уникальный ящик (дедуп по imapUser). Раньше обрабатывался
-  // только ящик из email_settings — письма, пришедшие на jack@/buh@/services@,
-  // молча терялись для автозадач.
+  // --- Email Workers: только основной ящик из плагина «Почта» (email_settings) ---
+  // Ящики из mail_accounts (почтовый клиент) намеренно НЕ обрабатываются:
+  // автозадачи должны создаваться только с ящика интеграции «Почта».
   const emailSettings = await prisma.emailSettings.findFirst();
-  const mailAccounts = await prisma.mailAccount.findMany();
   const mailboxMap = new Map<string, { imapHost: string; imapPort: number; imapUser: string; imapPass: string; secure: boolean }>();
   if (emailSettings && emailSettings.isActive) {
     mailboxMap.set(emailSettings.imapUser, {
@@ -97,25 +95,11 @@ async function syncTenant(t: TenantInfo): Promise<void> {
       secure: emailSettings.secure,
     });
   }
-  for (const acc of mailAccounts) {
-    if (mailboxMap.has(acc.imapUser)) continue;
-    mailboxMap.set(acc.imapUser, {
-      imapHost: acc.imapHost,
-      imapPort: acc.imapPort,
-      imapUser: acc.imapUser,
-      imapPass: acc.imapPass,
-      // как в mail.ts: порт 143 с secure=true — это STARTTLS, а не implicit SSL
-      secure: acc.secure && acc.imapPort !== 143,
-    });
-  }
   const emailSig = [...mailboxMap.keys()].sort().join('|');
   if (bag.emailSig !== emailSig) {
     for (const w of bag.emails || []) { try { w.stop(); } catch { /* уже остановлен */ } }
     bag.emails = [];
     for (const box of mailboxMap.values()) {
-      // Перенос в папку обработки — только для основного ящика email_settings;
-      // остальные ящики после задачи просто помечаются прочитанными
-      const isPrimary = !!emailSettings && emailSettings.imapUser === box.imapUser;
       const worker = new EmailWorker({
         imapHost: box.imapHost,
         imapPort: box.imapPort,
@@ -123,7 +107,7 @@ async function syncTenant(t: TenantInfo): Promise<void> {
         imapPass: box.imapPass,
         // Интервал валидируем: 0/отсутствие значения привело бы к busy-loop в setInterval
         checkIntervalMs: Math.max(10_000, emailSettings?.checkIntervalMs || 60_000),
-        processedFolder: isPrimary ? (emailSettings!.processedFolder || undefined) : undefined,
+        processedFolder: emailSettings?.processedFolder || undefined,
         defaultCreatorId: emailSettings?.defaultCreatorId || undefined,
         secure: box.secure,
         rejectUnauthorized: emailSettings?.rejectUnauthorized,
