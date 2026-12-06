@@ -1163,9 +1163,9 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       {/* ===== Статистика ===== */}
       {effectiveTab === 'stats' && (
         <div className='mobile-grid-1' style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(520px, 1fr))', gap: 16, alignItems: 'start' }}>
-          {/* Виджет «Резервы по новым заказам» (перенесён из OZON Заказы) */}
+          {/* Виджет «Резервы по новым заказам» (перенесён из OZON Заказы) — на всю ширину сетки */}
           {ozonEnabled && (
-            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', gridColumn: '1 / -1' }}>
               <div style={{ padding: '12px 12px 8px' }}>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Резервы по новым заказам ({ozonReserves.reduce((sum, r) => sum + (r.quantity || 0), 0)} шт)</h3>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>неотгруженные заказы OZON за 7 дней</div>
