@@ -302,20 +302,22 @@ export default function Documents() {
                   </td>
                 </tr>
               )}
-              {groupedOrders.map((group) => (
+              {groupedOrders.map((group) => {
+                const isGroupCollapsed = collapsedGroups[group.key] ?? true;
+                return (
                 <Fragment key={group.key}>
                   <tr className="documents-group-row" onClick={() => toggleGroup(group.key)} style={{ cursor: 'pointer' }}>
                     <td colSpan={6} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontWeight: 700, fontSize: 13 }}>
-                          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{collapsedGroups[group.key] ? '▸' : '▾'}</span>
+                          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{isGroupCollapsed ? '▸' : '▾'}</span>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.label}</span>
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{group.orders.length} · {formatAmount(group.total)}</div>
                       </div>
                     </td>
                   </tr>
-                  {!collapsedGroups[group.key] && group.orders.map((order) => {
+                  {!isGroupCollapsed && group.orders.map((order) => {
                     const pay = paymentMeta(order.paymentStatus);
                     const details = detailsById[order.id];
                     const detailsBusy = detailsBusyId === order.id;
@@ -385,7 +387,8 @@ export default function Documents() {
                     );
                   })}
                 </Fragment>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
