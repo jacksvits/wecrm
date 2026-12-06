@@ -83,7 +83,7 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       doc.registerFont('DejaVu', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf');
       doc.font('DejaVu');
 
-      doc.image('/app/templates/pko-template.png', 0, 0, { width: 595, height: 842 });
+      doc.image('/app/templates/pko-blank.png', 0, 0, { width: 595, height: 842 });
 
       const amount = data.amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const director = data.directorName || '';
@@ -94,33 +94,13 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
         doc.fillColor('#000000').fontSize(size).text(value, x, y, { width, align, lineGap: 0 });
       };
 
-      // Main organization
-      white(35, 124, 240, 18); text(data.organization, 35, 126, 11, 240);
-      // Receipt organization
-      white(422, 78, 138, 18); text(shortOrganization, 422, 81, 9, 138);
-      // Number/date
-      white(235, 190, 83, 15); text(data.number, 235, 192, 9, 83, 'center');
-      white(318, 190, 82, 15); text(data.date, 318, 192, 9, 82, 'center');
-      // Amount in accounting table
-      white(285, 258, 65, 17); text(amount, 285, 260, 11, 65, 'center');
-      // Main payer/basis/sum words/attachment/signatures
-      white(87, 281, 343, 16); text(data.payer, 87, 282, 11, 343);
-      white(105, 296, 325, 29); text(data.basis, 105, 297, 10, 325);
-      white(35, 349, 370, 17); text(data.amountWords, 35, 350, 11, 370);
-      white(35, 368, 250, 15); text('В том числе: Без налога (НДС)', 35, 369, 11, 250);
-      white(87, 386, 325, 17); text(data.attachment || '', 87, 388, 10, 325);
-      white(250, 431, 140, 17); text(director, 250, 432, 10, 140, 'center');
-      white(250, 447, 140, 17); text(director, 250, 448, 10, 140, 'center');
+      // Main organization text(data.organization, 35, 126, 11, 240);
+      // Receipt organization text(shortOrganization, 422, 81, 9, 138);
+      // Number/date text(data.number, 235, 192, 9, 83, 'center'); text(data.date, 318, 192, 9, 82, 'center');
+      // Amount in accounting table text(amount, 285, 260, 11, 65, 'center');
+      // Main payer/basis/sum words/attachment/signatures text(data.payer, 87, 282, 11, 343); text(data.basis, 105, 297, 10, 325); text(data.amountWords, 35, 350, 11, 370); text('В том числе: Без налога (НДС)', 35, 369, 11, 250); text(data.attachment || '', 87, 388, 10, 325); text(director, 250, 432, 10, 140, 'center'); text(director, 250, 448, 10, 140, 'center');
 
-      // Receipt fields
-      white(465, 123, 95, 16); text(data.number, 465, 125, 9, 95, 'center');
-      white(465, 136, 95, 16); text(data.date, 465, 138, 9, 95, 'center');
-      white(422, 158, 138, 17); text(data.payer, 422, 160, 10, 138);
-      white(422, 205, 138, 33); text(data.basis, 422, 206, 8, 138);
-      white(465, 261, 95, 16); text(`${amount} руб.`, 465, 262, 10, 95, 'right');
-      white(422, 286, 138, 29); text(data.amountWords, 422, 287, 9, 138);
-      white(465, 348, 95, 16); text(data.date, 465, 350, 10, 95, 'center');
-      white(490, 431, 70, 17); text(director, 490, 432, 9, 70, 'center');
+      // Receipt fields text(data.number, 465, 125, 9, 95, 'center'); text(data.date, 465, 138, 9, 95, 'center'); text(data.payer, 422, 160, 10, 138); text(data.basis, 422, 206, 8, 138); text(`${amount} руб.`, 465, 262, 10, 95, 'right'); text(data.amountWords, 422, 287, 9, 138); text(data.date, 465, 350, 10, 95, 'center'); text(director, 490, 432, 9, 70, 'center');
 
       doc.end();
     } catch (e) { reject(e); }
