@@ -55,6 +55,7 @@ const responsiveCss = `
 .documents-responsive .documents-detail-grid { min-width: 0; }
 .documents-responsive .documents-doc-row { min-width: 520px; }
 .documents-responsive .documents-group-row td { background: var(--surface, #f9fafb); }
+.documents-responsive .documents-group-row:hover td { background: #f3f4f6; }
 @media (max-width: 768px) {
   .documents-page { padding: 14px 12px !important; }
   .documents-toolbar { align-items: stretch !important; }
@@ -170,6 +171,7 @@ function LinkedDocRow({ doc }: { doc: OneCLinkedDocument }) {
 export default function Documents() {
   const [orders, setOrders] = useState<OneCDocumentOrder[]>([]);
   const [grouping, setGrouping] = useState<'month' | 'counterparty'>('month');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -221,6 +223,10 @@ export default function Documents() {
     }
     setExpandedId(order.id);
     loadDetails(order);
+  };
+
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   return (
@@ -298,15 +304,18 @@ export default function Documents() {
               )}
               {groupedOrders.map((group) => (
                 <Fragment key={group.key}>
-                  <tr className="documents-group-row">
+                  <tr className="documents-group-row" onClick={() => toggleGroup(group.key)} style={{ cursor: 'pointer' }}>
                     <td colSpan={6} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>{group.label}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontWeight: 700, fontSize: 13 }}>
+                          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{collapsedGroups[group.key] ? '▸' : '▾'}</span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.label}</span>
+                        </div>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{group.orders.length} · {formatAmount(group.total)}</div>
                       </div>
                     </td>
                   </tr>
-                  {group.orders.map((order) => {
+                  {!collapsedGroups[group.key] && group.orders.map((order) => {
                     const pay = paymentMeta(order.paymentStatus);
                     const details = detailsById[order.id];
                     const detailsBusy = detailsBusyId === order.id;
