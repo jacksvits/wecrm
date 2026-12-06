@@ -76,6 +76,10 @@ export function Products() {
   const [divisionSubTab, setDivisionSubTab] = useState<Record<string, string>>({ sale: 'nomenclature', production: 'nomenclature' });
   // Модал «Сборка / Разборка» (контур «Производство»)
   const [assemblyOpen, setAssemblyOpen] = useState(false);
+  // Предзаполнение модала сборки (повтор/изменение операции) и обновление виджета истории
+  const [assemblyInitial, setAssemblyInitial] = useState<any | null>(null);
+  const [assemblyEditId, setAssemblyEditId] = useState<string | null>(null);
+  const [asmRefreshKey, setAsmRefreshKey] = useState(0);
   // Подсветка строк группы аналогов (клик по бейджу «N аналогов»)
   const [analogHighlight, setAnalogHighlight] = useState<string | null>(null);
   // Страница «Заказы»: под-вкладки Витрина | OZON Заказы (OZON — только при активном плагине)
@@ -1158,7 +1162,29 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       )}
 
       {/* ===== Инвентаризация ===== */}
-      {effectiveTab === 'inventory' && <InventoryTab />}
+      {effectiveTab === 'inventory' && (
+        <InventoryTab
+          asmRefreshKey={asmRefreshKey}
+          onRepeatOperation={(op: any) => {
+            setAssemblyInitial({ productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: c.productId, quantity: c.qty })) });
+            setAssemblyEditId(null);
+            setAssemblyOpen(true);
+          }}
+          onEditOperation={(op: any) => {
+            setAssemblyInitial({ productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: c.productId, quantity: c.qty })) });
+            setAssemblyEditId(op.id);
+            setAssemblyOpen(true);
+          }}
+          onDeleteOperation={async (op: any) => {
+            if (!confirm(`Удалить операцию «${op.kind === 'assemble' ? 'Сборка' : 'Разборка'}: ${op.productName} × ${op.quantity}»?
+Движения по складу будут откачены.`)) return;
+            try {
+              await api.products.assembleDelete(op.id);
+              setAsmRefreshKey(k => k + 1);
+            } catch (e: any) { alert(e.message || 'Ошибка'); }
+          }}
+        />
+      )}
 
       {/* ===== Статистика ===== */}
       {effectiveTab === 'stats' && (
@@ -1508,10 +1534,12 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           onClose={() => setWhManageModal(false)} onSaved={() => { setWhManageModal(false); load(); }} onChanged={load} />
       )}
       {/* Сборка / Разборка (контур «Производство») */}
-      {assemblyOpen && (
-        <AssemblyModal products={products} warehouses={warehouses}
-          onClose={() => setAssemblyOpen(false)} onSaved={() => { setAssemblyOpen(false); load(); }} />
-      )}
+        {assemblyOpen && (
+          <AssemblyModal products={products} warehouses={warehouses}
+            initial={assemblyInitial} editId={assemblyEditId}
+            onClose={() => { setAssemblyOpen(false); setAssemblyInitial(null); setAssemblyEditId(null); }}
+            onSaved={() => { setAssemblyOpen(false); setAssemblyInitial(null); setAssemblyEditId(null); load(); setAsmRefreshKey(k => k + 1); }} />
+        )}
       {ptModal && (
         <PriceTypeModal priceType={ptModal} division={stockDivision ?? 'sale'}
           onClose={() => setPtModal(null)} onSaved={() => { setPtModal(null); load(); }} />
@@ -3932,7 +3960,7 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
 // ===== Вкладка «Инвентаризация» =====
 // Сравнение прихода/расхода за период (неделя/месяц) по контурам:
 // у каждого контура свой остаток в своей закупочной цене, между контурами — разница в количестве и цене.
-function InventoryTab() {
+function InventoryTab({ asmRefreshKey = 0, onRepeatOperation, onEditOperation, onDeleteOperation }: { asmRefreshKey?: number; onRepeatOperation?: (op: any) => void; onEditOperation?: (op: any) => void; onDeleteOperation?: (op: any) => void }) {
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [totals, setTotals] = useState<{ sale: { qty: number; sum: number }; production: { qty: number; sum: number } }>({ sale: { qty: 0, sum: 0 }, production: { qty: 0, sum: 0 } });
@@ -3943,7 +3971,7 @@ function InventoryTab() {
   const [asmOpen, setAsmOpen] = useState<Set<string>>(new Set());
   useEffect(() => {
     api.products.assembleHistory().then(d => setAsmHist(d.items || [])).catch(() => setAsmHist([]));
-  }, []);
+  }, [asmRefreshKey]);
 
   // Границы периода: неделя — последние 7 дней, месяц — текущий календарный месяц
   const range = useMemo(() => {
@@ -4079,6 +4107,19 @@ function InventoryTab() {
                 <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>· {op.warehouseName}</span>
                 {op.kind === 'assemble' && op.cost > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>· себестоимость {fmtMoney(op.cost)} ₽/шт</span>}
                 <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 12 }}>{new Date(op.createdAt).toLocaleString('ru-RU')}</span>
+                {/* Действия: повторить / изменить / удалить */}
+                <span style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
+                  <button title="Повторить операцию" onClick={() => onRepeatOperation && onRepeatOperation(op)}
+                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer' }}>↻</button>
+                  <button title={op.components?.some((c: any) => !c.productId) ? 'Запись старая — изменение недоступно' : 'Изменить (откатит старую и проведёт новую)'}
+                    disabled={op.components?.some((c: any) => !c.productId)}
+                    onClick={() => onEditOperation && onEditOperation(op)}
+                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer' }}>✎</button>
+                  <button title={op.components?.some((c: any) => !c.productId) ? 'Запись старая — удаление недоступно' : 'Удалить с откатом движений'}
+                    disabled={op.components?.some((c: any) => !c.productId)}
+                    onClick={() => onDeleteOperation && onDeleteOperation(op)}
+                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid #ffd6d6', background: '#fff5f5', color: '#ff3b30', fontSize: 12, cursor: 'pointer' }}>✕</button>
+                </span>
                 <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{open ? '▲' : '▼'}</span>
               </div>
               {open && (
@@ -4122,18 +4163,24 @@ function InventoryTab() {
 }
 
 
+const labelOf0 = (g?: Product) => (g ? `${g.name}${g.brand ? ' · ' + g.brand : ''}${g.sku ? ' (' + g.sku + ')' : ''}` : '');
+
 // ===== Модал «Сборка / Разборка» (контур «Производство») =====
 // Изделие и компоненты выбираются интерактивным поиском по вводу текста.
 // Сборка: изделие оприходуется, компоненты списываются, себестоимость считается автоматически.
 // Разборка: изделие списывается, компоненты оприходуются по ценам своих последних приходов.
-function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: Product[]; warehouses: Warehouse[]; onClose: () => void; onSaved: () => void }) {
+function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved }: { products: Product[]; warehouses: Warehouse[]; initial?: any | null; editId?: string | null; onClose: () => void; onSaved: () => void }) {
   const goods = useMemo(() => products.filter(p => p.kind === 'product'), [products]);
-  const [kind, setKind] = useState<'assemble' | 'disassemble'>('assemble');
-  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id || '');
-  const [productId, setProductId] = useState('');
-  const [prodQuery, setProdQuery] = useState('');
-  const [quantity, setQuantity] = useState('1');
-  const [components, setComponents] = useState<{ productId: string; quantity: string; query: string }[]>([{ productId: '', quantity: '1', query: '' }]);
+  const [kind, setKind] = useState<'assemble' | 'disassemble'>(initial?.kind === 'disassemble' ? 'disassemble' : 'assemble');
+  const [warehouseId, setWarehouseId] = useState(initial?.warehouseId || warehouses[0]?.id || '');
+  const [productId, setProductId] = useState(initial?.productId || '');
+  const [prodQuery, setProdQuery] = useState(initial?.productId ? (labelOf0(products.find(x => x.id === initial.productId)) || '') : '');
+  const [quantity, setQuantity] = useState(initial?.quantity ? String(initial.quantity) : '1');
+  const [components, setComponents] = useState<{ productId: string; quantity: string; query: string }[]>(
+    initial?.components?.length
+      ? initial.components.map((c: any) => ({ productId: c.productId, quantity: String(c.quantity), query: labelOf0(products.find(x => x.id === c.productId)) || '' }))
+      : [{ productId: '', quantity: '1', query: '' }]
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -4197,10 +4244,11 @@ function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: P
     }
     setSaving(true);
     try {
-      const res = await api.products.assemble({
+      const payload = {
         kind, productId, warehouseId, quantity: q,
         components: comps.map(c => ({ productId: c.productId, quantity: Number(c.quantity) })),
-      });
+      };
+      const res = editId ? await api.products.assembleUpdate(editId, payload) : await api.products.assemble(payload);
       setDone(kind === 'assemble'
         ? `Готово. Собрано ${q} шт., себестоимость единицы — ${fmtMoney(res.cost || 0)} ₽`
         : `Готово. Разобрано ${q} шт. на ${comps.length} компонент(а).`);
@@ -4218,7 +4266,7 @@ function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: P
   return (
     <div style={overlay} onClick={onClose}>
       <div style={card} onClick={e => e.stopPropagation()}>
-        <h3 style={{ margin: '0 0 12px', fontSize: 18, fontWeight: 600 }}>Сборка / Разборка</h3>
+        <h3 style={{ margin: '0 0 12px', fontSize: 18, fontWeight: 600 }}>{editId ? 'Изменение операции' : 'Сборка / Разборка'}</h3>
 
         <div style={{ display: 'flex', background: 'var(--bg-hover)', borderRadius: 12, padding: 3, marginBottom: 14 }}>
           <button onClick={() => { setKind('assemble'); setDone(''); }} style={segBtn(kind === 'assemble')}>Сборка</button>

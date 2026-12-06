@@ -415,6 +415,10 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     create: (data: Partial<Product>) => fetchApi('/api/products', { method: 'POST', body: JSON.stringify(data) }),
     // История сборок/разборок (виджет «Инвентаризация»)
     assembleHistory: (limit = 50): Promise<{ items: AssemblyOperation[] }> => fetchApi(`/api/products/assemble/history?limit=${limit}`),
+    // Изменение операции сборки/разборки (откат старой + проведение новой)
+    assembleUpdate: (id: string, data: { kind: 'assemble' | 'disassemble'; productId: string; quantity: number; warehouseId: string; date?: string; components: { productId: string; quantity: number }[] }): Promise<{ movements: number; cost: number | null }> => fetchApi(`/api/products/assemble/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    // Удаление операции с откатом движений
+    assembleDelete: (id: string): Promise<{ ok: boolean }> => fetchApi(`/api/products/assemble/${id}`, { method: 'DELETE' }),
     // Аналоги: карточки с единым складским остатком
     analogs: {
       get: (productId: string): Promise<AnalogGroupInfo> => fetchApi(`/api/products/analogs/${productId}`),

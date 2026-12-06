@@ -1691,153 +1691,213 @@ router.delete('/:id/images/:imageId', async (req, res) => {
  * Создать движение (income | outcome | adjust), обновляет остаток в транзакции
  */
 /**
- * POST /api/products/assemble
- * Сборка / разборка изделия в контуре «Производство» (одна транзакция).
- *
+ * Выполнение сборки/разборки: общая логика создания (POST) и изменения (PUT).
  * Сборка (kind = 'assemble'): quantity шт. изделия productId собираются из
  * компонентов components → компоненты списываются, изделие оприходуется по
  * себестоимости = Σ (кол-во компонента × цена его последнего прихода).
- *
- * Разборка (kind = 'disassemble'): quantity шт. изделия разбираются на
- * компоненты → изделие списывается, компоненты оприходуются по ценам своих
- * последних приходов.
- *
- * Тело: { kind, productId, quantity, warehouseId, date?, components: [{ productId, quantity }] }
+ * Разборка (kind = 'disassemble'): зеркально.
  */
+async function performAssembly(body: any, userId: string) {
+  const { kind, productId, warehouseId, date, components } = body;
+  const qty = Number(body.quantity);
+  if (!['assemble', 'disassemble'].includes(kind)) throw new Error('Тип операции: assemble или disassemble');
+  if (!Number.isFinite(qty) || qty <= 0) throw new Error('Количество должно быть больше 0');
+  if (!Array.isArray(components) || !components.length) throw new Error('Укажите хотя бы один компонент');
+  for (const c of components) {
+    if (!c?.productId || !Number.isFinite(Number(c.quantity)) || Number(c.quantity) <= 0) {
+      throw new Error('Каждый компонент: товар и количество больше 0');
+    }
+  }
+
+  // Сводим дубли компонентов в одну строку
+  const compMap = new Map<string, number>();
+  for (const c of components) compMap.set(c.productId, (compMap.get(c.productId) || 0) + Number(c.quantity));
+  if (compMap.has(productId)) throw new Error('Изделие не может быть компонентом самого себя');
+
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  if (!product) throw new Error('Изделие не найдено');
+  const inProduction = (p: { division: string; ownProduction: boolean }) => p.division === 'production' || (p.division === 'sale' && p.ownProduction);
+  if (!inProduction(product)) throw new Error('Сборка/разборка доступна только для товаров контура «Производство» и «Собственное производство»');
+  const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
+  if (!warehouse) throw new Error('Склад не найден');
+  if (warehouse.division !== 'production') throw new Error('Нужен склад контура «Производство»');
+
+  const compIds = [...compMap.keys()];
+  const comps = await prisma.product.findMany({ where: { id: { in: compIds } } });
+  if (comps.length !== compIds.length) throw new Error('Компонент не найден');
+  for (const c of comps) {
+    if (!inProduction(c)) throw new Error(`Компонент «${c.name}» не из контура «Производство» и не отмечен «Собственное производство»`);
+  }
+
+  // Цены последних приходов (себестоимость компонентов)
+  const lastPrices = await prisma.stockMovement.findMany({
+    where: { productId: { in: [productId, ...compIds] }, type: 'income', price: { not: null } },
+    select: { productId: true, price: true },
+    orderBy: { date: 'desc' },
+    distinct: ['productId'],
+  });
+  const priceOf = new Map<string, number>();
+  for (const m of lastPrices) if (m.price != null) priceOf.set(m.productId, m.price);
+
+  const opDate = date ? new Date(date) : new Date();
+  const opComment = kind === 'assemble' ? `Сборка: ${product.name}` : `Разборка: ${product.name}`;
+  const totalCost = comps.reduce((sum, c) => sum + (compMap.get(c.id) || 0) * (priceOf.get(c.id) || 0), 0);
+  const unitCost = kind === 'assemble' ? totalCost / qty : 0;
+
+  const toConsume = kind === 'assemble' ? comps : [product];
+  const toProduce = kind === 'assemble'
+    ? [{ product, quantity: qty, price: unitCost }]
+    : comps.map(c => ({ product: c, quantity: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }));
+
+  // Аналоги: баланс группы ведётся на держателе (история — по реальной карточке)
+  const analogGroupIds = [...new Set([product.analogGroupId, ...comps.map(c => c.analogGroupId)].filter(Boolean))] as string[];
+  const analogGroups = analogGroupIds.length
+    ? await prisma.productAnalogGroup.findMany({ where: { id: { in: analogGroupIds } } })
+    : [];
+  const holderByGroup = new Map(analogGroups.map(g => [g.id, g.stockProductId]));
+  const holderOf = (pid: string, gid: string | null | undefined) => (gid ? (holderByGroup.get(gid) || pid) : pid);
+
+  const movements = await prisma.$transaction(async (tx) => {
+    const created: any[] = [];
+    for (const item of toConsume) {
+      const need = kind === 'assemble' ? (compMap.get(item.id) || 0) : qty;
+      const hId = holderOf(item.id, item.analogGroupId);
+      const balance = await tx.stockBalance.findUnique({
+        where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
+      });
+      if (!balance || balance.quantity < need) {
+        throw new Error(`Недостаточно остатка: «${item.name}» — доступно ${balance?.quantity || 0} ${item.unit}`);
+      }
+      const m = await tx.stockMovement.create({
+        data: {
+          productId: item.id, warehouseId: warehouse.id, type: 'outcome',
+          quantity: need, price: kind === 'disassemble' ? (priceOf.get(item.id) || 0) : null,
+          comment: opComment, date: opDate, userId,
+        },
+      });
+      await tx.stockBalance.update({
+        where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
+        data: { quantity: { decrement: need } },
+      });
+      created.push(m);
+    }
+    for (const p of toProduce) {
+      const hId = holderOf(p.product.id, p.product.analogGroupId);
+      const m = await tx.stockMovement.create({
+        data: {
+          productId: p.product.id, warehouseId: warehouse.id, type: 'income',
+          quantity: p.quantity, price: p.price || null,
+          comment: opComment, date: opDate, userId,
+        },
+      });
+      await tx.stockBalance.upsert({
+        where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
+        create: { productId: hId, warehouseId: warehouse.id, quantity: p.quantity },
+        update: { quantity: { increment: p.quantity } },
+      });
+      created.push(m);
+    }
+    return created;
+  });
+
+  return { product, warehouse, qty, comps, compMap, priceOf, unitCost, movements, userId };
+}
+
+// Снимок состава операции (с id карточек — нужно для отката при изменении/удалении)
+function snapshotComponents(comps: any[], compMap: Map<string, number>, priceOf: Map<string, number>) {
+  return comps.map(c => ({ productId: c.id, name: c.name, unit: c.unit, qty: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }));
+}
+
+async function createAssemblyRecord(r: any, kind: string) {
+  return prisma.assemblyOperation.create({
+    data: {
+      kind,
+      productId: r.product.id,
+      productName: r.product.name,
+      quantity: r.qty,
+      warehouseId: r.warehouse.id,
+      warehouseName: r.warehouse.name,
+      cost: kind === 'assemble' ? r.unitCost : 0,
+      unit: r.product.unit || 'шт.',
+      components: snapshotComponents(r.comps, r.compMap, r.priceOf) as any,
+      userId: r.userId || null,
+    },
+  });
+}
+
+// Откат операции: обратные движения и восстановление балансов
+async function rollbackAssembly(op: any, userId: string) {
+  const comps = (op.components as any[]) || [];
+  if (comps.some(c => !c.productId)) throw new Error('Эта запись создана до обновления структуры — откат невозможен');
+  const inv = async (pid: string, qty: number, type: 'income' | 'outcome', price: number | null, comment: string) => {
+    if (type === 'outcome') {
+      const bal = await prisma.stockBalance.findUnique({ where: { productId_warehouseId: { productId: pid, warehouseId: op.warehouseId } } });
+      if (!bal || bal.quantity < qty) throw new Error('Недостаточно остатка для отката операции');
+      await prisma.stockBalance.update({ where: { productId_warehouseId: { productId: pid, warehouseId: op.warehouseId } }, data: { quantity: { decrement: qty } } });
+    } else {
+      await prisma.stockBalance.upsert({
+        where: { productId_warehouseId: { productId: pid, warehouseId: op.warehouseId } },
+        create: { productId: pid, warehouseId: op.warehouseId, quantity: qty },
+        update: { quantity: { increment: qty } },
+      });
+    }
+    await prisma.stockMovement.create({
+      data: { productId: pid, warehouseId: op.warehouseId, type, quantity: qty, price, comment, userId },
+    });
+  };
+  const comment = `Откат: ${op.kind === 'assemble' ? 'сборка' : 'разборка'} «${op.productName}»`;
+  if (op.kind === 'assemble') {
+    // вернуть компоненты, списать изделие
+    for (const c of comps) await inv(c.productId, c.qty, 'income', c.price, comment);
+    await inv(op.productId, op.quantity, 'outcome', null, comment);
+  } else {
+    // вернуть изделие, списать компоненты
+    await inv(op.productId, op.quantity, 'income', null, comment);
+    for (const c of comps) await inv(c.productId, c.qty, 'outcome', null, comment);
+  }
+}
+
+// POST /api/products/assemble — сборка/разборка
 router.post('/assemble', async (req, res) => {
   try {
     const user = (req as any).user;
-    const { kind, productId, warehouseId, date, components } = req.body;
-    const qty = Number(req.body.quantity);
-    if (!['assemble', 'disassemble'].includes(kind)) {
-      return res.status(400).json({ error: 'Тип операции: assemble или disassemble' });
-    }
-    if (!Number.isFinite(qty) || qty <= 0) return res.status(400).json({ error: 'Количество должно быть больше 0' });
-    if (!Array.isArray(components) || !components.length) return res.status(400).json({ error: 'Укажите хотя бы один компонент' });
-    for (const c of components) {
-      if (!c?.productId || !Number.isFinite(Number(c.quantity)) || Number(c.quantity) <= 0) {
-        return res.status(400).json({ error: 'Каждый компонент: товар и количество больше 0' });
-      }
-    }
-
-    // Сводим дубли компонентов в одну строку
-    const compMap = new Map<string, number>();
-    for (const c of components) compMap.set(c.productId, (compMap.get(c.productId) || 0) + Number(c.quantity));
-    if (compMap.has(productId)) return res.status(400).json({ error: 'Изделие не может быть компонентом самого себя' });
-
-    const product = await prisma.product.findUnique({ where: { id: productId } });
-    if (!product) return res.status(404).json({ error: 'Изделие не найдено' });
-    const inProduction = (p: { division: string; ownProduction: boolean }) => p.division === 'production' || (p.division === 'sale' && p.ownProduction);
-    if (!inProduction(product)) return res.status(400).json({ error: 'Сборка/разборка доступна только для товаров контура «Производство» и «Собственное производство»' });
-    const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId } });
-    if (!warehouse) return res.status(400).json({ error: 'Склад не найден' });
-    if (warehouse.division !== 'production') return res.status(400).json({ error: 'Нужен склад контура «Производство»' });
-
-    const compIds = [...compMap.keys()];
-    const comps = await prisma.product.findMany({ where: { id: { in: compIds } } });
-    if (comps.length !== compIds.length) return res.status(400).json({ error: 'Компонент не найден' });
-    for (const c of comps) {
-      if (!inProduction(c)) return res.status(400).json({ error: `Компонент «${c.name}» не из контура «Производство» и не отмечен «Собственное производство»` });
-    }
-
-    // Цены последних приходов (себестоимость компонентов)
-    const lastPrices = await prisma.stockMovement.findMany({
-      where: { productId: { in: [productId, ...compIds] }, type: 'income', price: { not: null } },
-      select: { productId: true, price: true },
-      orderBy: { date: 'desc' },
-      distinct: ['productId'],
-    });
-    const priceOf = new Map<string, number>();
-    for (const m of lastPrices) if (m.price != null) priceOf.set(m.productId, m.price);
-
-    const opDate = date ? new Date(date) : new Date();
-    const opComment = kind === 'assemble' ? `Сборка: ${product.name}` : `Разборка: ${product.name}`;
-    // Себестоимость единицы изделия (для сборки — цена оприходования изделия)
-    const totalCost = comps.reduce((sum, c) => sum + (compMap.get(c.id) || 0) * (priceOf.get(c.id) || 0), 0);
-    const unitCost = kind === 'assemble' ? totalCost / qty : 0;
-
-    // Расходуемые позиции: при сборке — компоненты, при разборке — изделие
-    const toConsume = kind === 'assemble' ? comps : [product];
-    // Оприходуемые позиции: при сборке — изделие, при разборке — компоненты
-    const toProduce = kind === 'assemble'
-      ? [{ product, quantity: qty, price: unitCost }]
-      : comps.map(c => ({ product: c, quantity: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }));
-
-    // Аналоги: баланс группы ведётся на держателе (история — по реальной карточке)
-    const analogGroupIds = [...new Set([product.analogGroupId, ...comps.map(c => c.analogGroupId)].filter(Boolean))] as string[];
-    const analogGroups = analogGroupIds.length
-      ? await prisma.productAnalogGroup.findMany({ where: { id: { in: analogGroupIds } } })
-      : [];
-    const holderByGroup = new Map(analogGroups.map(g => [g.id, g.stockProductId]));
-    const holderOf = (pid: string, gid: string | null | undefined) => (gid ? (holderByGroup.get(gid) || pid) : pid);
-
-    const movements = await prisma.$transaction(async (tx) => {
-      const created: any[] = [];
-      // Проверка остатков и списание
-      for (const item of toConsume) {
-        const need = kind === 'assemble' ? (compMap.get(item.id) || 0) : qty;
-        const hId = holderOf(item.id, item.analogGroupId);
-        const balance = await tx.stockBalance.findUnique({
-          where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
-        });
-        if (!balance || balance.quantity < need) {
-          throw new Error(`Недостаточно остатка: «${item.name}» — доступно ${balance?.quantity || 0} ${item.unit}`);
-        }
-        const m = await tx.stockMovement.create({
-          data: {
-            productId: item.id, warehouseId: warehouse.id, type: 'outcome',
-            quantity: need, price: kind === 'disassemble' ? (priceOf.get(item.id) || 0) : null,
-            comment: opComment, date: opDate, userId: user.id,
-          },
-        });
-        await tx.stockBalance.update({
-          where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
-          data: { quantity: { decrement: need } },
-        });
-        created.push(m);
-      }
-      // Оприходование
-      for (const p of toProduce) {
-        const hId = holderOf(p.product.id, p.product.analogGroupId);
-        const m = await tx.stockMovement.create({
-          data: {
-            productId: p.product.id, warehouseId: warehouse.id, type: 'income',
-            quantity: p.quantity, price: p.price || null,
-            comment: opComment, date: opDate, userId: user.id,
-          },
-        });
-        await tx.stockBalance.upsert({
-          where: { productId_warehouseId: { productId: hId, warehouseId: warehouse.id } },
-          create: { productId: hId, warehouseId: warehouse.id, quantity: p.quantity },
-          update: { quantity: { increment: p.quantity } },
-        });
-        created.push(m);
-      }
-      return created;
-    });
-
-    // Фиксируем операцию для виджета «Сборки и разборки» (снимок состава на момент операции)
-    const componentsSnapshot = kind === 'assemble'
-      ? comps.map(c => ({ name: c.name, unit: c.unit, qty: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }))
-      : comps.map(c => ({ name: c.name, unit: c.unit, qty: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }));
-    await prisma.assemblyOperation.create({
-      data: {
-        kind,
-        productId: product.id,
-        productName: product.name,
-        quantity: qty,
-        warehouseId: warehouse.id,
-        warehouseName: warehouse.name,
-        cost: kind === 'assemble' ? unitCost : 0,
-        unit: product.unit || 'шт.',
-        components: componentsSnapshot as any,
-        userId: user?.id || null,
-      },
-    });
-
-    res.status(201).json({ movements: movements.length, cost: kind === 'assemble' ? unitCost : null });
+    const r = await performAssembly(req.body, user?.id);
+    await createAssemblyRecord(r, req.body.kind);
+    res.status(201).json({ movements: r.movements.length, cost: req.body.kind === 'assemble' ? r.unitCost : null });
   } catch (err: any) {
     console.error('[products:assemble]', err);
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// PUT /api/products/assemble/:id — изменить операцию: откат старой + проведение новой
+router.put('/assemble/:id', async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const op = await prisma.assemblyOperation.findUnique({ where: { id: req.params.id } });
+    if (!op) return res.status(404).json({ error: 'Операция не найдена' });
+    await rollbackAssembly(op, user?.id);
+    const r = await performAssembly(req.body, user?.id);
+    await prisma.assemblyOperation.delete({ where: { id: op.id } });
+    await createAssemblyRecord(r, req.body.kind);
+    res.json({ movements: r.movements.length, cost: req.body.kind === 'assemble' ? r.unitCost : null });
+  } catch (err: any) {
+    console.error('[products:assemble:update]', err);
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// DELETE /api/products/assemble/:id — удалить операцию с откатом движений
+router.delete('/assemble/:id', async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const op = await prisma.assemblyOperation.findUnique({ where: { id: req.params.id } });
+    if (!op) return res.json({ ok: true });
+    await rollbackAssembly(op, user?.id);
+    await prisma.assemblyOperation.delete({ where: { id: op.id } });
+    res.json({ ok: true });
+  } catch (err: any) {
+    console.error('[products:assemble:delete]', err);
     res.status(400).json({ error: err.message });
   }
 });
