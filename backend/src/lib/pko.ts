@@ -102,25 +102,25 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       white(235, 190, 83, 15); text(data.number, 235, 192, 9, 83, 'center');
       white(318, 190, 82, 15); text(data.date, 318, 192, 9, 82, 'center');
       // Amount in accounting table
-      white(330, 258, 70, 17); text(amount, 330, 260, 11, 70, 'center');
+      white(285, 258, 65, 17); text(amount, 285, 260, 11, 65, 'center');
       // Main payer/basis/sum words/attachment/signatures
       white(87, 281, 343, 16); text(data.payer, 87, 282, 11, 343);
       white(105, 296, 325, 29); text(data.basis, 105, 297, 10, 325);
       white(35, 349, 370, 17); text(data.amountWords, 35, 350, 11, 370);
       white(35, 368, 250, 15); text('В том числе: Без налога (НДС)', 35, 369, 11, 250);
-      white(105, 388, 325, 16); text(data.attachment || '', 105, 389, 10, 325);
-      white(250, 421, 140, 17); text(director, 250, 422, 10, 140, 'center');
-      white(250, 450, 140, 17); text(director, 250, 451, 10, 140, 'center');
+      white(87, 386, 325, 17); text(data.attachment || '', 87, 388, 10, 325);
+      white(250, 431, 140, 17); text(director, 250, 432, 10, 140, 'center');
+      white(250, 447, 140, 17); text(director, 250, 448, 10, 140, 'center');
 
       // Receipt fields
-      white(465, 130, 95, 15); text(data.number, 465, 132, 9, 95, 'center');
-      white(465, 148, 95, 15); text(data.date, 465, 150, 9, 95, 'center');
-      white(422, 174, 138, 17); text(data.payer, 422, 175, 10, 138);
+      white(465, 123, 95, 16); text(data.number, 465, 125, 9, 95, 'center');
+      white(465, 136, 95, 16); text(data.date, 465, 138, 9, 95, 'center');
+      white(422, 158, 138, 17); text(data.payer, 422, 160, 10, 138);
       white(422, 205, 138, 33); text(data.basis, 422, 206, 8, 138);
-      white(465, 245, 95, 16); text(`${amount} руб.`, 465, 246, 10, 95, 'right');
+      white(465, 261, 95, 16); text(`${amount} руб.`, 465, 262, 10, 95, 'right');
       white(422, 286, 138, 29); text(data.amountWords, 422, 287, 9, 138);
-      white(465, 360, 95, 15); text(data.date, 465, 361, 10, 95, 'center');
-      white(495, 424, 65, 28); text(director, 495, 425, 9, 65, 'center');
+      white(465, 348, 95, 16); text(data.date, 465, 350, 10, 95, 'center');
+      white(490, 431, 70, 17); text(director, 490, 432, 9, 70, 'center');
 
       doc.end();
     } catch (e) { reject(e); }
