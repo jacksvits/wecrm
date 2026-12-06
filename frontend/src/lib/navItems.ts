@@ -1,4 +1,4 @@
-export const navItems: { path: string; label: string; icon: string; tenantOnly?: boolean }[] = [
+export const navItems: { path: string; label: string; icon: string; tenantOnly?: boolean; adminOnly?: boolean; mainOnly?: boolean }[] = [
   {
     path: "/platform-support",
     label: "Поддержка",
@@ -54,6 +54,13 @@ export const navItems: { path: string; label: string; icon: string; tenantOnly?:
     path: "/files",
     label: "Файлы",
     icon: "M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9l-7-7zm0 18H6V4h6v5h5v11z",
+  },
+  {
+    path: "/documents",
+    label: "Документы",
+    icon: "M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9l-7-7zm2 8h4v10H7V4h6v6zm-4 4h6v2H11v-2zm0-4h2v2h-2V10z",
+    adminOnly: true,
+    mainOnly: true,
   },
   {
     path: "/chat",

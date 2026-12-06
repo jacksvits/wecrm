@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma.js';
 import { runOneCSync, getEntitySync } from '../lib/onec-sync.js';
 import { OneCClient } from '../lib/onec.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { currentTenant } from '../lib/tenant.js';
 
 const router = Router();
 
@@ -72,6 +73,40 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
     });
   } catch (err: any) {
     console.error('[onec-plugin] POST error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/onec-plugin/orders — read-only список заказов клиента 1С для раздела «Документы»
+router.get('/orders', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Только администратор' });
+    const tenant = currentTenant();
+    if (!tenant?.isMain) return res.status(403).json({ error: 'Доступно только в главном проекте' });
+
+    const s = await prisma.oneCPluginSettings.findUnique({ where: { id: 1 } });
+    if (!s?.isActive || !s.serviceUrl || !s.login || !s.password) {
+      return res.status(400).json({ error: 'Плагин 1С не настроен или не активен' });
+    }
+
+    const rawDays = Number(req.query.days ?? 90);
+    const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(3650, Math.floor(rawDays))) : 90;
+    const limitRaw = Number(req.query.limit ?? 200);
+    const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(500, Math.floor(limitRaw))) : 200;
+    const search = String(req.query.search || '').trim().slice(0, 200);
+    const dateFrom = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    let dateTo: Date | undefined;
+    if (req.query.dateTo) {
+      const parsed = new Date(String(req.query.dateTo));
+      if (isNaN(parsed.getTime())) return res.status(400).json({ error: 'Некорректная дата окончания' });
+      dateTo = parsed;
+    }
+
+    const client = new OneCClient(s.serviceUrl, s.login, s.password);
+    const orders = await client.getCustomerOrders({ dateFrom, dateTo, search, limit });
+    res.json({ orders, days, limit, search });
+  } catch (err: any) {
+    console.error('[onec-plugin] orders error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

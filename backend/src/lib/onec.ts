@@ -37,6 +37,31 @@ export interface OneCCounterparty {
   isActive?: boolean;
 }
 
+// Заказ клиента 1С (Document_ЗаказКлиента) — read-only список для раздела «Документы»
+export interface OneCOrder {
+  id: string;                       // GUID (Ref_Key) заказа в 1С
+  number: string;
+  date: string;                     // ISO
+  posted: boolean;
+  counterpartyKey?: string;
+  counterparty?: string;
+  amount?: number;
+  comment?: string;
+}
+
+function parseOneCDate(value: any): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'number') return new Date(value);
+  if (typeof value === 'string') {
+    const ticks = value.match(/^\/Date\((\d+)(?:[+-]\d+)?\)\/$/);
+    if (ticks) return new Date(Number(ticks[1]));
+    const d = new Date(value);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
 export class OneCClient {
   private kindKeyCache: { service?: string; product?: string } = {};
 
@@ -104,14 +129,17 @@ export class OneCClient {
 
   // Чтение коллекции с постраничностью ($top/$skip).
   // skipDeletionFilter — для регистров (у записей регистров нет DeletionMark)
-  private async readCollection(entitySet: string, select?: string, skipDeletionFilter = false): Promise<any[]> {
+  private async readCollection(entitySet: string, select?: string, skipDeletionFilter = false, extraFilter?: string): Promise<any[]> {
     const items: any[] = [];
     const top = 200;
     let skip = 0;
     for (;;) {
       // $orderby обязателен: без него 1С игнорирует $skip и каждая «страница» возвращает одно и то же начало каталога
       const params = [`$format=json`, `$top=${top}`, `$skip=${skip}`, `$orderby=Ref_Key`];
-      if (!skipDeletionFilter) params.push(`$filter=DeletionMark eq false`);
+      const filters: string[] = [];
+      if (!skipDeletionFilter) filters.push('DeletionMark eq false');
+      if (extraFilter) filters.push(extraFilter);
+      if (filters.length) params.push(`$filter=${filters.join(' and ')}`);
       if (select) params.push(`$select=${select}`);
       const data = await this.request(`${entitySet}?${params.join('&')}`);
       const rows = this.rowsOf(data);
@@ -523,6 +551,82 @@ export class OneCClient {
       Description: item.name,
       ИНН: item.inn || '',
     });
+  }
+
+  private pick(row: Record<string, any>, keys: string[]): any {
+    for (const key of keys) {
+      const value = row[key];
+      if (value === undefined || value === null || value === '') continue;
+      if (typeof value === 'object') return value.Ref_Key ?? value.Description ?? value.Key ?? value;
+      return value;
+    }
+    return undefined;
+  }
+
+  // --- Заказы клиента (Document_ЗаказКлиента): read-only список для раздела «Документы» ---
+  async getCustomerOrders(options: { dateFrom?: Date; dateTo?: Date; search?: string; limit?: number } = {}): Promise<OneCOrder[]> {
+    const entitySet = encodeURI('Document_ЗаказКлиента');
+    const fullSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,Контрагент_Key,Контрагент,Partner_Key,Partner,СуммаДокумента,Комментарий';
+    const baseSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,Контрагент_Key,Контрагент,Partner_Key,Partner,СуммаДокумента';
+    let rows: any[];
+    try {
+      rows = await this.readCollection(entitySet, fullSelect);
+    } catch {
+      // Некоторые типовые конфигурации не отдают «Комментарий» через OData — показываем список без колонки
+      rows = await this.readCollection(entitySet, baseSelect);
+    }
+
+    const counterpartyKeys = [...new Set(rows
+      .map((r) => this.pick(r, ['Контрагент_Key', 'Контрагент', 'Partner_Key', 'Partner']))
+      .filter(Boolean))] as string[];
+    const counterpartyNames = new Map<string, string>();
+    if (counterpartyKeys.length) {
+      try {
+        const counterparties = await this.readCollection(encodeURI('Catalog_Контрагенты'), 'Ref_Key,Description');
+        for (const row of counterparties) counterpartyNames.set(row.Ref_Key, row.Description || '');
+      } catch { /* имена контрагентов недоступны — список всё равно показываем */ }
+    }
+
+    const search = (options.search || '').trim().toLowerCase();
+    const limit = Math.max(1, Math.min(500, Number(options.limit) || 200));
+    const dateFromTime = options.dateFrom?.getTime();
+    const dateToTime = options.dateTo?.getTime();
+    const prepared = rows.map((row) => {
+      const counterpartyKey = this.pick(row, ['Контрагент_Key', 'Контрагент', 'Partner_Key', 'Partner']);
+      const date = parseOneCDate(row.Date);
+      const amount = Number(row['СуммаДокумента']);
+      return {
+        id: String(row.Ref_Key || ''),
+        number: String(row.Number || ''),
+        date,
+        dateIso: date ? date.toISOString() : '',
+        posted: row.Posted === true,
+        counterpartyKey,
+        counterparty: counterpartyKey ? counterpartyNames.get(counterpartyKey) || '' : '',
+        amount: Number.isFinite(amount) ? amount : undefined,
+        comment: row['Комментарий'] ? String(row['Комментарий']) : undefined,
+      };
+    });
+
+    return prepared
+      .filter((row) => {
+        const time = row.date?.getTime() || 0;
+        if (dateFromTime && time < dateFromTime) return false;
+        if (dateToTime && time > dateToTime) return false;
+        return !search || `${row.number} ${row.counterparty}`.toLowerCase().includes(search);
+      })
+      .sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0))
+      .slice(0, limit)
+      .map((row) => ({
+        id: row.id,
+        number: row.number,
+        date: row.dateIso,
+        posted: row.posted,
+        counterpartyKey: row.counterpartyKey,
+        counterparty: row.counterparty,
+        amount: row.amount,
+        comment: row.comment,
+      }));
   }
 
   async ping(): Promise<boolean> {
