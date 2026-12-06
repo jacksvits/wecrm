@@ -33,7 +33,6 @@ const STOCK_DIVISION_TABS = [
   { key: 'production', label: 'Производство' },
   { key: 'inventory', label: 'Инвентаризация' },
   { key: 'stats', label: 'Статистика' },
-  { key: 'ozon', label: 'OZON Заказы' },
 ];
 
 // Под-вкладки внутри контура: своя номенклатура / склад / цены у каждого контура
@@ -79,6 +78,10 @@ export function Products() {
   const [assemblyOpen, setAssemblyOpen] = useState(false);
   // Подсветка строк группы аналогов (клик по бейджу «N аналогов»)
   const [analogHighlight, setAnalogHighlight] = useState<string | null>(null);
+  // Страница «Заказы»: под-вкладки Витрина | OZON Заказы (OZON — только при активном плагине)
+  const [ordersTab, setOrdersTab] = useState<'vitrine' | 'ozon'>('vitrine');
+  const [ozonEnabled, setOzonEnabled] = useState(false);
+  const [ozonReserves, setOzonReserves] = useState<any[]>([]);
   // Активный контур склада: sale (реализация) | production (производство) | null (прочие вкладки)
   const stockDivision = stockTab.startsWith('sale.') ? 'sale' : stockTab.startsWith('production.') ? 'production' : null;
   // Фактически показываемая вкладка контента
@@ -188,13 +191,15 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 
   const load = async () => {
     try {
-      const [p, w, t, c, tg] = await Promise.all([
+      const [p, w, t, c, tg, ozs] = await Promise.all([
         api.products.list({ division: stockDivision ?? 'sale' }),
         api.products.warehouses.list(stockDivision ?? 'sale'),
         api.products.priceTypes.list(stockDivision ?? 'sale'),
         api.products.categories.list(stockDivision ?? 'sale'),
         api.products.tags(),
+        api.ozonPlugin.get().catch(() => null),
       ]);
+      setOzonEnabled(!!(ozs as any)?.isActive);
       setProducts(p);
       setWarehouses(w);
       setPriceTypes(t);
@@ -625,6 +630,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   // журнал: первую страницу перезагружаем при смене склада или периода
   useEffect(() => {
     if (effectiveTab === 'stats') loadStatsMovements(0);
+        if (ozonEnabled) api.ozonPlugin.postings(7).then(d => setOzonReserves(d.reserves || [])).catch(() => setOzonReserves([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveTab, statsWhFilter, statsDateFrom, statsDateTo]);
 
@@ -840,7 +846,39 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 
       {/* ===== Резервы ===== */}
       {tab === 'reserves' && <ReservesTab prefixes={prefixes} />}
-      {tab === 'sales' && <SalesTab prefixes={prefixes} />}
+      {tab === 'sales' && (
+        <div>
+          {/* Под-вкладки: Витрина | OZON Заказы (OZON — только при активном плагине OZON Seller) */}
+          <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-color)', marginBottom: 12, flexWrap: 'wrap' }}>
+            <button
+              onClick={() => setOrdersTab('vitrine')}
+              style={{
+                padding: '10px 16px', border: 'none',
+                background: ordersTab === 'vitrine' ? 'var(--bg-hover)' : 'transparent',
+                color: ordersTab === 'vitrine' ? '#007AFF' : 'var(--text-primary)',
+                borderBottom: ordersTab === 'vitrine' ? '2px solid #007AFF' : '2px solid transparent',
+                cursor: 'pointer', fontSize: 14, fontWeight: 500, borderRadius: '8px 8px 0 0',
+              }}>
+              Витрина
+            </button>
+            {ozonEnabled && (
+              <button
+                onClick={() => setOrdersTab('ozon')}
+                style={{
+                  padding: '10px 16px', border: 'none',
+                  background: ordersTab === 'ozon' ? 'var(--bg-hover)' : 'transparent',
+                  color: ordersTab === 'ozon' ? '#007AFF' : 'var(--text-primary)',
+                  borderBottom: ordersTab === 'ozon' ? '2px solid #007AFF' : '2px solid transparent',
+                  cursor: 'pointer', fontSize: 14, fontWeight: 500, borderRadius: '8px 8px 0 0',
+                }}>
+                OZON Заказы
+              </button>
+            )}
+          </div>
+          {ordersTab === 'vitrine' && <SalesTab prefixes={prefixes} />}
+          {ordersTab === 'ozon' && ozonEnabled && <OzonOrdersPanel />}
+        </div>
+      )}
 
       {/* ===== Подписки ===== */}
       {tab === 'subscriptions' && <SubscriptionsTab />}
@@ -1119,6 +1157,248 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
         />
       )}
 
+      {/* ===== Инвентаризация ===== */}
+      {effectiveTab === 'inventory' && <InventoryTab />}
+
+      {/* ===== Статистика ===== */}
+      {effectiveTab === 'stats' && (
+        <div className='mobile-grid-1' style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(520px, 1fr))', gap: 16, alignItems: 'start' }}>
+          {/* Виджет «Резервы по новым заказам» (перенесён из OZON Заказы) */}
+          {ozonEnabled && (
+            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+              <div style={{ padding: '12px 12px 8px' }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Резервы по новым заказам ({ozonReserves.reduce((sum, r) => sum + (r.quantity || 0), 0)} шт)</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>неотгруженные заказы OZON за 7 дней</div>
+              </div>
+              <div style={{ overflowX: 'auto', maxHeight: 420, overflowY: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th style={thStyle}>Артикул</th>
+                      <th style={thStyle}>Название</th>
+                      <th style={thStyle}>Зарезерв.</th>
+                      <th style={thStyle}>Заказы</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ozonReserves.map((r: any) => (
+                      <tr key={r.offer_id}>
+                        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 12 }}>{r.offer_id}</td>
+                        <td style={{ ...tdStyle, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</td>
+                        <td style={{ ...tdStyle, fontWeight: 700 }}>{r.quantity}</td>
+                        <td style={{ ...tdStyle, fontSize: 11, fontFamily: 'monospace', wordBreak: 'break-all' }}>{(r.postings || []).join(', ')}</td>
+                      </tr>
+                    ))}
+                    {!ozonReserves.length && (
+                      <tr><td colSpan={4} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>Незавершённых заказов нет — резервы отсутствуют</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {/* Виджет «Резервы по новым заказам» (перенесён из OZON Заказы) */}
+          {ozonEnabled && (
+            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+              <div style={{ padding: '12px 12px 8px' }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Резервы по новым заказам ({ozonReserves.reduce((sum, r) => sum + (r.quantity || 0), 0)} шт)</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>неотгруженные заказы OZON за 7 дней</div>
+              </div>
+              <div style={{ overflowX: 'auto', maxHeight: 420, overflowY: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th style={thStyle}>Артикул</th>
+                      <th style={thStyle}>Название</th>
+                      <th style={thStyle}>Зарезерв.</th>
+                      <th style={thStyle}>Заказы</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ozonReserves.map((r: any) => (
+                      <tr key={r.offer_id}>
+                        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 12 }}>{r.offer_id}</td>
+                        <td style={{ ...tdStyle, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</td>
+                        <td style={{ ...tdStyle, fontWeight: 700 }}>{r.quantity}</td>
+                        <td style={{ ...tdStyle, fontSize: 11, fontFamily: 'monospace', wordBreak: 'break-all' }}>{(r.postings || []).join(', ')}</td>
+                      </tr>
+                    ))}
+                    {!ozonReserves.length && (
+                      <tr><td colSpan={4} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>Незавершённых заказов нет — резервы отсутствуют</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {/* Виджет «Самые активные»: позиции с самым частым изменением остатка */}
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '12px 12px 8px', flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Самые активные</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>самое частое изменение остатка за всё время</div>
+              </div>
+              <select value={activeLimit} onChange={e => setActiveLimit(Number(e.target.value))} title='Размер топа' style={topSelectStyle}>
+                {[5, 10, 25, 50].map(n => <option key={n} value={n}>ТОП {n}</option>)}
+              </select>
+            </div>
+            <div style={{ padding: '4px 12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {shownActive.map((t, i) => (
+                <div key={t.name} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 13 }}>
+                    <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i + 1}. {t.name}</span>
+                    <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{t.ops} движ. · {fmtMoney(t.volume)} {t.unit}</span>
+                  </div>
+                  <div style={{ height: 8, borderRadius: 4, background: 'var(--bg-hover)', overflow: 'hidden' }}>
+                    <div style={{ height: '100%', width: `${Math.round((t.ops / topMaxOps) * 100)}%`, borderRadius: 4, background: i === 0 ? '#d97706' : '#8b5cf6' }} />
+                  </div>
+                </div>
+              ))}
+              {shownActive.length === 0 && (
+                <div style={{ fontSize: 14, color: 'var(--text-muted)', textAlign: 'center', padding: '16px 0' }}>
+                  Движений пока нет
+                </div>
+              )}
+            </div>
+          </div>
+          {/* Виджет «Самые продаваемые»: расход склада + заказы OZON, выбор размера ТОПа */}
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '12px 12px 8px', flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Самые продаваемые</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>по расходу склада и заказам OZON (90 дней)</div>
+              </div>
+              <select value={topLimit} onChange={e => setTopLimit(Number(e.target.value))} title='Размер топа' style={topSelectStyle}>
+                {[5, 10, 25, 50].map(n => <option key={n} value={n}>ТОП {n}</option>)}
+              </select>
+            </div>
+            <div style={{ padding: '4px 12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {shownSellers.map((t, i) => (
+                <div key={t.name} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 13 }}>
+                    <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={t.sources.includes('stock') && t.sources.includes('ozon') ? 'Склад + OZON' : t.sources.includes('ozon') ? 'OZON' : 'Склад'}>{i + 1}. {t.name}</span>
+                    <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{fmtMoney(t.qty)} {t.unit} · {t.ops} оп.</span>
+                  </div>
+                  <div style={{ height: 8, borderRadius: 4, background: 'var(--bg-hover)', overflow: 'hidden' }}>
+                    <div style={{ height: '100%', width: `${Math.round((t.qty / topMaxQty) * 100)}%`, borderRadius: 4, background: i === 0 ? '#059669' : '#3b82f6' }} />
+                  </div>
+                </div>
+              ))}
+              {shownSellers.length === 0 && (
+                <div style={{ fontSize: 14, color: 'var(--text-muted)', textAlign: 'center', padding: '16px 0' }}>
+                  Расходных движений и заказов пока нет
+                </div>
+              )}
+            </div>
+          </div>
+          {/* Виджет журнала: фильтры (склад + период) и постраничная пагинация (по 10 записей) */}
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', gridColumn: '1 / -1' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '12px 12px 8px' }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, marginRight: 8 }}>История движений</h3>
+              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>период:</span>
+              <input
+                type='date'
+                value={statsDateFrom}
+                onChange={e => setStatsDateFrom(e.target.value)}
+                title='Дата от'
+                style={{ ...inputStyle, width: 'auto', padding: '4px 8px', fontSize: 13 }}
+              />
+              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>—</span>
+              <input
+                type='date'
+                value={statsDateTo}
+                onChange={e => setStatsDateTo(e.target.value)}
+                title='Дата до'
+                style={{ ...inputStyle, width: 'auto', padding: '4px 8px', fontSize: 13 }}
+              />
+              {(statsDateFrom || statsDateTo) && (
+                <button onClick={() => { setStatsDateFrom(''); setStatsDateTo(''); }} style={{ ...btnGhost, fontSize: 12, padding: '4px 10px' }}>
+                  Сбросить период
+                </button>
+              )}
+              <button
+                onClick={() => setStatsWhFilter('all')}
+                style={{ ...btnGhost, background: statsWhFilter === 'all' ? 'var(--bg-hover)' : 'var(--bg-card)', fontWeight: statsWhFilter === 'all' ? 600 : 400 }}
+              >
+                Все склады
+              </button>
+              {warehouses.map(w => (
+                <button
+                  key={w.id}
+                  onClick={() => setStatsWhFilter(w.id)}
+                  style={{ ...btnGhost, background: statsWhFilter === w.id ? 'var(--bg-hover)' : 'var(--bg-card)', fontWeight: statsWhFilter === w.id ? 600 : 400 }}
+                >
+                  {w.name}
+                </button>
+              ))}
+            </div>
+            <div style={{ overflow: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    <th style={thStyle}>Дата</th>
+                    <th style={thStyle}>Товар</th>
+                    <th style={thStyle}>Склад</th>
+                    <th style={thStyle}>Операция</th>
+                    <th style={thStyle}>Кол-во</th>
+                    <th style={thStyle}>Цена</th>
+                    <th style={thStyle}>Комментарий</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleMovements.map(m => (
+                    <tr key={m.id}>
+                      <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{format(new Date(m.date), 'dd.MM.yyyy HH:mm')}</td>
+                      <td style={tdStyle}>{m.product?.name}</td>
+                      <td style={tdStyle}>{m.warehouse?.name}</td>
+                      <td style={{
+                        ...tdStyle,
+                        color: m.type === 'income' ? '#059669' : m.type === 'outcome' ? '#dc2626' : '#d97706',
+                        fontWeight: 500,
+                      }}>
+                        {m.type === 'income' ? 'Приход' : m.type === 'outcome' ? 'Расход' : 'Установка'}
+                      </td>
+                      <td style={tdStyle}>{m.type === 'outcome' ? '−' : '+'}{fmtMoney(m.quantity)}</td>
+                      <td style={tdStyle}>{m.price != null ? fmtMoney(m.price) : '—'}</td>
+                      <td style={tdStyle}>{m.comment || '—'}</td>
+                    </tr>
+                  ))}
+                  {visibleMovements.length === 0 && (
+                    <tr>
+                      <td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>
+                        Движений нет
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {statsTotal > 0 && (
+              <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border-color)', display: 'flex', gap: 6, justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)', marginRight: 4 }}>
+                  {statsTotal} записей · стр. {statsPage + 1} из {statsTotalPages}
+                </span>
+                <button onClick={() => loadStatsMovements(statsPage - 1)} disabled={statsLoading || statsPage === 0} style={{ ...btnGhost, padding: '4px 10px', opacity: statsPage === 0 ? 0.5 : 1 }} title='Предыдущая страница'>‹</button>
+                {statsPages.map((p, i) => p === '…'
+                  ? <span key={`e${i}`} style={{ color: 'var(--text-muted)', fontSize: 13 }}>…</span>
+                  : (
+                    <button
+                      key={p}
+                      onClick={() => loadStatsMovements(p)}
+                      disabled={statsLoading}
+                      style={{ ...btnGhost, padding: '4px 10px', fontWeight: p === statsPage ? 700 : 400, background: p === statsPage ? 'var(--bg-hover)' : 'var(--bg-card)' }}
+                    >
+                      {p + 1}
+                    </button>
+                  ))}
+                <button onClick={() => loadStatsMovements(statsPage + 1)} disabled={statsLoading || statsPage >= statsTotalPages - 1} style={{ ...btnGhost, padding: '4px 10px', opacity: statsPage >= statsTotalPages - 1 ? 0.5 : 1 }} title='Следующая страница'>›</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ===== Цены ===== */}
       {/* ===== Инвентаризация ===== */}
       {effectiveTab === 'inventory' && <InventoryTab />}
 

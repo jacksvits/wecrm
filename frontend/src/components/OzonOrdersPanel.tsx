@@ -82,8 +82,6 @@ export default function OzonOrdersPanel() {
   useEffect(() => { load(); }, []);
 
   const postings = data?.postings || [];
-  const reserves = data?.reserves || [];
-  const totalReserved = reserves.reduce((s, r) => s + r.quantity, 0);
 
   return (
     <div>
@@ -174,37 +172,6 @@ export default function OzonOrdersPanel() {
           </div>
         </div>
 
-        {/* Блок 2: резервы по новым заказам */}
-        <div style={{ flex: '1 1 50%', minWidth: 0, border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
-          <div style={{ padding: '10px 12px', fontWeight: 700, fontSize: 14, borderBottom: '1px solid var(--border-color)', background: 'var(--surface, #f9fafb)' }}>
-            Резервы по новым заказам ({totalReserved} шт)
-          </div>
-          <div style={{ overflowX: 'auto', maxHeight: 640, overflowY: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  <th style={thStyle}>Артикул</th>
-                  <th style={thStyle}>Название</th>
-                  <th style={thStyle}>Зарезерв.</th>
-                  <th style={thStyle}>Заказы</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reserves.map((r: any) => (
-                  <tr key={r.offer_id}>
-                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 12 }}>{r.offer_id}</td>
-                    <td style={{ ...tdStyle, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</td>
-                    <td style={{ ...tdStyle, fontWeight: 700 }}>{r.quantity}</td>
-                    <td style={{ ...tdStyle, fontSize: 11, fontFamily: 'monospace', wordBreak: 'break-all' }}>{r.postings.join(', ')}</td>
-                  </tr>
-                ))}
-                {!reserves.length && !busy && (
-                  <tr><td colSpan={4} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>Незавершённых заказов нет — резервы отсутствуют</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
       </div>
     </div>
   );
