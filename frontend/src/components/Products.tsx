@@ -35,11 +35,13 @@ const STOCK_DIVISION_TABS = [
   { key: 'stats', label: 'Статистика' },
 ];
 
-// Под-вкладки внутри контура: своя номенклатура / склад / цены у каждого контура
+// Под-вкладки внутри контура: своя номенклатура / склад / цены у каждого контура.
+// «Сборки / Разборки» — только в контурe «Производство» (после «Цен»).
 const STOCK_TABS = [
   { key: 'nomenclature', label: 'Номенклатура' },
   { key: 'stock', label: 'Склад' },
   { key: 'prices', label: 'Цены' },
+  { key: 'assembly', label: 'Сборки / Разборки' },
 ];
 
 const KIND_LABELS: Record<string, string> = { product: 'Товар', service: 'Услуга' };
@@ -80,6 +82,25 @@ export function Products() {
   const [assemblyInitial, setAssemblyInitial] = useState<any | null>(null);
   const [assemblyEditId, setAssemblyEditId] = useState<string | null>(null);
   const [asmRefreshKey, setAsmRefreshKey] = useState(0);
+  // Действия над операциями сборки/разборки (виджет под-вкладки «Сборки / Разборки»)
+  const openAssemblyRepeat = (op: any) => {
+    setAssemblyInitial({ productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: c.productId, quantity: c.qty })) });
+    setAssemblyEditId(null);
+    setAssemblyOpen(true);
+  };
+  const openAssemblyEdit = (op: any) => {
+    setAssemblyInitial({ productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: c.productId, quantity: c.qty })) });
+    setAssemblyEditId(op.id);
+    setAssemblyOpen(true);
+  };
+  const deleteAssemblyOperation = async (op: any) => {
+    if (!confirm(`Удалить операцию «${op.kind === 'assemble' ? 'Сборка' : 'Разборка'}: ${op.productName} × ${op.quantity}»?
+Движения по складу будут откачены.`)) return;
+    try {
+      await api.products.assembleDelete(op.id);
+      setAsmRefreshKey(k => k + 1);
+    } catch (e: any) { alert(e.message || 'Ошибка'); }
+  };
   // Подсветка строк группы аналогов (клик по бейджу «N аналогов»)
   const [analogHighlight, setAnalogHighlight] = useState<string | null>(null);
   // Страница «Заказы»: под-вкладки Витрина | OZON Заказы (OZON — только при активном плагине)
@@ -782,7 +803,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       {/* Под-вкладки активного контура: Номенклатура | Склад | Цены */}
       {tab === 'stockgroup' && stockDivision && (
         <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-color)', marginBottom: 12, flexWrap: 'wrap' }}>
-          {STOCK_TABS.map(st => (
+          {STOCK_TABS.filter(st => st.key !== 'assembly' || stockDivision === 'production').map(st => (
             <button
               key={st.key}
               onClick={() => { setDivisionSubTab(prev => ({ ...prev, [stockDivision]: st.key })); setStockTab(`${stockDivision}.${st.key}`); }}
@@ -1162,27 +1183,13 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       )}
 
       {/* ===== Инвентаризация ===== */}
-      {effectiveTab === 'inventory' && (
-        <InventoryTab
+      {effectiveTab === 'inventory' && <InventoryTab />}
+      {effectiveTab === 'assembly' && (
+        <AssemblyHistoryWidget
           asmRefreshKey={asmRefreshKey}
-          onRepeatOperation={(op: any) => {
-            setAssemblyInitial({ productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: c.productId, quantity: c.qty })) });
-            setAssemblyEditId(null);
-            setAssemblyOpen(true);
-          }}
-          onEditOperation={(op: any) => {
-            setAssemblyInitial({ productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: c.productId, quantity: c.qty })) });
-            setAssemblyEditId(op.id);
-            setAssemblyOpen(true);
-          }}
-          onDeleteOperation={async (op: any) => {
-            if (!confirm(`Удалить операцию «${op.kind === 'assemble' ? 'Сборка' : 'Разборка'}: ${op.productName} × ${op.quantity}»?
-Движения по складу будут откачены.`)) return;
-            try {
-              await api.products.assembleDelete(op.id);
-              setAsmRefreshKey(k => k + 1);
-            } catch (e: any) { alert(e.message || 'Ошибка'); }
-          }}
+          onRepeatOperation={openAssemblyRepeat}
+          onEditOperation={openAssemblyEdit}
+          onDeleteOperation={deleteAssemblyOperation}
         />
       )}
 
@@ -3960,19 +3967,12 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
 // ===== Вкладка «Инвентаризация» =====
 // Сравнение прихода/расхода за период (неделя/месяц) по контурам:
 // у каждого контура свой остаток в своей закупочной цене, между контурами — разница в количестве и цене.
-function InventoryTab({ asmRefreshKey = 0, onRepeatOperation, onEditOperation, onDeleteOperation }: { asmRefreshKey?: number; onRepeatOperation?: (op: any) => void; onEditOperation?: (op: any) => void; onDeleteOperation?: (op: any) => void }) {
+function InventoryTab() {
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [totals, setTotals] = useState<{ sale: { qty: number; sum: number }; production: { qty: number; sum: number } }>({ sale: { qty: 0, sum: 0 }, production: { qty: 0, sum: 0 } });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  // История сборок/разборок — виджет внизу вкладки
-  const [asmHist, setAsmHist] = useState<any[]>([]);
-  const [asmOpen, setAsmOpen] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    api.products.assembleHistory().then(d => setAsmHist(d.items || [])).catch(() => setAsmHist([]));
-  }, [asmRefreshKey]);
-
   // Границы периода: неделя — последние 7 дней, месяц — текущий календарный месяц
   const range = useMemo(() => {
     const to = new Date();
@@ -4084,80 +4084,6 @@ function InventoryTab({ asmRefreshKey = 0, onRepeatOperation, onEditOperation, o
         </div>
       )}
 
-      {/* ===== Виджет «Сборки и разборки» — раскрываемая история операций ===== */}
-      <div style={{ marginTop: 22, border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
-        <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-hover)', display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-          <b style={{ fontSize: 15 }}>Сборки и разборки</b>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>операции контура «Производство» · клик по строке — состав</span>
-        </div>
-        {!asmHist.length && <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 13 }}>Операций пока не было.</div>}
-        {asmHist.map(op => {
-          const open = asmOpen.has(op.id);
-          const comps = op.components || [];
-          return (
-            <div key={op.id} style={{ borderBottom: '1px solid #f2f2f7' }}>
-              <div
-                onClick={() => setAsmOpen(prev => { const n = new Set(prev); if (n.has(op.id)) n.delete(op.id); else n.add(op.id); return n; })}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', cursor: 'pointer', fontSize: 13, flexWrap: 'wrap' }}>
-                <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600, background: op.kind === 'assemble' ? '#eef4ff' : '#fff4e5', color: op.kind === 'assemble' ? '#007AFF' : '#ff9500' }}>
-                  {op.kind === 'assemble' ? 'Сборка' : 'Разборка'}
-                </span>
-                <span style={{ fontWeight: 600 }}>{op.productName}</span>
-                <span style={{ color: 'var(--text-muted)' }}>× {op.quantity} {op.unit}</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>· {op.warehouseName}</span>
-                {op.kind === 'assemble' && op.cost > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>· себестоимость {fmtMoney(op.cost)} ₽/шт</span>}
-                <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 12 }}>{new Date(op.createdAt).toLocaleString('ru-RU')}</span>
-                {/* Действия: повторить / изменить / удалить */}
-                <span style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
-                  <button title="Повторить операцию" onClick={() => onRepeatOperation && onRepeatOperation(op)}
-                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer' }}>↻</button>
-                  <button title={op.components?.some((c: any) => !c.productId) ? 'Запись старая — изменение недоступно' : 'Изменить (откатит старую и проведёт новую)'}
-                    disabled={op.components?.some((c: any) => !c.productId)}
-                    onClick={() => onEditOperation && onEditOperation(op)}
-                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer' }}>✎</button>
-                  <button title={op.components?.some((c: any) => !c.productId) ? 'Запись старая — удаление недоступно' : 'Удалить с откатом движений'}
-                    disabled={op.components?.some((c: any) => !c.productId)}
-                    onClick={() => onDeleteOperation && onDeleteOperation(op)}
-                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid #ffd6d6', background: '#fff5f5', color: '#ff3b30', fontSize: 12, cursor: 'pointer' }}>✕</button>
-                </span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{open ? '▲' : '▼'}</span>
-              </div>
-              {open && (
-                <div style={{ padding: '2px 14px 12px 14px' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr>
-                        <th style={thStyle}>{op.kind === 'assemble' ? 'Компоненты (списаны со склада)' : 'Полученные позиции (оприходованы)'}</th>
-                        <th style={{ ...thStyle, textAlign: 'right' }}>Кол-во</th>
-                        <th style={{ ...thStyle, textAlign: 'right' }}>Цена прихода</th>
-                        <th style={{ ...thStyle, textAlign: 'right' }}>Сумма</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {comps.map((c: any, i: number) => (
-                        <tr key={i}>
-                          <td style={tdStyle}>{c.name}</td>
-                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.qty} {c.unit}</td>
-                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.price ? `${fmtMoney(c.price)} ₽` : '—'}</td>
-                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.price ? `${fmtMoney(c.qty * c.price)} ₽` : '—'}</td>
-                        </tr>
-                      ))}
-                      {op.kind === 'assemble' && (
-                        <tr style={{ background: 'var(--bg-hover)', fontWeight: 600 }}>
-                          <td style={tdStyle}>Итого себестоимость {op.productName} × {op.quantity}</td>
-                          <td style={tdStyle} />
-                          <td style={tdStyle} />
-                          <td style={{ ...tdStyle, textAlign: 'right' }}>{fmtMoney(op.cost * op.quantity)} ₽</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }
@@ -4328,6 +4254,96 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
           <button onClick={save} disabled={saving} style={btnPrimary}>{saving ? 'Выполняется…' : 'Применить'}</button>
           <button onClick={onClose} style={btnGhost}>Отмена</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+
+// ===== Виджет «Сборки и разборки» — раскрываемая история операций =====
+// Под-вкладка контура «Производство»: повтор / изменение / удаление операций.
+function AssemblyHistoryWidget({ asmRefreshKey = 0, onRepeatOperation, onEditOperation, onDeleteOperation }: { asmRefreshKey?: number; onRepeatOperation?: (op: any) => void; onEditOperation?: (op: any) => void; onDeleteOperation?: (op: any) => void }) {
+  const [asmHist, setAsmHist] = useState<any[]>([]);
+  const [asmOpen, setAsmOpen] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    api.products.assembleHistory().then(d => setAsmHist(d.items || [])).catch(() => setAsmHist([]));
+  }, [asmRefreshKey]);
+
+  return (
+    <div>
+      {/* ===== Виджет «Сборки и разборки» — раскрываемая история операций ===== */}
+      <div style={{ marginTop: 22, border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+        <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-hover)', display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+          <b style={{ fontSize: 15 }}>Сборки и разборки</b>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>операции контура «Производство» · клик по строке — состав</span>
+        </div>
+        {!asmHist.length && <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 13 }}>Операций пока не было.</div>}
+        {asmHist.map(op => {
+          const open = asmOpen.has(op.id);
+          const comps = op.components || [];
+          return (
+            <div key={op.id} style={{ borderBottom: '1px solid #f2f2f7' }}>
+              <div
+                onClick={() => setAsmOpen(prev => { const n = new Set(prev); if (n.has(op.id)) n.delete(op.id); else n.add(op.id); return n; })}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', cursor: 'pointer', fontSize: 13, flexWrap: 'wrap' }}>
+                <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600, background: op.kind === 'assemble' ? '#eef4ff' : '#fff4e5', color: op.kind === 'assemble' ? '#007AFF' : '#ff9500' }}>
+                  {op.kind === 'assemble' ? 'Сборка' : 'Разборка'}
+                </span>
+                <span style={{ fontWeight: 600 }}>{op.productName}</span>
+                <span style={{ color: 'var(--text-muted)' }}>× {op.quantity} {op.unit}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>· {op.warehouseName}</span>
+                {op.kind === 'assemble' && op.cost > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>· себестоимость {fmtMoney(op.cost)} ₽/шт</span>}
+                <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 12 }}>{new Date(op.createdAt).toLocaleString('ru-RU')}</span>
+                {/* Действия: повторить / изменить / удалить */}
+                <span style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
+                  <button title="Повторить операцию" onClick={() => onRepeatOperation && onRepeatOperation(op)}
+                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer' }}>↻</button>
+                  <button title={op.components?.some((c: any) => !c.productId) ? 'Запись старая — изменение недоступно' : 'Изменить (откатит старую и проведёт новую)'}
+                    disabled={op.components?.some((c: any) => !c.productId)}
+                    onClick={() => onEditOperation && onEditOperation(op)}
+                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer' }}>✎</button>
+                  <button title={op.components?.some((c: any) => !c.productId) ? 'Запись старая — удаление недоступно' : 'Удалить с откатом движений'}
+                    disabled={op.components?.some((c: any) => !c.productId)}
+                    onClick={() => onDeleteOperation && onDeleteOperation(op)}
+                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid #ffd6d6', background: '#fff5f5', color: '#ff3b30', fontSize: 12, cursor: 'pointer' }}>✕</button>
+                </span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{open ? '▲' : '▼'}</span>
+              </div>
+              {open && (
+                <div style={{ padding: '2px 14px 12px 14px' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr>
+                        <th style={thStyle}>{op.kind === 'assemble' ? 'Компоненты (списаны со склада)' : 'Полученные позиции (оприходованы)'}</th>
+                        <th style={{ ...thStyle, textAlign: 'right' }}>Кол-во</th>
+                        <th style={{ ...thStyle, textAlign: 'right' }}>Цена прихода</th>
+                        <th style={{ ...thStyle, textAlign: 'right' }}>Сумма</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {comps.map((c: any, i: number) => (
+                        <tr key={i}>
+                          <td style={tdStyle}>{c.name}</td>
+                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.qty} {c.unit}</td>
+                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.price ? `${fmtMoney(c.price)} ₽` : '—'}</td>
+                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.price ? `${fmtMoney(c.qty * c.price)} ₽` : '—'}</td>
+                        </tr>
+                      ))}
+                      {op.kind === 'assemble' && (
+                        <tr style={{ background: 'var(--bg-hover)', fontWeight: 600 }}>
+                          <td style={tdStyle}>Итого себестоимость {op.productName} × {op.quantity}</td>
+                          <td style={tdStyle} />
+                          <td style={tdStyle} />
+                          <td style={{ ...tdStyle, textAlign: 'right' }}>{fmtMoney(op.cost * op.quantity)} ₽</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
