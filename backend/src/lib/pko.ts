@@ -115,11 +115,11 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       text(data.date, 475, 121, 8, 75, 'center');
       text(data.payer, 422, 154, 10, 138);
       text(data.basis, 435, 168, 8, 125);
-      text(`${amount} руб.`, 450, 226, 10, 110, 'right');
+      text(amount, 450, 226, 10, 95, 'right');
       text(data.amountWords, 422, 281, 6, 150);
       text('Без налога (НДС)', 422, 315, 9, 138);
-      text(data.date, 475, 324, 9, 75, 'center');
-      text(director, 490, 379, 9, 70, 'center');
+      text(data.date, 475, 330, 9, 75, 'center');
+      text(director, 490, 370, 9, 70, 'center');
 
       doc.end();
     } catch (e) { reject(e); }
