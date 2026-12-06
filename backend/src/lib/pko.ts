@@ -106,7 +106,7 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       text(data.basis, 85, 266, 10, 330);
       text(amount, 105, 290, 11, 120);
       text(data.amountWords, 35, 302, 11, 370);
-      text('В том числе: Без налога (НДС)', 35, 322, 11, 250);
+      text('Без налога (НДС)', 105, 322, 11, 220);
       text(data.attachment || '', 110, 330, 10, 305);
       text(director, 250, 356, 10, 140, 'center');
       text(director, 250, 372, 10, 140, 'center');
@@ -116,7 +116,7 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       text(data.payer, 422, 154, 10, 138);
       text(data.basis, 435, 168, 8, 125);
       text(`${amount} руб.`, 450, 226, 10, 110, 'right');
-      text(data.amountWords, 422, 281, 7, 150);
+      text(data.amountWords, 422, 281, 6, 150);
       text('Без налога (НДС)', 422, 315, 9, 138);
       text(data.date, 475, 324, 9, 75, 'center');
       text(director, 490, 379, 9, 70, 'center');
