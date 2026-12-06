@@ -41,6 +41,38 @@ const tdStyle: React.CSSProperties = { padding: '8px 10px', borderBottom: '1px s
 const compactBadge: React.CSSProperties = { display: 'inline-block', padding: '2px 7px', borderRadius: 999, fontSize: 11, lineHeight: '16px', whiteSpace: 'nowrap', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' };
 const detailCardStyle: React.CSSProperties = { border: '1px solid var(--border-color)', borderRadius: 12, padding: 10, background: 'var(--bg-card)', minWidth: 0, overflow: 'hidden' };
 const docTextEllipsis: React.CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const responsiveCss = `
+.documents-responsive .documents-table-wrap { overflow-x: auto; }
+.documents-responsive .documents-detail-grid { min-width: 0; }
+.documents-responsive .documents-doc-row { min-width: 520px; }
+@media (max-width: 768px) {
+  .documents-page { padding: 14px 12px !important; }
+  .documents-toolbar { align-items: stretch !important; }
+  .documents-controls { width: 100%; display: grid !important; grid-template-columns: 1fr; gap: 8px; }
+  .documents-controls input,
+  .documents-controls select,
+  .documents-controls button { width: 100% !important; max-width: none !important; }
+  .documents-table-wrap { overflow-x: visible !important; }
+  .documents-orders-table { min-width: 0 !important; table-layout: auto !important; display: block; }
+  .documents-orders-table colgroup,
+  .documents-orders-table thead { display: none; }
+  .documents-orders-table tbody { display: block; }
+  .documents-orders-table tr { display: block; border-bottom: 1px solid var(--border-color); padding: 10px 2px; }
+  .documents-orders-table td { display: block; border-bottom: 0; padding: 3px 0; overflow: visible; text-overflow: clip; white-space: normal; }
+  .documents-orders-table td:first-child { padding-top: 0; }
+  .documents-orders-table td:nth-child(2)::before { content: 'Дата: '; color: var(--text-muted); font-size: 12px; }
+  .documents-orders-table td:nth-child(3)::before { content: 'Контрагент: '; color: var(--text-muted); font-size: 12px; }
+  .documents-orders-table td:nth-child(4) { text-align: left !important; }
+  .documents-orders-table td:nth-child(4)::before { content: 'Сумма: '; color: var(--text-muted); font-size: 12px; }
+  .documents-orders-table td:nth-child(5)::before { content: 'Статус: '; display: block; color: var(--text-muted); font-size: 12px; margin-bottom: 4px; }
+  .documents-orders-table td:nth-child(6)::before { content: 'Комментарий: '; color: var(--text-muted); font-size: 12px; }
+  .documents-orders-table td[colspan='6'] { background: rgba(0,0,0,0.02); padding: 12px 0 !important; }
+  .documents-detail-grid { grid-template-columns: 1fr !important; }
+  .documents-doc-row { min-width: 0 !important; grid-template-columns: 1fr 1fr !important; gap: 6px 10px; }
+  .documents-doc-row > div:first-child { grid-column: 1 / -1; }
+  .documents-doc-row > div:nth-child(4) { text-align: left !important; }
+}
+`;
 const inputStyle: React.CSSProperties = { padding: '8px 10px', borderRadius: 10, border: '1px solid var(--border-color)', fontSize: 13, background: 'var(--bg-card)', color: 'var(--text-primary)' };
 const buttonStyle: React.CSSProperties = { padding: '8px 14px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' };
 
@@ -79,7 +111,7 @@ function paymentSummaryText(status: OneCOrderPaymentStatus) {
 
 function LinkedDocRow({ doc }: { doc: OneCLinkedDocument }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) 105px 92px 105px 92px', gap: 8, padding: '7px 0', borderBottom: '1px solid var(--border-color)', fontSize: 12.5, alignItems: 'center', minWidth: 520 }}>
+    <div className="documents-doc-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) 105px 92px 105px 92px', gap: 8, padding: '7px 0', borderBottom: '1px solid var(--border-color)', fontSize: 12.5, alignItems: 'center', minWidth: 520 }}>
       <div style={{ ...docTextEllipsis, fontWeight: 600 }} title={doc.title}>{doc.title}</div>
       <div style={{ ...docTextEllipsis, fontWeight: 600 }} title={doc.number}>{doc.number || '—'}</div>
       <div style={docTextEllipsis}>{formatDateShort(doc.date)}</div>
@@ -149,15 +181,16 @@ export default function Documents() {
   };
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: 1400, margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
+    <div className="documents-page documents-responsive" style={{ padding: '20px 24px', maxWidth: 1400, margin: '0 auto' }}>
+      <style>{responsiveCss}</style>
+      <div className="documents-toolbar" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Документы</h2>
           <div style={{ marginTop: 4, fontSize: 13, color: 'var(--text-muted)' }}>
             Заказы клиента из 1С · только просмотр
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="documents-controls" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} style={inputStyle} title="Период загрузки заказов">
             <option value={7}>7 дней</option>
             <option value={30}>30 дней</option>
@@ -194,8 +227,8 @@ export default function Documents() {
           </div>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 980, tableLayout: 'fixed' }}>
+        <div className="documents-table-wrap" style={{ overflowX: 'auto' }}>
+          <table className="documents-orders-table" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 980, tableLayout: 'fixed' }}>
             <colgroup>
               <col style={{ width: 118 }} />
               <col style={{ width: 150 }} />
@@ -259,7 +292,7 @@ export default function Documents() {
                           {detailsBusy && <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Загружаем связанные документы и оплату…</div>}
                           {detailsError && <div style={{ fontSize: 13, color: '#b91c1c', marginBottom: 10 }}>{detailsError}</div>}
                           {details && !detailsBusy && (
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 10, alignItems: 'start' }}>
+                            <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 10, alignItems: 'start' }}>
                               <div style={detailCardStyle}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 6 }}>
                                   <div style={{ fontWeight: 700, fontSize: 13 }}>Связанные документы</div>
