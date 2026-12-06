@@ -844,6 +844,15 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
             boxSizing: 'border-box',
           }}
         />
+        {/* Кнопка «Сборка / Разборка» — на вкладке сборок справа от поиска */}
+        {effectiveTab === 'assembly' && (
+          <button
+            onClick={() => { setAssemblyInitial(null); setAssemblyEditId(null); setAssemblyOpen(true); }}
+            style={{ padding: '8px 16px', flexShrink: 0, borderRadius: 12, border: 'none', background: '#1a1a1a', color: '#fff', fontSize: 14, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap' }}
+          >
+            Сборка / Разборка
+          </button>
+        )}
         {/* Настройка префикса номеров резервов/заказов — только администратор */}
         {isAdmin && (effectiveTab === 'reserves' || effectiveTab === 'sales') && (
           <button
