@@ -54,8 +54,8 @@ const responsiveCss = `
 .documents-responsive .documents-table-wrap { overflow-x: auto; }
 .documents-responsive .documents-detail-grid { min-width: 0; }
 .documents-responsive .documents-doc-row { min-width: 520px; }
-.documents-responsive .documents-group-row td { background: var(--surface, #f9fafb); }
-.documents-responsive .documents-group-row:hover td { background: #f3f4f6; }
+.documents-responsive .documents-group-row td { background: rgba(127,127,127,0.14); color: var(--text-primary); }
+.documents-responsive .documents-group-row:hover td { background: rgba(127,127,127,0.20); }
 @media (max-width: 768px) {
   .documents-page { padding: 14px 12px !important; }
   .documents-toolbar { align-items: stretch !important; }
@@ -266,7 +266,7 @@ export default function Documents() {
       )}
 
       <div style={{ border: '1px solid var(--border-color)', borderRadius: 16, overflow: 'hidden', background: 'var(--bg-card)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'var(--surface, #f9fafb)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'rgba(127,127,127,0.10)' }}>
           <div style={{ fontWeight: 700, fontSize: 14 }}>Заказы 1С</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {busy ? 'Загружаем…' : `Показано: ${orders.length}`}
@@ -307,9 +307,9 @@ export default function Documents() {
                 return (
                 <Fragment key={group.key}>
                   <tr className="documents-group-row" onClick={() => toggleGroup(group.key)} style={{ cursor: 'pointer' }}>
-                    <td colSpan={6} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)' }}>
+                    <td colSpan={6} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)', background: 'rgba(127,127,127,0.14)', color: 'var(--text-primary)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontWeight: 700, fontSize: 13 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
                           <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{isGroupCollapsed ? '▸' : '▾'}</span>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.label}</span>
                         </div>
@@ -350,7 +350,7 @@ export default function Documents() {
                         </tr>
                         {expandedId === order.id && (
                           <tr>
-                            <td colSpan={6} style={{ ...tdStyle, background: 'rgba(0,0,0,0.02)', padding: '12px 14px 14px' }}>
+                            <td colSpan={6} style={{ ...tdStyle, background: 'rgba(127,127,127,0.08)', padding: '12px 14px 14px' }}>
                               {detailsBusy && <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Загружаем связанные документы и оплату…</div>}
                               {detailsError && <div style={{ fontSize: 13, color: '#b91c1c', marginBottom: 10 }}>{detailsError}</div>}
                               {details && !detailsBusy && (
