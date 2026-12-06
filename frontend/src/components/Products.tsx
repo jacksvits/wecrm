@@ -108,6 +108,7 @@ export function Products() {
   const [ordersTab, setOrdersTab] = useState<'vitrine' | 'ozon'>('vitrine');
   const [ozonEnabled, setOzonEnabled] = useState(false);
   const [ozonReserves, setOzonReserves] = useState<any[]>([]);
+  const [allWarehouses, setAllWarehouses] = useState<Warehouse[]>([]); // все склады обоих контуров (фильтр истории движений)
   // Активный контур склада: sale (реализация) | production (производство) | null (прочие вкладки)
   const stockDivision = stockTab.startsWith('sale.') ? 'sale' : stockTab.startsWith('production.') ? 'production' : null;
   // Фактически показываемая вкладка контента
@@ -226,6 +227,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
         api.ozonPlugin.get().catch(() => null),
       ]);
       setOzonEnabled(!!(ozs as any)?.isActive);
+      api.products.warehouses.list().then(setAllWarehouses).catch(() => setAllWarehouses([]));
       setProducts(p);
       setWarehouses(w);
       setPriceTypes(t);
@@ -1323,7 +1325,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               >
                 Все склады
               </button>
-              {warehouses.map(w => (
+              {(allWarehouses.length ? allWarehouses : warehouses).map(w => (
                 <button
                   key={w.id}
                   onClick={() => setStatsWhFilter(w.id)}
