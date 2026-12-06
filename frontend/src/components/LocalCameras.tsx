@@ -23,6 +23,14 @@ const cardStyle: React.CSSProperties = {
 export function LocalCameras() {
   const { hidden, hide, restore, restoreAll } = useHiddenCameras("local");
   const [showHidden, setShowHidden] = useState(false);
+  // Полноэкранная стена 2x2 (все камеры разом)
+  const [wallOpen, setWallOpen] = useState(false);
+  useEffect(() => {
+    if (!wallOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setWallOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [wallOpen]);
   const [cameraSettingsList, setCameraSettingsList] = useState<any[]>([]);
   const [editingCameraId, setEditingCameraId] = useState<string | null>(null);
   // Камеры в режиме «картинка в картинке» (общие с CameraPipOverlay через localStorage)
@@ -61,6 +69,19 @@ export function LocalCameras() {
         <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
           Локальные RTSP-камеры: {activeCameras.length} из {cameraSettingsList.length}
         </div>
+        {activeCameras.length > 0 && (
+          <button
+            onClick={() => setWallOpen(true)}
+            style={{
+              padding: '6px 14px', borderRadius: 10, border: '1px solid var(--border-color)',
+              background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 13,
+              cursor: 'pointer', fontWeight: 500, whiteSpace: 'nowrap',
+            }}
+            title='Показать все камеры на весь экран (2x2)'
+          >
+            ⛶ На весь экран
+          </button>
+        )}
         <button
           onClick={() => openCameraEditor(null)}
           style={{
@@ -268,6 +289,24 @@ export function LocalCameras() {
       )}
 
       {/* Модальный просмотр камеры (открывается двойным кликом по карточке) */}
+      {/* Полноэкранная стена 2x2 */}
+      {wallOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: '#000', zIndex: 2000, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 14px', color: '#fff' }}>
+            <b style={{ fontSize: 15 }}>Все камеры ({Math.min(activeCameras.length, 4)} из {activeCameras.length})</b>
+            <button onClick={() => setWallOpen(false)} style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: '#fff', borderRadius: 8, padding: '6px 14px', fontSize: 13, cursor: 'pointer' }}>✕ Закрыть (Esc)</button>
+          </div>
+          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gridTemplateRows: 'repeat(2, 1fr)', gap: 4, padding: '0 4px 4px' }}>
+            {activeCameras.slice(0, 4).map((cam: any) => (
+              <div key={cam.id} style={{ position: 'relative', background: '#111', borderRadius: 6, overflow: 'hidden' }}>
+                <CameraStreamImage cameraId={cam.id} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                <span style={{ position: 'absolute', top: 8, left: 10, color: '#fff', fontSize: 14, fontWeight: 600, textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>{cam.label || 'Камера'}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {watchCamera && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 20 }}
           onClick={() => setWatchCamera(null)}>
