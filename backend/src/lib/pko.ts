@@ -97,27 +97,29 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
         doc.fillColor('#000000').fontSize(size).text(value, x, y, { width, align, lineGap: 0 });
       };
 
-      text(shortOrganization, 35, 126, 10, 240);
-      text(shortOrganization, 422, 81, 9, 138);
-      text(data.number, 235, 192, 9, 83, 'center');
-      text(data.date, 318, 192, 9, 82, 'center');
-      text(amount, 285, 260, 11, 65, 'center');
-      text(data.payer, 87, 282, 11, 343);
-      text(data.basis, 105, 297, 10, 325);
-      text(data.amountWords, 35, 350, 11, 370);
-      text('В том числе: Без налога (НДС)', 35, 369, 11, 250);
-      text(data.attachment || '', 87, 388, 10, 325);
-      text(director, 250, 406, 10, 140, 'center');
-      text(director, 250, 434, 10, 140, 'center');
+      text(shortOrganization, 35, 100, 10, 240);
+      text(shortOrganization, 390, 60, 8, 150);
+      text(data.number, 235, 156, 8, 83, 'center');
+      text(data.date, 318, 156, 8, 82, 'center');
+      text(amount, 218, 207, 10, 65, 'center');
+      text(data.payer, 85, 257, 11, 320);
+      text(data.basis, 85, 266, 10, 330);
+      text(amount, 105, 290, 11, 120);
+      text(data.amountWords, 35, 302, 11, 370);
+      text('В том числе: Без налога (НДС)', 35, 315, 11, 250);
+      text(data.attachment || '', 85, 330, 10, 330);
+      text(director, 250, 356, 10, 140, 'center');
+      text(director, 250, 372, 10, 140, 'center');
 
-      text(data.number, 465, 125, 9, 95, 'center');
-      text(data.date, 465, 138, 9, 95, 'center');
-      text(data.payer, 422, 160, 10, 138);
-      text(data.basis, 422, 206, 8, 138);
-      text(`${amount} руб.`, 465, 262, 10, 95, 'right');
-      text(data.amountWords, 422, 287, 9, 138);
-      text(data.date, 465, 350, 10, 95, 'center');
-      text(director, 490, 432, 9, 70, 'center');
+      text(data.number, 386, 121, 8, 75, 'center');
+      text(data.date, 475, 121, 8, 75, 'center');
+      text(data.payer, 422, 154, 10, 138);
+      text(data.basis, 422, 168, 8, 138);
+      text(`${amount} руб.`, 450, 226, 10, 110, 'right');
+      text(data.amountWords, 422, 281, 9, 138);
+      text('Без налога (НДС)', 422, 315, 9, 138);
+      text(data.date, 475, 324, 9, 75, 'center');
+      text(director, 490, 379, 9, 70, 'center');
 
       doc.end();
     } catch (e) { reject(e); }
