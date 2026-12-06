@@ -90,6 +90,7 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
 
       const amount = data.amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const director = data.directorName || '';
+      const shortOrganization = data.organization.split(/\s+/).slice(0, 2).join(' ');
 
       // Header / main org
       doc.fontSize(8).text('Унифицированная форма КО-1', 298, 72, { width: 120, align: 'left' });
@@ -97,8 +98,6 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       doc.fontSize(11).text(data.organization, 35, 126, { width: 240 });
       line(doc, 35, 141, 275, 141);
       doc.fontSize(7).text('организация', 35, 143, { width: 240, align: 'center' });
-      line(doc, 35, 170, 275, 170);
-      doc.text('структурное подразделение', 35, 172, { width: 240, align: 'center' });
 
       // Codes
       doc.fontSize(9).text('Коды', 356, 100, { width: 40, align: 'center' });
@@ -113,8 +112,8 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       line(doc, 318, 170, 318, 204); line(doc, 318, 186, 400, 186); line(doc, 235, 186, 318, 186);
       doc.fontSize(8).text('Номер документа', 235, 172, { width: 83, align: 'center' });
       doc.text('Дата составления', 318, 172, { width: 82, align: 'center' });
-      doc.fontSize(12).text(data.number, 235, 192, { width: 83, align: 'center' });
-      doc.text(data.date, 318, 192, { width: 82, align: 'center' });
+      doc.fontSize(10).text(data.number, 235, 192, { width: 83, align: 'center' });
+      doc.fontSize(10).text(data.date, 318, 192, { width: 82, align: 'center' });
 
       // Accounting table
       const tY = 210;
@@ -133,8 +132,8 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
 
       // Main fields
       let y = 282;
-      doc.fontSize(11).text('Принято от:', 35, y); doc.text(data.payer, 87, y, { width: 320 });
-      y = 296; doc.text('Основание:', 35, y); doc.text(data.basis, 87, y, { width: 320 });
+      doc.fontSize(11).text('Принято от:', 35, y); doc.text(data.payer, 105, y, { width: 305 });
+      y = 296; doc.text('Основание:', 35, y); doc.text(data.basis, 105, y, { width: 305 });
       y = 329; doc.text('Сумма:', 35, y);
       y = 350; doc.text(data.amountWords, 35, y, { width: 360 });
       y = 369; doc.text('В том числе: Без налога (НДС)', 35, y);
@@ -149,7 +148,7 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       // Receipt separator and fields
       line(doc, 410, 45, 410, 455);
       let r = 81;
-      doc.fontSize(11).text(data.organization, 422, r, { width: 140 });
+      doc.fontSize(10).text(shortOrganization, 422, r, { width: 138 });
       line(doc, 422, r+15, 560, r+15); doc.fontSize(7).text('организация', 422, r+17, { width: 138, align: 'center' });
       r = 100; doc.fontSize(18).text('КВИТАНЦИЯ', 460, r, { width: 100, align: 'center' });
       r = 114; doc.fontSize(8).text('к приходному кассовому ордеру', 422, r, { width: 138, align: 'center' });
