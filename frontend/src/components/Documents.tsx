@@ -126,7 +126,10 @@ function paymentSummaryText(status: OneCOrderPaymentStatus) {
   return `Оплачено: ${formatAmount(status.paidAmount)} · Остаток: ${formatAmount(debt)}`;
 }
 
-function buildOrderGroups(orders: OneCDocumentOrder[], grouping: 'month' | 'counterparty'): OrderGroup[] {
+function buildOrderGroups(orders: OneCDocumentOrder[], grouping: 'default' | 'month' | 'counterparty'): OrderGroup[] {
+  if (grouping === 'default') {
+    return [{ key: 'default', label: 'Все заказы', orders: [...orders].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime()), total: orders.reduce((sum, order) => sum + (Number(order.amount) || 0), 0) }];
+  }
   const groups = new Map<string, OrderGroup>();
   for (const order of orders) {
     const key = grouping === 'month'
@@ -170,25 +173,39 @@ function LinkedDocRow({ doc }: { doc: OneCLinkedDocument }) {
 /** Раздел «Документы»: заказы клиента из 1С, раскрытие связанных документов и оплаты */
 export default function Documents() {
   const [orders, setOrders] = useState<OneCDocumentOrder[]>([]);
-  const [grouping, setGrouping] = useState<'month' | 'counterparty'>('month');
+  const PAGE_SIZE = 50;
+  const [grouping, setGrouping] = useState<'default' | 'month' | 'counterparty'>('default');
+  const [pageOffset, setPageOffset] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [meta, setMeta] = useState<{ limit: number; search: string } | null>(null);
+  const [meta, setMeta] = useState<{ limit: number; search: string; total?: number; offset?: number } | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detailsById, setDetailsById] = useState<Record<string, OneCOrderDetails>>({});
   const [detailsBusyId, setDetailsBusyId] = useState<string | null>(null);
   const [detailsErrorById, setDetailsErrorById] = useState<Record<string, string>>({});
 
-  const load = async (nextSearch = appliedSearch) => {
+  const load = async (nextSearch = appliedSearch, nextOffset = pageOffset, mode = grouping) => {
     setBusy(true);
     setError('');
     try {
-      const data = await api.onecPlugin.orders({ days: 0, search: nextSearch, limit: 500 });
-      setOrders(data.orders || []);
-      setMeta({ limit: data.limit ?? 500, search: data.search ?? nextSearch });
+      const params = mode === 'default'
+        ? { search: nextSearch, limit: PAGE_SIZE, offset: nextOffset, includeDetails: true }
+        : { days: 0, search: nextSearch, limit: 500 };
+      const data = await api.onecPlugin.orders(params);
+      const loadedOrders = data.orders || [];
+      setOrders(loadedOrders);
+      setPageOffset(nextOffset);
+      setMeta({ limit: data.limit ?? (mode === 'default' ? PAGE_SIZE : 500), search: data.search ?? nextSearch, total: data.total ?? loadedOrders.length, offset: data.offset ?? nextOffset });
+      if (data.detailsById) {
+        setDetailsById((prev) => ({ ...prev, ...data.detailsById }));
+        setOrders(loadedOrders.map((order: OneCDocumentOrder) => {
+          const details = data.detailsById?.[order.id];
+          return details ? { ...order, paymentStatus: details.paymentStatus || order.paymentStatus } : order;
+        }));
+      }
     } catch (e: any) {
       setError(e.message || 'Не удалось загрузить заказы из 1С');
       setOrders([]);
@@ -197,7 +214,14 @@ export default function Documents() {
     }
   };
 
-  useEffect(() => { load(''); }, []);
+  const changeGrouping = (value: 'default' | 'month' | 'counterparty') => {
+    setGrouping(value);
+    setPageOffset(0);
+    setExpandedId(null);
+    load(appliedSearch, 0, value);
+  };
+
+  useEffect(() => { load('', 0, 'default'); }, []);
 
   const groupedOrders = useMemo(() => buildOrderGroups(orders, grouping), [orders, grouping]);
 
@@ -241,21 +265,28 @@ export default function Documents() {
           </div>
         </div>
         <div className="documents-controls" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select value={grouping} onChange={(e) => setGrouping(e.target.value as 'month' | 'counterparty')} style={inputStyle} title="Группировка документов">
+          <select value={grouping} onChange={(e) => changeGrouping(e.target.value as 'default' | 'month' | 'counterparty')} style={inputStyle} title="Группировка документов">
+            <option value="default">По умолчанию</option>
             <option value="month">По месяцам</option>
             <option value="counterparty">По контрагентам</option>
           </select>
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { setAppliedSearch(search.trim()); load(search.trim()); } }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { setAppliedSearch(search.trim()); load(search.trim(), 0, grouping); } }}
             placeholder="Поиск по номеру или контрагенту..."
             style={{ ...inputStyle, width: 280, maxWidth: '60vw' }}
           />
-          <button onClick={() => { setAppliedSearch(search.trim()); load(search.trim()); }} disabled={busy} style={buttonStyle}>
+          <button onClick={() => { setAppliedSearch(search.trim()); load(search.trim(), 0, grouping); }} disabled={busy} style={buttonStyle}>
             {busy ? 'Загрузка…' : 'Найти'}
           </button>
-          <button onClick={() => load()} disabled={busy} style={buttonStyle}>Обновить</button>
+          <button onClick={() => load(appliedSearch, pageOffset, grouping)} disabled={busy} style={buttonStyle}>Обновить</button>
+          {grouping === 'default' && (
+            <>
+              <button onClick={() => load(appliedSearch, Math.max(0, pageOffset - PAGE_SIZE), grouping)} disabled={busy || pageOffset === 0} style={buttonStyle}>Назад</button>
+              <button onClick={() => load(appliedSearch, pageOffset + PAGE_SIZE, grouping)} disabled={busy || (meta?.total !== undefined && pageOffset + orders.length >= meta.total)} style={buttonStyle}>Вперёд</button>
+            </>
+          )}
         </div>
       </div>
 
@@ -269,8 +300,11 @@ export default function Documents() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'rgba(127,127,127,0.10)' }}>
           <div style={{ fontWeight: 700, fontSize: 14 }}>Заказы 1С</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {busy ? 'Загружаем…' : `Показано: ${orders.length}`}
-            {meta ? ` · лимит: ${meta.limit}` : ''}
+            {busy
+              ? 'Загружаем…'
+              : grouping === 'default'
+                ? `Страница ${Math.floor((meta?.offset ?? pageOffset) / PAGE_SIZE) + 1} · показано ${orders.length} из ${meta?.total ?? orders.length}`
+                : `Показано: ${orders.length} · лимит: ${meta?.limit ?? 500}`}
           </div>
         </div>
 
@@ -303,9 +337,10 @@ export default function Documents() {
                 </tr>
               )}
               {groupedOrders.map((group) => {
-                const isGroupCollapsed = collapsedGroups[group.key] ?? true;
+                const isGroupCollapsed = grouping === 'default' ? false : (collapsedGroups[group.key] ?? true);
                 return (
                 <Fragment key={group.key}>
+                  {grouping !== 'default' && (
                   <tr className="documents-group-row" onClick={() => toggleGroup(group.key)} style={{ cursor: 'pointer' }}>
                     <td colSpan={6} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)', background: 'var(--text-primary)', color: 'var(--bg-card)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -317,6 +352,7 @@ export default function Documents() {
                       </div>
                     </td>
                   </tr>
+                  )}
                   {!isGroupCollapsed && group.orders.map((order) => {
                     const pay = paymentMeta(order.paymentStatus);
                     const details = detailsById[order.id];

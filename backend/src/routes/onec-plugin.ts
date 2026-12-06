@@ -93,8 +93,11 @@ router.get('/orders', authMiddleware, async (req: AuthRequest, res) => {
     const days = Number.isFinite(rawDays) ? Math.max(0, Math.min(3650, Math.floor(rawDays))) : 0;
     const limitRaw = Number(req.query.limit ?? 200);
     const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(500, Math.floor(limitRaw))) : 200;
+    const offsetRaw = Number(req.query.offset ?? 0);
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0;
     const search = String(req.query.search || '').trim().slice(0, 200);
     const dateFrom = days > 0 ? new Date(Date.now() - days * 24 * 60 * 60 * 1000) : undefined;
+    const includeDetails = req.query.includeDetails === '1';
     let dateTo: Date | undefined;
     if (req.query.dateTo) {
       const parsed = new Date(String(req.query.dateTo));
@@ -103,8 +106,8 @@ router.get('/orders', authMiddleware, async (req: AuthRequest, res) => {
     }
 
     const client = new OneCClient(s.serviceUrl, s.login, s.password);
-    const orders = await client.getCustomerOrders({ dateFrom, dateTo, search, limit, includePaymentStatus: req.query.withPaymentStatus === '1' });
-    res.json({ orders, days, limit, search });
+    const page = await client.getCustomerOrders({ dateFrom, dateTo, search, limit, offset, includePaymentStatus: !includeDetails && req.query.withPaymentStatus === '1', includeDetails });
+    res.json({ ...page, days, search });
   } catch (err: any) {
     console.error('[onec-plugin] orders error:', err.message);
     res.status(500).json({ error: err.message });

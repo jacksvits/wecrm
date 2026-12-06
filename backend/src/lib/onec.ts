@@ -75,6 +75,14 @@ export interface OneCOrderDetails {
   paymentStatus: OneCOrderPaymentStatus;
 }
 
+export interface OneCOrdersPage {
+  orders: OneCOrder[];
+  total: number;
+  limit: number;
+  offset: number;
+  detailsById?: Record<string, OneCOrderDetails>;
+}
+
 function parseOneCDate(value: any): Date | null {
   if (!value) return null;
   if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
@@ -660,7 +668,7 @@ export class OneCClient {
   }
 
   // --- Заказы клиента (Document_ЗаказКлиента): read-only список для раздела «Документы» ---
-  async getCustomerOrders(options: { dateFrom?: Date; dateTo?: Date; search?: string; limit?: number; includePaymentStatus?: boolean } = {}): Promise<OneCOrder[]> {
+  async getCustomerOrders(options: { dateFrom?: Date; dateTo?: Date; search?: string; limit?: number; offset?: number; includePaymentStatus?: boolean; includeDetails?: boolean } = {}): Promise<OneCOrdersPage> {
     const entitySet = encodeURI('Document_ЗаказКлиента');
     const fullSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,Контрагент_Key,СуммаДокумента,Комментарий';
     const baseSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,Контрагент_Key,СуммаДокумента';
@@ -685,6 +693,7 @@ export class OneCClient {
 
     const search = (options.search || '').trim().toLowerCase();
     const limit = Math.max(1, Math.min(500, Number(options.limit) || 200));
+    const offset = Math.max(0, Math.floor(Number(options.offset) || 0));
     const dateFromTime = options.dateFrom?.getTime();
     const dateToTime = options.dateTo?.getTime();
     const paymentsByOrder = options.includePaymentStatus ? await this.getIncomingPaymentsByOrder() : new Map<string, number>();
@@ -705,26 +714,133 @@ export class OneCClient {
       };
     });
 
-    return prepared
+    const filtered = prepared
       .filter((row) => {
         const time = row.date?.getTime() || 0;
         if (dateFromTime && time < dateFromTime) return false;
         if (dateToTime && time > dateToTime) return false;
         return !search || `${row.number} ${row.counterparty}`.toLowerCase().includes(search);
       })
-      .sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0))
-      .slice(0, limit)
-      .map((row) => ({
-        id: row.id,
-        number: row.number,
-        date: row.dateIso,
-        posted: row.posted,
-        counterpartyKey: row.counterpartyKey,
-        counterparty: row.counterparty,
-        amount: row.amount,
-        comment: row.comment,
-        paymentStatus: this.makePaymentStatus(row.amount, paymentsByOrder.get(row.id) || 0),
-      }));
+      .sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0));
+
+    const pageOrders = filtered.slice(offset, offset + limit).map((row) => ({
+      id: row.id,
+      number: row.number,
+      date: row.dateIso,
+      posted: row.posted,
+      counterpartyKey: row.counterpartyKey,
+      counterparty: row.counterparty,
+      amount: row.amount,
+      comment: row.comment,
+      paymentStatus: this.makePaymentStatus(row.amount, paymentsByOrder.get(row.id) || 0),
+    }));
+
+    return {
+      orders: pageOrders,
+      total: filtered.length,
+      limit,
+      offset,
+      detailsById: options.includeDetails ? await this.getCustomerOrderDetailsForOrders(pageOrders) : undefined,
+    };
+  }
+
+  // Пакетная загрузка связанных документов и оплат для уже полученной страницы заказов
+  async getCustomerOrderDetailsForOrders(orders: OneCOrder[]): Promise<Record<string, OneCOrderDetails>> {
+    const detailsById: Record<string, OneCOrderDetails> = {};
+    const ids = orders.map((order) => order.id?.toLowerCase()).filter((id): id is string => Boolean(id));
+    const orderIds = new Set(ids);
+    if (!orderIds.size) return detailsById;
+
+    const linkedByOrder = new Map<string, OneCOrderLinkedDocument[]>();
+    const paymentsByOrder = new Map<string, OneCOrderLinkedDocument[]>();
+
+    const documentSpecs = [
+      { kind: 'invoice', title: 'Счёт на оплату', entity: 'Document_СчетНаОплатуКлиенту', fields: ['ДокументОснование'] },
+      { kind: 'sales', title: 'Реализация товаров и услуг', entity: 'Document_РеализацияТоваровУслуг', fields: ['ЗаказКлиента'] },
+      { kind: 'act', title: 'Акт выполненных работ', entity: 'Document_АктВыполненныхРабот', fields: ['ЗаказКлиента'] },
+    ];
+
+    for (const spec of documentSpecs) {
+      try {
+        const referenceSelect = spec.fields.flatMap((field) => [field, `${field}_Type`]).join(',');
+        const rows = await this.readCollection(encodeURI(spec.entity), `Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,${referenceSelect}`);
+        for (const row of rows) {
+          for (const field of spec.fields) {
+            const orderId = this.extractOrderReference(row[field], row[`${field}_Type`]);
+            if (!orderId || !orderIds.has(orderId)) continue;
+            const list = linkedByOrder.get(orderId) || [];
+            if (!list.some((doc) => doc.kind === spec.kind && doc.id === String(row.Ref_Key || ''))) {
+              list.push(this.toLinkedDocument(spec.kind, spec.title, row));
+              linkedByOrder.set(orderId, list);
+            }
+            break;
+          }
+        }
+      } catch { /* документ отсутствует в публикации OData */ }
+    }
+
+    const paymentSpecs = [
+      { kind: 'bank_in', title: 'Поступление безналичных ДС', entity: 'Document_ПоступлениеБезналичныхДенежныхСредств', child: 'Document_ПоступлениеБезналичныхДенежныхСредств_РасшифровкаПлатежа' },
+      { kind: 'card_in', title: 'Операция по платёжной карте', entity: 'Document_ОперацияПоПлатежнойКарте', child: 'Document_ОперацияПоПлатежнойКарте_РасшифровкаПлатежа' },
+      { kind: 'cash_in', title: 'Поступление наличных ДС', entity: 'Document_ПоступлениеНаличныхДенежныхСредств', child: 'Document_ПоступлениеНаличныхДенежныхСредств_РасшифровкаПлатежа' },
+    ];
+
+    for (const spec of paymentSpecs) {
+      const allocated = new Map<string, Map<string, number>>(); // orderId -> parentKey -> amount
+      try {
+        const rows = await this.readCollection(encodeURI(spec.child), 'Ref_Key,ОснованиеПлатежа,ОснованиеПлатежа_Type,Сумма', true);
+        for (const row of rows) {
+          const orderId = this.extractOrderReference(row['ОснованиеПлатежа'], row['ОснованиеПлатежа_Type']);
+          if (!orderId || !orderIds.has(orderId)) continue;
+          const amount = Number(row['Сумма']);
+          const parentKey = String(row.Ref_Key || '');
+          if (!Number.isFinite(amount) || !parentKey) continue;
+          const parents = allocated.get(orderId) || new Map<string, number>();
+          parents.set(parentKey, (parents.get(parentKey) || 0) + amount);
+          allocated.set(orderId, parents);
+        }
+      } catch { /* fallback ниже */ }
+
+      try {
+        const parentRows = await this.readCollection(encodeURI(spec.entity), 'Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента');
+        const parentsById = new Map(parentRows.map((row) => [String(row.Ref_Key || ''), row]));
+        for (const [orderId, parents] of allocated) {
+          const list = paymentsByOrder.get(orderId) || [];
+          for (const [parentKey, amount] of parents) {
+            const parentRow = parentsById.get(parentKey) || { Ref_Key: parentKey };
+            if (!list.some((doc) => doc.kind === spec.kind && doc.id === parentKey)) list.push(this.toLinkedDocument(spec.kind, spec.title, parentRow, amount));
+          }
+          paymentsByOrder.set(orderId, list);
+        }
+        if (allocated.size) continue;
+
+        const parentSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,ДокументОснование,ДокументОснование_Type';
+        const rows = await this.readCollection(encodeURI(spec.entity), parentSelect);
+        for (const row of rows) {
+          if (!this.isOrderReference(row, ['ДокументОснование'], [...orderIds][0]) && ![...orderIds].some((id) => this.isOrderReference(row, ['ДокументОснование'], id))) continue;
+          const orderId = [...orderIds].find((id) => this.isOrderReference(row, ['ДокументОснование'], id));
+          if (!orderId) continue;
+          const list = paymentsByOrder.get(orderId) || [];
+          if (!list.some((doc) => doc.kind === spec.kind && doc.id === String(row.Ref_Key || ''))) list.push(this.toLinkedDocument(spec.kind, spec.title, row));
+          paymentsByOrder.set(orderId, list);
+        }
+      } catch { /* вид оплаты недоступен */ }
+    }
+
+    const byDateDesc = (a: OneCOrderLinkedDocument, b: OneCOrderLinkedDocument) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime();
+    for (const order of orders) {
+      const id = order.id?.toLowerCase();
+      const linkedDocuments = (linkedByOrder.get(id) || []).sort(byDateDesc);
+      const payments = (paymentsByOrder.get(id) || []).sort(byDateDesc);
+      const paidAmount = payments.reduce((sum, doc) => sum + (Number(doc.amount) || 0), 0);
+      detailsById[order.id] = {
+        order: { ...order, paymentStatus: this.makePaymentStatus(order.amount, paidAmount) },
+        linkedDocuments,
+        payments,
+        paymentStatus: this.makePaymentStatus(order.amount, paidAmount),
+      };
+    }
+    return detailsById;
   }
 
   // Детали заказа: связанные документы и входящие оплаты
