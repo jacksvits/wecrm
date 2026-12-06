@@ -94,13 +94,27 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
         doc.fillColor('#000000').fontSize(size).text(value, x, y, { width, align, lineGap: 0 });
       };
 
-      // Main organization text(data.organization, 35, 126, 11, 240);
-      // Receipt organization text(shortOrganization, 422, 81, 9, 138);
-      // Number/date text(data.number, 235, 192, 9, 83, 'center'); text(data.date, 318, 192, 9, 82, 'center');
-      // Amount in accounting table text(amount, 285, 260, 11, 65, 'center');
-      // Main payer/basis/sum words/attachment/signatures text(data.payer, 87, 282, 11, 343); text(data.basis, 105, 297, 10, 325); text(data.amountWords, 35, 350, 11, 370); text('В том числе: Без налога (НДС)', 35, 369, 11, 250); text(data.attachment || '', 87, 388, 10, 325); text(director, 250, 432, 10, 140, 'center'); text(director, 250, 448, 10, 140, 'center');
+      text(data.organization, 35, 126, 11, 240);
+      text(shortOrganization, 422, 81, 9, 138);
+      text(data.number, 235, 192, 9, 83, 'center');
+      text(data.date, 318, 192, 9, 82, 'center');
+      text(amount, 285, 260, 11, 65, 'center');
+      text(data.payer, 87, 282, 11, 343);
+      text(data.basis, 105, 297, 10, 325);
+      text(data.amountWords, 35, 350, 11, 370);
+      text('В том числе: Без налога (НДС)', 35, 369, 11, 250);
+      text(data.attachment || '', 87, 388, 10, 325);
+      text(director, 250, 432, 10, 140, 'center');
+      text(director, 250, 448, 10, 140, 'center');
 
-      // Receipt fields text(data.number, 465, 125, 9, 95, 'center'); text(data.date, 465, 138, 9, 95, 'center'); text(data.payer, 422, 160, 10, 138); text(data.basis, 422, 206, 8, 138); text(`${amount} руб.`, 465, 262, 10, 95, 'right'); text(data.amountWords, 422, 287, 9, 138); text(data.date, 465, 350, 10, 95, 'center'); text(director, 490, 432, 9, 70, 'center');
+      text(data.number, 465, 125, 9, 95, 'center');
+      text(data.date, 465, 138, 9, 95, 'center');
+      text(data.payer, 422, 160, 10, 138);
+      text(data.basis, 422, 206, 8, 138);
+      text(`${amount} руб.`, 465, 262, 10, 95, 'right');
+      text(data.amountWords, 422, 287, 9, 138);
+      text(data.date, 465, 350, 10, 95, 'center');
+      text(director, 490, 432, 9, 70, 'center');
 
       doc.end();
     } catch (e) { reject(e); }
