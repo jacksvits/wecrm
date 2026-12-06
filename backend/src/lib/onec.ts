@@ -645,21 +645,9 @@ export class OneCClient {
   }
 
   private isPaymentRowForOrder(row: Record<string, any>, order: OneCOrder): boolean {
-    if (this.isOrderReference(row, ['ДокументОснование'], order.id.toLowerCase())) return true;
-    const text = [
-      row['НазначениеПлатежа'],
-      row['ФорматированноеНазначениеПлатежа'],
-      row['ДанныеВыписки'],
-      row['ИдентификаторПлатежа'],
-      row['Комментарий'],
-    ].filter(Boolean).join('\n').toLowerCase();
-    if (!text) return false;
-    // Берём только явные указания на ЗАКАЗ: «по заказу клиента № We-125».
-    // Не считаем оплатой заказа ссылки вида «СЧ.№WE-134» — это счёт, а не заказ.
-    return this.getOrderNumberAliases(order.number).some((alias) => {
-      const safeAlias = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      return new RegExp(`(?:заказ|заказу|заказа|заказом)[^\\n]{0,80}№\\s*[:№]?\\s*${safeAlias}(?![0-9])`, 'i').test(text);
-    });
+    // Только прямая ссылка документа оплаты на заказ.
+    // Текстовый матчинг по назначению платежа отключён: он дал ложные совпадения.
+    return this.isOrderReference(row, ['ДокументОснование'], order.id.toLowerCase());
   }
 
   private findOrderIdForPaymentRow(row: Record<string, any>, orders: OneCOrder[]): string | undefined {
