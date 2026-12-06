@@ -1197,40 +1197,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               </div>
             </div>
           )}
-          {/* Виджет «Резервы по новым заказам» (перенесён из OZON Заказы) */}
-          {ozonEnabled && (
-            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
-              <div style={{ padding: '12px 12px 8px' }}>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Резервы по новым заказам ({ozonReserves.reduce((sum, r) => sum + (r.quantity || 0), 0)} шт)</h3>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>неотгруженные заказы OZON за 7 дней</div>
-              </div>
-              <div style={{ overflowX: 'auto', maxHeight: 420, overflowY: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                  <thead>
-                    <tr>
-                      <th style={thStyle}>Артикул</th>
-                      <th style={thStyle}>Название</th>
-                      <th style={thStyle}>Зарезерв.</th>
-                      <th style={thStyle}>Заказы</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ozonReserves.map((r: any) => (
-                      <tr key={r.offer_id}>
-                        <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: 12 }}>{r.offer_id}</td>
-                        <td style={{ ...tdStyle, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.name}>{r.name}</td>
-                        <td style={{ ...tdStyle, fontWeight: 700 }}>{r.quantity}</td>
-                        <td style={{ ...tdStyle, fontSize: 11, fontFamily: 'monospace', wordBreak: 'break-all' }}>{(r.postings || []).join(', ')}</td>
-                      </tr>
-                    ))}
-                    {!ozonReserves.length && (
-                      <tr><td colSpan={4} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>Незавершённых заказов нет — резервы отсутствуют</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+
           {/* Виджет «Самые активные»: позиции с самым частым изменением остатка */}
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '12px 12px 8px', flexWrap: 'wrap' }}>
