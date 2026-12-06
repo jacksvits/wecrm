@@ -1366,15 +1366,6 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       )}
 
       {/* ===== Цены ===== */}
-      {/* ===== Инвентаризация ===== */}
-      {effectiveTab === 'inventory' && <InventoryTab />}
-
-      {/* ===== Цены ===== */}
-      {/* ===== OZON Заказы ===== */}
-      {effectiveTab === 'ozon' && (
-        <OzonOrdersPanel />
-      )}
-
       {effectiveTab === 'prices' && (
         <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
           {categorySidebar}
