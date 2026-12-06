@@ -617,6 +617,53 @@ export class OneCClient {
     return fields.some((field) => this.extractOrderReference(row[field], row[`${field}_Type`]) === expected);
   }
 
+  private getOrderNumberAliases(number: string): string[] {
+    const raw = (number || '').trim();
+    if (!raw) return [];
+    const aliases = new Set<string>();
+    const lower = raw.toLowerCase();
+    const compact = lower.replace(/[^a-zа-яё0-9]+/gi, '');
+    aliases.add(lower);
+    aliases.add(compact);
+
+    const digits = (raw.match(/(\d+)(?!.*\d)/)?.[1] || raw.replace(/\D/g, ''));
+    if (digits) {
+      const numeric = parseInt(digits, 10).toString();
+      const variants = [digits, numeric, digits.padStart(3, '0'), numeric.padStart(3, '0'), digits.padStart(6, '0'), numeric.padStart(6, '0')];
+      for (const variant of variants) {
+        aliases.add(`we-${variant}`);
+        aliases.add(`00we-${variant}`);
+      }
+      aliases.add(`we${numeric}`);
+      aliases.add(`we${numeric.padStart(3, '0')}`);
+      aliases.add(`we${numeric.padStart(6, '0')}`);
+      aliases.add(`00we${numeric}`);
+      aliases.add(`00we${numeric.padStart(6, '0')}`);
+    }
+
+    return [...aliases].filter((alias) => alias.length >= 5);
+  }
+
+  private isPaymentRowForOrder(row: Record<string, any>, order: OneCOrder): boolean {
+    if (this.isOrderReference(row, ['ДокументОснование'], order.id.toLowerCase())) return true;
+    const text = [
+      row['НазначениеПлатежа'],
+      row['ФорматированноеНазначениеПлатежа'],
+      row['ДанныеВыписки'],
+      row['ИдентификаторПлатежа'],
+      row['Комментарий'],
+    ].filter(Boolean).join('\n').toLowerCase();
+    if (!text) return false;
+    return this.getOrderNumberAliases(order.number).some((alias) => text.includes(alias));
+  }
+
+  private findOrderIdForPaymentRow(row: Record<string, any>, orders: OneCOrder[]): string | undefined {
+    for (const order of orders) {
+      if (this.isPaymentRowForOrder(row, order)) return order.id.toLowerCase();
+    }
+    return undefined;
+  }
+
   private makePaymentStatus(amount: number | undefined, paidRaw: number): OneCOrderPaymentStatus {
     const paidAmount = Math.round((Number(paidRaw) || 0) * 100) / 100;
     if (amount === undefined || !Number.isFinite(amount)) {
@@ -780,7 +827,7 @@ export class OneCClient {
     }
 
     const paymentSpecs = [
-      { kind: 'bank_in', title: 'Поступление безналичных ДС', entity: 'Document_ПоступлениеБезналичныхДенежныхСредств', child: 'Document_ПоступлениеБезналичныхДенежныхСредств_РасшифровкаПлатежа' },
+      { kind: 'bank_in', title: 'Поступление безналичных ДС', entity: 'Document_ПоступлениеБезналичныхДенежныхСредств', child: 'Document_ПоступлениеБезналичныхДенежныхСредств_РасшифровкаПлатежа', purposeFields: ['НазначениеПлатежа', 'ФорматированноеНазначениеПлатежа', 'ДанныеВыписки', 'ИдентификаторПлатежа', 'Комментарий'] },
       { kind: 'card_in', title: 'Операция по платёжной карте', entity: 'Document_ОперацияПоПлатежнойКарте', child: 'Document_ОперацияПоПлатежнойКарте_РасшифровкаПлатежа' },
       { kind: 'cash_in', title: 'Поступление наличных ДС', entity: 'Document_ПоступлениеНаличныхДенежныхСредств', child: 'Document_ПоступлениеНаличныхДенежныхСредств_РасшифровкаПлатежа' },
     ];
@@ -802,7 +849,8 @@ export class OneCClient {
       } catch { /* fallback ниже */ }
 
       try {
-        const parentRows = await this.readCollection(encodeURI(spec.entity), 'Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента');
+        const purposeSelect = (spec as any).purposeFields?.length ? `,${(spec as any).purposeFields.join(',')}` : '';
+        const parentRows = await this.readCollection(encodeURI(spec.entity), `Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,ДокументОснование,ДокументОснование_Type${purposeSelect}`);
         const parentsById = new Map(parentRows.map((row) => [String(row.Ref_Key || ''), row]));
         for (const [orderId, parents] of allocated) {
           const list = paymentsByOrder.get(orderId) || [];
@@ -812,17 +860,16 @@ export class OneCClient {
           }
           paymentsByOrder.set(orderId, list);
         }
-        if (allocated.size) continue;
 
-        const parentSelect = 'Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,ДокументОснование,ДокументОснование_Type';
-        const rows = await this.readCollection(encodeURI(spec.entity), parentSelect);
-        for (const row of rows) {
-          if (!this.isOrderReference(row, ['ДокументОснование'], [...orderIds][0]) && ![...orderIds].some((id) => this.isOrderReference(row, ['ДокументОснование'], id))) continue;
-          const orderId = [...orderIds].find((id) => this.isOrderReference(row, ['ДокументОснование'], id));
+        for (const row of parentRows) {
+          const orderId = this.findOrderIdForPaymentRow(row, orders);
           if (!orderId) continue;
           const list = paymentsByOrder.get(orderId) || [];
-          if (!list.some((doc) => doc.kind === spec.kind && doc.id === String(row.Ref_Key || ''))) list.push(this.toLinkedDocument(spec.kind, spec.title, row));
-          paymentsByOrder.set(orderId, list);
+          const id = String(row.Ref_Key || '');
+          if (!list.some((doc) => doc.kind === spec.kind && doc.id === id)) {
+            list.push(this.toLinkedDocument(spec.kind, spec.title, row));
+            paymentsByOrder.set(orderId, list);
+          }
         }
       } catch { /* вид оплаты недоступен */ }
     }
@@ -888,7 +935,7 @@ export class OneCClient {
     const seenPayments = new Set<string>();
     let paidAmount = 0;
     const paymentSpecs = [
-      { kind: 'bank_in', title: 'Поступление безналичных ДС', entity: 'Document_ПоступлениеБезналичныхДенежныхСредств', child: 'Document_ПоступлениеБезналичныхДенежныхСредств_РасшифровкаПлатежа' },
+      { kind: 'bank_in', title: 'Поступление безналичных ДС', entity: 'Document_ПоступлениеБезналичныхДенежныхСредств', child: 'Document_ПоступлениеБезналичныхДенежныхСредств_РасшифровкаПлатежа', purposeFields: ['НазначениеПлатежа', 'ФорматированноеНазначениеПлатежа', 'ДанныеВыписки', 'ИдентификаторПлатежа', 'Комментарий'] },
       { kind: 'card_in', title: 'Операция по платёжной карте', entity: 'Document_ОперацияПоПлатежнойКарте', child: 'Document_ОперацияПоПлатежнойКарте_РасшифровкаПлатежа' },
       { kind: 'cash_in', title: 'Поступление наличных ДС', entity: 'Document_ПоступлениеНаличныхДенежныхСредств', child: 'Document_ПоступлениеНаличныхДенежныхСредств_РасшифровкаПлатежа' },
     ];
@@ -921,10 +968,11 @@ export class OneCClient {
           continue;
         }
 
-        const rows = await this.readCollection(encodeURI(spec.entity), 'Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,ДокументОснование,ДокументОснование_Type');
+        const purposeSelect = (spec as any).purposeFields?.length ? `,${(spec as any).purposeFields.join(',')}` : '';
+        const rows = await this.readCollection(encodeURI(spec.entity), `Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,ДокументОснование,ДокументОснование_Type${purposeSelect}`);
         for (const row of rows) {
           const id = String(row.Ref_Key || '');
-          if (!id || seenPayments.has(`${spec.kind}:${id}`) || !this.isOrderReference(row, ['ДокументОснование'], normalizedOrderId)) continue;
+          if (!id || seenPayments.has(`${spec.kind}:${id}`) || !this.isPaymentRowForOrder(row, order)) continue;
           seenPayments.add(`${spec.kind}:${id}`);
           const amount = Number(row['СуммаДокумента']);
           if (Number.isFinite(amount)) paidAmount += amount;
