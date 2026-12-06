@@ -1768,6 +1768,26 @@ CREATE TABLE public.stock_movements (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
+CREATE TABLE public.assembly_operations (
+    id text NOT NULL,
+    kind text NOT NULL,
+    product_id text NOT NULL,
+    product_name text NOT NULL,
+    quantity integer NOT NULL,
+    warehouse_id text NOT NULL,
+    warehouse_name text NOT NULL,
+    cost double precision DEFAULT 0 NOT NULL,
+    unit text DEFAULT 'шт.'::text NOT NULL,
+    components jsonb DEFAULT '[]'::jsonb NOT NULL,
+    user_id text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+-- Data for Name: assembly_operations; Type: TABLE DATA; Schema: public; Owner: -
+COPY public.assembly_operations (id, kind, product_id, product_name, quantity, warehouse_id, warehouse_name, cost, unit, components, user_id, created_at) FROM stdin;
+\.
+
 
 --
 -- Name: tapo_plugin_settings; Type: TABLE; Schema: public; Owner: -
@@ -5764,3 +5784,4 @@ INSERT INTO public._prisma_migrations VALUES ('43b2ff1e-363a-45c8-814e-f704730c0
 INSERT INTO public._prisma_migrations VALUES ('49873117-a2fe-4eed-83a5-9737772b0690', 'ed80906edb848dabb6a53a2fed81f4ad93a08f65ecd13d7e387dbe61fd97d2c5', '2026-12-05 21:00:00.000000+00', '20261205210000_production_contour', NULL, NULL, '2026-12-05 21:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('42d9aff5-78a8-4c45-a6f2-b3ebfd8999a6', 'b0529524ffce7a25dc07760430a55c1551781ef2ea4cc9d34f33ccdb1e56953f', '2026-12-05 22:00:00.000000+00', '20261205220000_own_production', NULL, NULL, '2026-12-05 22:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('39bbb417-41d9-4602-8fba-2fc7f204e368', '74cc09ef8b775426d50f2c61fdc926f1369e2093e7b823fe7a690a6c4ac7f265', '2026-12-05 23:00:00.000000+00', '20261205230000_product_analogs', NULL, NULL, '2026-12-05 23:00:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b0e20ca1-99a2-4a47-957f-581a33707312', '9dd7d9a224f9932c55e3de81c0a6afe24262c5d994dfdb0fb8154f0811e5f992', '2026-12-06 09:00:00.000000+00', '20261206090000_assembly_history', NULL, NULL, '2026-12-06 09:00:00.000000+00', 1);

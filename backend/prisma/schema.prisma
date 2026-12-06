@@ -1843,6 +1843,24 @@ model ProductAnalogGroup {
   @@map("product_analog_groups")
 }
 
+// История операций сборки/разборки (контур «Производство») — детали фиксируются
+// снимком на момент операции, чтобы переименование карточек не ломало историю.
+model AssemblyOperation {
+  id            String   @id @default(cuid())
+  kind          String   // assemble | disassemble
+  productId     String   @map("product_id")
+  productName   String   @map("product_name")
+  quantity      Int
+  warehouseId   String   @map("warehouse_id")
+  warehouseName String   @map("warehouse_name")
+  cost          Float    @default(0) // себестоимость единицы изделия (у сборки)
+  unit          String   @default("шт.")
+  components    Json     @default("[]") // [{ name, unit, qty, price }]
+  userId        String?  @map("user_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  @@map("assembly_operations")
+}
+
 model StockMovement {
   id          String    @id @default(cuid())
   productId   String    @map("product_id")

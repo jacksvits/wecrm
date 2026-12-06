@@ -151,6 +151,21 @@ export interface MostActiveItem { key: string; name: string; unit: string; ops: 
 // Страница журнала складских движений (пагинация «Показать ещё»)
 export interface StockMovementsPage { items: StockMovement[]; total: number; }
 
+// Операция сборки/разборки (контур «Производство»)
+export interface AssemblyOperation {
+  id: string;
+  kind: 'assemble' | 'disassemble';
+  productId: string;
+  productName: string;
+  quantity: number;
+  warehouseId: string;
+  warehouseName: string;
+  cost: number;
+  unit: string;
+  components: { name: string; unit: string; qty: number; price: number }[];
+  createdAt: string;
+}
+
 // Группа аналогов: карточки с единым складским остатком
 export interface AnalogGroupInfo {
   groupId: string | null;

@@ -1304,6 +1304,21 @@ router.delete('/analogs/:productId', async (req, res) => {
   }
 });
 
+// GET /api/products/assemble/history — последние операции сборки/разборки (виджет «Инвентаризация»)
+router.get('/assemble/history', async (req, res) => {
+  try {
+    const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const items = await prisma.assemblyOperation.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+    res.json({ items });
+  } catch (err: any) {
+    console.error('[products:assemble:history]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get('/:id/history', async (req, res) => {
 
   try {
@@ -1799,6 +1814,25 @@ router.post('/assemble', async (req, res) => {
         created.push(m);
       }
       return created;
+    });
+
+    // Фиксируем операцию для виджета «Сборки и разборки» (снимок состава на момент операции)
+    const componentsSnapshot = kind === 'assemble'
+      ? comps.map(c => ({ name: c.name, unit: c.unit, qty: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }))
+      : comps.map(c => ({ name: c.name, unit: c.unit, qty: compMap.get(c.id) || 0, price: priceOf.get(c.id) || 0 }));
+    await prisma.assemblyOperation.create({
+      data: {
+        kind,
+        productId: product.id,
+        productName: product.name,
+        quantity: qty,
+        warehouseId: warehouse.id,
+        warehouseName: warehouse.name,
+        cost: kind === 'assemble' ? unitCost : 0,
+        unit: product.unit || 'шт.',
+        components: componentsSnapshot as any,
+        userId: user?.id || null,
+      },
     });
 
     res.status(201).json({ movements: movements.length, cost: kind === 'assemble' ? unitCost : null });

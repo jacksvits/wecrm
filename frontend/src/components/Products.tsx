@@ -3938,6 +3938,12 @@ function InventoryTab() {
   const [totals, setTotals] = useState<{ sale: { qty: number; sum: number }; production: { qty: number; sum: number } }>({ sale: { qty: 0, sum: 0 }, production: { qty: 0, sum: 0 } });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // История сборок/разборок — виджет внизу вкладки
+  const [asmHist, setAsmHist] = useState<any[]>([]);
+  const [asmOpen, setAsmOpen] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    api.products.assembleHistory().then(d => setAsmHist(d.items || [])).catch(() => setAsmHist([]));
+  }, []);
 
   // Границы периода: неделя — последние 7 дней, месяц — текущий календарный месяц
   const range = useMemo(() => {
@@ -4049,12 +4055,75 @@ function InventoryTab() {
           </table>
         </div>
       )}
+
+      {/* ===== Виджет «Сборки и разборки» — раскрываемая история операций ===== */}
+      <div style={{ marginTop: 22, border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+        <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-hover)', display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+          <b style={{ fontSize: 15 }}>Сборки и разборки</b>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>операции контура «Производство» · клик по строке — состав</span>
+        </div>
+        {!asmHist.length && <div style={{ padding: 14, color: 'var(--text-muted)', fontSize: 13 }}>Операций пока не было.</div>}
+        {asmHist.map(op => {
+          const open = asmOpen.has(op.id);
+          const comps = op.components || [];
+          return (
+            <div key={op.id} style={{ borderBottom: '1px solid #f2f2f7' }}>
+              <div
+                onClick={() => setAsmOpen(prev => { const n = new Set(prev); if (n.has(op.id)) n.delete(op.id); else n.add(op.id); return n; })}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', cursor: 'pointer', fontSize: 13, flexWrap: 'wrap' }}>
+                <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600, background: op.kind === 'assemble' ? '#eef4ff' : '#fff4e5', color: op.kind === 'assemble' ? '#007AFF' : '#ff9500' }}>
+                  {op.kind === 'assemble' ? 'Сборка' : 'Разборка'}
+                </span>
+                <span style={{ fontWeight: 600 }}>{op.productName}</span>
+                <span style={{ color: 'var(--text-muted)' }}>× {op.quantity} {op.unit}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>· {op.warehouseName}</span>
+                {op.kind === 'assemble' && op.cost > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>· себестоимость {fmtMoney(op.cost)} ₽/шт</span>}
+                <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 12 }}>{new Date(op.createdAt).toLocaleString('ru-RU')}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{open ? '▲' : '▼'}</span>
+              </div>
+              {open && (
+                <div style={{ padding: '2px 14px 12px 14px' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr>
+                        <th style={thStyle}>{op.kind === 'assemble' ? 'Компоненты (списаны со склада)' : 'Полученные позиции (оприходованы)'}</th>
+                        <th style={{ ...thStyle, textAlign: 'right' }}>Кол-во</th>
+                        <th style={{ ...thStyle, textAlign: 'right' }}>Цена прихода</th>
+                        <th style={{ ...thStyle, textAlign: 'right' }}>Сумма</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {comps.map((c: any, i: number) => (
+                        <tr key={i}>
+                          <td style={tdStyle}>{c.name}</td>
+                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.qty} {c.unit}</td>
+                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.price ? `${fmtMoney(c.price)} ₽` : '—'}</td>
+                          <td style={{ ...tdStyle, textAlign: 'right' }}>{c.price ? `${fmtMoney(c.qty * c.price)} ₽` : '—'}</td>
+                        </tr>
+                      ))}
+                      {op.kind === 'assemble' && (
+                        <tr style={{ background: 'var(--bg-hover)', fontWeight: 600 }}>
+                          <td style={tdStyle}>Итого себестоимость {op.productName} × {op.quantity}</td>
+                          <td style={tdStyle} />
+                          <td style={tdStyle} />
+                          <td style={{ ...tdStyle, textAlign: 'right' }}>{fmtMoney(op.cost * op.quantity)} ₽</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 
 // ===== Модал «Сборка / Разборка» (контур «Производство») =====
+// Изделие и компоненты выбираются интерактивным поиском по вводу текста.
 // Сборка: изделие оприходуется, компоненты списываются, себестоимость считается автоматически.
 // Разборка: изделие списывается, компоненты оприходуются по ценам своих последних приходов.
 function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: Product[]; warehouses: Warehouse[]; onClose: () => void; onSaved: () => void }) {
@@ -4062,14 +4131,57 @@ function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: P
   const [kind, setKind] = useState<'assemble' | 'disassemble'>('assemble');
   const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id || '');
   const [productId, setProductId] = useState('');
+  const [prodQuery, setProdQuery] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const [components, setComponents] = useState<{ productId: string; quantity: string }[]>([{ productId: '', quantity: '1' }]);
+  const [components, setComponents] = useState<{ productId: string; quantity: string; query: string }[]>([{ productId: '', quantity: '1', query: '' }]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
 
-  const setComp = (idx: number, patch: Partial<{ productId: string; quantity: string }>) =>
+  // Живой поиск: фильтр товаров по вводу (название, артикул, SKU, бренд)
+  const matchGoods = (q: string, excludeId?: string) => {
+    const t = q.trim().toLowerCase();
+    return goods
+      .filter(g => g.id !== excludeId && g.id !== productId)
+      .filter(g => !t || g.name.toLowerCase().includes(t) || (g.sku || '').toLowerCase().includes(t)
+        || (g.article || '').toLowerCase().includes(t) || (g.brand || '').toLowerCase().includes(t))
+      .slice(0, 20);
+  };
+  const prodFiltered = productId ? [] : matchGoods(prodQuery);
+
+  const setComp = (idx: number, patch: Partial<{ productId: string; quantity: string; query: string }>) =>
     setComponents(prev => prev.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
+
+  const labelOf = (g: Product) => `${g.name}${g.brand ? ' · ' + g.brand : ''}${g.sku ? ' (' + g.sku + ')' : ''}`;
+
+  // Единый рендер поля поиска товара с выпадающим списком
+  const goodsSearch = (value: string, onChange: (v: string) => void, excludeId: string | undefined, placeholder: string) => {
+    const filtered = excludeId === undefined ? prodFiltered : (excludeId ? [] : matchGoods(value, excludeId));
+    return (
+      <div style={{ position: 'relative' }}>
+        <input
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          placeholder={placeholder}
+          style={{ ...inputStyle, width: '100%' }}
+        />
+        {value.trim() && (
+          <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, maxHeight: 200, overflowY: 'auto', zIndex: 30, boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
+            {!filtered.length && <div style={{ padding: '9px 12px', color: 'var(--text-muted)', fontSize: 13 }}>Ничего не найдено</div>}
+            {filtered.map(g => (
+              <div key={g.id}
+                onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                onClick={() => onChange('__PICK__' + g.id)}
+                style={{ padding: '9px 12px', cursor: 'pointer', fontSize: 13, borderBottom: '1px solid #f2f2f7' }}>
+                {labelOf(g)}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const save = async () => {
     setError('');
@@ -4115,10 +4227,17 @@ function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: P
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 10, marginBottom: 10 }}>
           <div>
             <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Изделие (оприходуется)' : 'Изделие (списывается)'}</label>
-            <select value={productId} onChange={e => setProductId(e.target.value)} style={{ ...inputStyle, width: '100%' }}>
-              <option value="">— Выберите изделие —</option>
-              {goods.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            {goodsSearch(prodQuery, v => {
+              if (v.startsWith('__PICK__')) {
+                const id = v.slice(8);
+                setProductId(id);
+                const g = goods.find(x => x.id === id);
+                setProdQuery(g ? labelOf(g) : '');
+              } else {
+                setProdQuery(v);
+                setProductId('');
+              }
+            }, undefined, 'Поиск изделия по названию, артикулу…')}
           </div>
           <div>
             <label style={{ fontSize: 14, fontWeight: 500 }}>Кол-во</label>
@@ -4135,15 +4254,19 @@ function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: P
         <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Компоненты (списываются)' : 'Получаемые позиции (оприходуются)'}</label>
         {components.map((c, idx) => (
           <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 100px 36px', gap: 8, marginTop: 8, alignItems: 'center' }}>
-            <select value={c.productId} onChange={e => setComp(idx, { productId: e.target.value })} style={{ ...inputStyle, width: '100%' }}>
-              <option value="">— Компонент —</option>
-              {goods.filter(g => g.id !== productId).map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
+            {goodsSearch(c.query, v => {
+              if (v.startsWith('__PICK__')) {
+                const id = v.slice(8);
+                setComp(idx, { productId: id, query: labelOf(goods.find(x => x.id === id) as Product) });
+              } else {
+                setComp(idx, { query: v, productId: '' });
+              }
+            }, c.productId, 'Поиск компонента…')}
             <input type="number" min="0" step="any" value={c.quantity} onChange={e => setComp(idx, { quantity: e.target.value })} style={{ ...inputStyle, width: '100%' }} />
             <button onClick={() => setComponents(prev => prev.filter((_, i) => i !== idx))} style={{ ...btnGhost, padding: '8px 0' }} disabled={components.length === 1}>✕</button>
           </div>
         ))}
-        <button onClick={() => setComponents(prev => [...prev, { productId: '', quantity: '1' }])} style={{ ...btnGhost, marginTop: 8 }}>+ Компонент</button>
+        <button onClick={() => setComponents(prev => [...prev, { productId: '', quantity: '1', query: '' }])} style={{ ...btnGhost, marginTop: 8 }}>+ Компонент</button>
 
         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
           Себестоимость {kind === 'assemble' ? 'изделия рассчитается автоматически — по ценам последних приходов компонентов' : 'компонентов — по ценам их последних приходов'}.
