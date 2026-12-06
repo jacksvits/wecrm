@@ -54,8 +54,8 @@ const responsiveCss = `
 .documents-responsive .documents-table-wrap { overflow-x: auto; }
 .documents-responsive .documents-detail-grid { min-width: 0; }
 .documents-responsive .documents-doc-row { min-width: 520px; }
-.documents-responsive .documents-group-row td { background: rgba(127,127,127,0.14); color: var(--text-primary); }
-.documents-responsive .documents-group-row:hover td { background: rgba(127,127,127,0.20); }
+.documents-responsive .documents-group-row td { background: var(--text-primary); color: var(--bg-card); }
+.documents-responsive .documents-group-row:hover td { background: var(--text-muted); color: var(--bg-card); }
 @media (max-width: 768px) {
   .documents-page { padding: 14px 12px !important; }
   .documents-toolbar { align-items: stretch !important; }
@@ -78,7 +78,7 @@ const responsiveCss = `
   .documents-orders-table td:nth-child(5)::before { content: 'Статус: '; display: block; color: var(--text-muted); font-size: 12px; margin-bottom: 4px; }
   .documents-orders-table td:nth-child(6)::before { content: 'Комментарий: '; color: var(--text-muted); font-size: 12px; }
   .documents-orders-table td[colspan='6'] { background: rgba(0,0,0,0.02); padding: 12px 0 !important; }
-  .documents-orders-table tr.documents-group-row { padding: 0 !important; background: var(--surface, #f9fafb); }
+  .documents-orders-table tr.documents-group-row { padding: 0 !important; background: transparent; }
   .documents-orders-table tr.documents-group-row td { padding: 8px 10px !important; }
   .documents-detail-grid { grid-template-columns: 1fr !important; }
   .documents-doc-row { min-width: 0 !important; grid-template-columns: 1fr 1fr !important; gap: 6px 10px; }
@@ -307,13 +307,13 @@ export default function Documents() {
                 return (
                 <Fragment key={group.key}>
                   <tr className="documents-group-row" onClick={() => toggleGroup(group.key)} style={{ cursor: 'pointer' }}>
-                    <td colSpan={6} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)', background: 'rgba(127,127,127,0.14)', color: 'var(--text-primary)' }}>
+                    <td colSpan={6} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)', background: 'var(--text-primary)', color: 'var(--bg-card)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
-                          <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{isGroupCollapsed ? '▸' : '▾'}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontWeight: 700, fontSize: 13, color: 'var(--bg-card)' }}>
+                          <span style={{ color: 'var(--bg-card)', fontSize: 12 }}>{isGroupCollapsed ? '▸' : '▾'}</span>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.label}</span>
                         </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{group.orders.length} · {formatAmount(group.total)}</div>
+                        <div style={{ fontSize: 12, color: 'var(--bg-card)', opacity: 0.82 }}>{group.orders.length} · {formatAmount(group.total)}</div>
                       </div>
                     </td>
                   </tr>
