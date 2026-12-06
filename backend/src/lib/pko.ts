@@ -99,9 +99,9 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       };
 
       // Main organization
-      white(35, 116, 240, 16); text(shortOrganization, 35, 118, 10, 240);
+      white(35, 112, 240, 24); text(shortOrganization, 35, 116, 10, 240);
       // Receipt organization
-      white(422, 72, 138, 16); text(shortOrganization, 422, 74, 9, 138);
+      white(422, 68, 138, 24); text(shortOrganization, 422, 72, 9, 138);
       // Number/date
       white(235, 190, 165, 13); text(data.number, 235, 191, 7, 83, 'center'); text(data.date, 318, 191, 7, 82, 'center');
       // Amount in accounting table
@@ -110,7 +110,7 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       white(87, 280, 180, 15); text(data.payer, 87, 282, 10, 320);
       white(105, 294, 325, 28); text(data.basis, 105, 297, 10, 325);
       
-      white(35, 348, 170, 15); text(data.amountWords, 35, 350, 10, 370);
+      white(20, 348, 220, 16); text(data.amountWords, 35, 350, 10, 370);
       white(87, 366, 130, 15); text('Без налога (НДС)', 87, 368, 10, 130);
       white(87, 386, 260, 15); text(data.attachment || '', 87, 388, 10, 305);
       white(267, 432, 65, 15); text(shortDirector, 250, 433, 10, 140, 'center');
@@ -118,7 +118,7 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       white(465, 123, 95, 28); text(data.number, 465, 125, 8, 95, 'center'); text(data.date, 465, 138, 8, 95, 'center');
       white(422, 158, 138, 15); text(data.payer, 422, 160, 10, 138);
       white(422, 198, 138, 32); text(data.basis, 422, 200, 8, 138);
-      white(465, 260, 95, 17); text(`${amount} руб. 00 коп.`, 478, 263, 9, 82, 'right');
+      white(465, 258, 95, 20); text(`${amount} руб. 00 коп.`, 478, 262, 8, 82, 'right');
       white(422, 292, 138, 16); text(data.amountWords, 422, 294, 7, 150);
       white(422, 316, 138, 15); text('Без налога (НДС)', 422, 318, 10, 138);
       white(465, 344, 95, 15); text(data.date, 465, 346, 9, 95, 'center');
