@@ -4147,16 +4147,17 @@ function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: P
         || (g.article || '').toLowerCase().includes(t) || (g.brand || '').toLowerCase().includes(t))
       .slice(0, 20);
   };
-  const prodFiltered = productId ? [] : matchGoods(prodQuery);
 
   const setComp = (idx: number, patch: Partial<{ productId: string; quantity: string; query: string }>) =>
     setComponents(prev => prev.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
 
   const labelOf = (g: Product) => `${g.name}${g.brand ? ' · ' + g.brand : ''}${g.sku ? ' (' + g.sku + ')' : ''}`;
 
-  // Единый рендер поля поиска товара с выпадающим списком
+  // Единый рендер поля поиска товара с выпадающим списком.
+  // После выбора позиции выпадашка скрывается (edited: не висит «Ничего не найдено»).
   const goodsSearch = (value: string, onChange: (v: string) => void, excludeId: string | undefined, placeholder: string) => {
-    const filtered = excludeId === undefined ? prodFiltered : (excludeId ? [] : matchGoods(value, excludeId));
+    const picked = excludeId === undefined ? !!productId : !!excludeId;
+    const filtered = picked ? [] : matchGoods(value, excludeId);
     return (
       <div style={{ position: 'relative' }}>
         <input
@@ -4165,7 +4166,7 @@ function AssemblyModal({ products, warehouses, onClose, onSaved }: { products: P
           placeholder={placeholder}
           style={{ ...inputStyle, width: '100%' }}
         />
-        {value.trim() && (
+        {!picked && value.trim() && (
           <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, maxHeight: 200, overflowY: 'auto', zIndex: 30, boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
             {!filtered.length && <div style={{ padding: '9px 12px', color: 'var(--text-muted)', fontSize: 13 }}>Ничего не найдено</div>}
             {filtered.map(g => (
