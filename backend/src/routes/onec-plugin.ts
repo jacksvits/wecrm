@@ -89,12 +89,12 @@ router.get('/orders', authMiddleware, async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'Плагин 1С не настроен или не активен' });
     }
 
-    const rawDays = Number(req.query.days ?? 90);
-    const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(3650, Math.floor(rawDays))) : 90;
+    const rawDays = Number(req.query.days ?? 0);
+    const days = Number.isFinite(rawDays) ? Math.max(0, Math.min(3650, Math.floor(rawDays))) : 0;
     const limitRaw = Number(req.query.limit ?? 200);
     const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(500, Math.floor(limitRaw))) : 200;
     const search = String(req.query.search || '').trim().slice(0, 200);
-    const dateFrom = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const dateFrom = days > 0 ? new Date(Date.now() - days * 24 * 60 * 60 * 1000) : undefined;
     let dateTo: Date | undefined;
     if (req.query.dateTo) {
       const parsed = new Date(String(req.query.dateTo));
