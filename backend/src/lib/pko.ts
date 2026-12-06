@@ -91,82 +91,79 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       const amount = data.amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const director = data.directorName || '';
 
-      // Header
-      doc.fontSize(7).text('Унифицированная форма КО-1', 355, 78, { width: 180, align: 'left' });
-      doc.text('Утверждена постановлением Госкомстата России от 18.08.98 № 88', 190, 92, { width: 350, align: 'left' });
-      doc.fontSize(11).text(data.organization, 35, 145, { width: 240 });
-      line(doc, 35, 160, 275, 160);
-      doc.fontSize(7).text('организация', 35, 162, { width: 240, align: 'center' });
-      line(doc, 35, 190, 275, 190);
-      doc.text('структурное подразделение', 35, 192, { width: 240, align: 'center' });
+      // Header / main org
+      doc.fontSize(8).text('Унифицированная форма КО-1', 298, 72, { width: 120, align: 'left' });
+      doc.text('Утверждена постановлением Госкомстата России от 18.08.98 № 88', 182, 82, { width: 235, align: 'left' });
+      doc.fontSize(11).text(data.organization, 35, 126, { width: 240 });
+      line(doc, 35, 141, 275, 141);
+      doc.fontSize(7).text('организация', 35, 143, { width: 240, align: 'center' });
+      line(doc, 35, 170, 275, 170);
+      doc.text('структурное подразделение', 35, 172, { width: 240, align: 'center' });
 
       // Codes
-      line(doc, 385, 115, 445, 115); line(doc, 445, 115, 445, 145); line(doc, 445, 145, 385, 145); line(doc, 385, 145, 385, 115);
-      doc.fontSize(9).text('Коды', 385, 105, { width: 60, align: 'center' });
-      doc.fontSize(9).text('Форма по ОКУД', 275, 130, { width: 105, align: 'right' });
-      doc.fontSize(12).text('0310001', 385, 123, { width: 60, align: 'center' });
-      line(doc, 385, 135, 445, 135);
-      doc.fontSize(9).text('по ОКПО', 275, 150, { width: 105, align: 'right' });
-      doc.fontSize(12).text('', 385, 140, { width: 60, align: 'center' });
+      doc.fontSize(9).text('Коды', 356, 100, { width: 40, align: 'center' });
+      line(doc, 308, 107, 397, 107); line(doc, 397, 107, 397, 137); line(doc, 397, 137, 308, 137); line(doc, 308, 137, 308, 107); line(doc, 308, 122, 397, 122);
+      doc.fontSize(9).text('Форма по ОКУД', 235, 113, { width: 70, align: 'right' });
+      doc.fontSize(12).text('0310001', 308, 115, { width: 89, align: 'center' });
+      doc.fontSize(9).text('по ОКПО', 235, 128, { width: 70, align: 'right' });
 
-      // Title and number/date table
-      doc.fontSize(13).text('ПРИХОДНЫЙ КАССОВЫЙ ОРДЕР', 55, 220, { width: 225, align: 'center' });
-      line(doc, 235, 225, 385, 225); line(doc, 235, 225, 235, 260); line(doc, 385, 225, 385, 260); line(doc, 235, 260, 385, 260);
-      line(doc, 310, 225, 310, 260); line(doc, 310, 245, 385, 245); line(doc, 235, 245, 310, 245);
-      doc.fontSize(8).text('Номер документа', 235, 229, { width: 75, align: 'center' });
-      doc.text('Дата составления', 310, 226, { width: 75, align: 'center' });
-      doc.fontSize(12).text(data.number, 235, 248, { width: 75, align: 'center' });
-      doc.text(data.date, 310, 248, { width: 75, align: 'center' });
+      // Title + number/date
+      doc.fontSize(13).text('ПРИХОДНЫЙ КАССОВЫЙ ОРДЕР', 55, 175, { width: 170, align: 'center' });
+      line(doc, 235, 170, 400, 170); line(doc, 235, 170, 235, 204); line(doc, 400, 170, 400, 204); line(doc, 235, 204, 400, 204);
+      line(doc, 318, 170, 318, 204); line(doc, 318, 186, 400, 186); line(doc, 235, 186, 318, 186);
+      doc.fontSize(8).text('Номер документа', 235, 172, { width: 83, align: 'center' });
+      doc.text('Дата составления', 318, 172, { width: 82, align: 'center' });
+      doc.fontSize(12).text(data.number, 235, 192, { width: 83, align: 'center' });
+      doc.text(data.date, 318, 192, { width: 82, align: 'center' });
 
       // Accounting table
-      const tY = 285;
-      doc.rect(30, tY, 400, 90).stroke();
-      line(doc, 70, tY, 70, tY+90); line(doc, 95, tY, 95, tY+90); line(doc, 155, tY, 155, tY+90); line(doc, 235, tY, 235, tY+90); line(doc, 290, tY, 290, tY+90); line(doc, 375, tY, 375, tY+90);
-      line(doc, 95, tY+45, 375, tY+45);
-      doc.fontSize(11).text('Дебет', 30, tY+30, { width: 40, align: 'center' });
-      doc.fontSize(8).text('Кредит', 95, tY+2, { width: 280, align: 'center' });
-      doc.text('код структурного подразделения', 95, tY+16, { width: 60, align: 'center' });
-      doc.text('корреспондирующий счет, субсчет', 155, tY+16, { width: 80, align: 'center' });
-      doc.text('код аналитического учета', 235, tY+16, { width: 55, align: 'center' });
-      doc.fontSize(11).text('Сумма, руб. коп.', 290, tY+20, { width: 85, align: 'center' });
-      doc.fontSize(8).text('Код целевого назначения', 375, tY+20, { width: 55, align: 'center' });
-      doc.fontSize(11).text('50.01', 30, tY+55, { width: 40, align: 'center' });
-      doc.text('62.01', 155, tY+55, { width: 80, align: 'center' });
-      doc.text(amount, 290, tY+55, { width: 85, align: 'center' });
+      const tY = 210;
+      doc.rect(35, tY, 370, 68).stroke();
+      line(doc, 80, tY, 80, tY+68); line(doc, 120, tY, 120, tY+68); line(doc, 170, tY, 170, tY+68); line(doc, 260, tY, 260, tY+68); line(doc, 330, tY, 330, tY+68);
+      line(doc, 80, tY+34, 330, tY+34);
+      doc.fontSize(11).text('Дебет', 35, tY+22, { width: 45, align: 'center' });
+      doc.fontSize(8).text('Кредит', 120, tY+2, { width: 210, align: 'center' });
+      doc.text('код структурного подразделения', 80, tY+16, { width: 40, align: 'center' });
+      doc.text('корреспондирующий счет, субсчет', 120, tY+16, { width: 90, align: 'center' });
+      doc.text('код аналитического учета', 260, tY+16, { width: 70, align: 'center' });
+      doc.fontSize(10).text('Сумма, руб. коп.', 330, tY+18, { width: 70, align: 'center' });
+      doc.fontSize(11).text('50.01', 35, tY+50, { width: 45, align: 'center' });
+      doc.text('62.01', 170, tY+50, { width: 90, align: 'center' });
+      doc.text(amount, 330, tY+50, { width: 70, align: 'center' });
 
       // Main fields
-      let y = 405;
-      doc.fontSize(11).text('Принято от:', 35, y); doc.text(data.payer, 115, y, { width: 315 });
-      y = 445; doc.text('Основание:', 35, y); doc.text(data.basis, 115, y, { width: 315 });
-      y = 500; doc.text('Сумма:', 35, y);
-      y = 535; doc.text(data.amountWords, 35, y, { width: 395 }); line(doc, 35, y+15, 430, y+15); doc.fontSize(7).text('прописью', 35, y+17, { width: 395, align: 'center' });
-      y = 575; doc.fontSize(11).text('В том числе: Без налога (НДС)', 35, y);
-      y = 610; doc.text(`Приложение: ${data.attachment || ''}`, 35, y, { width: 395 });
+      let y = 282;
+      doc.fontSize(11).text('Принято от:', 35, y); doc.text(data.payer, 87, y, { width: 320 });
+      y = 296; doc.text('Основание:', 35, y); doc.text(data.basis, 87, y, { width: 320 });
+      y = 329; doc.text('Сумма:', 35, y);
+      y = 350; doc.text(data.amountWords, 35, y, { width: 360 });
+      y = 369; doc.text('В том числе: Без налога (НДС)', 35, y);
+      y = 388; doc.text(`Приложение: ${data.attachment || ''}`, 35, y, { width: 370 });
 
       // Main signatures
-      y = 660; doc.text('Главный бухгалтер', 35, y); line(doc, 130, y+14, 250, y+14); line(doc, 275, y+14, 425, y+14);
-      doc.fontSize(7).text('подпись', 130, y+16, { width: 120, align: 'center' }); doc.text('расшифровка подписи', 275, y+16, { width: 150, align: 'center' });
-      y = 710; doc.fontSize(11).text('Получил кассир', 35, y); line(doc, 130, y+14, 250, y+14); line(doc, 275, y+14, 425, y+14); doc.fontSize(11).text(director, 275, y-2, { width: 150, align: 'center' });
-      doc.fontSize(7).text('подпись', 130, y+16, { width: 120, align: 'center' }); doc.text('расшифровка подписи', 275, y+16, { width: 150, align: 'center' });
+      y = 406; doc.text('Главный бухгалтер', 35, y); line(doc, 120, y+14, 245, y+14); line(doc, 250, y+14, 390, y+14);
+      doc.fontSize(7).text('подпись', 120, y+16, { width: 125, align: 'center' }); doc.text('расшифровка подписи', 250, y+16, { width: 140, align: 'center' });
+      y = 435; doc.fontSize(11).text('Получил кассир', 35, y); line(doc, 120, y+14, 245, y+14); line(doc, 250, y+14, 390, y+14); doc.text(director, 250, y-1, { width: 140, align: 'center' });
+      doc.fontSize(7).text('подпись', 120, y+16, { width: 125, align: 'center' }); doc.text('расшифровка подписи', 250, y+16, { width: 140, align: 'center' });
 
-      // Receipt
-      line(doc, 455, 45, 455, 750);
-      let r = 100;
-      doc.fontSize(13).text(data.organization, 470, r, { width: 105, align: 'center' });
-      line(doc, 470, r+17, 575, r+17); doc.fontSize(7).text('организация', 470, r+19, { width: 105, align: 'center' });
-      r = 145; doc.fontSize(18).text('КВИТАНЦИЯ', 470, r, { width: 105, align: 'center' });
-      r = 178; doc.fontSize(8).text('к приходному кассовому ордеру', 470, r, { width: 105, align: 'center' });
-      r = 210; doc.fontSize(8).text('№', 475, r); doc.fontSize(12).text(data.number, 495, r-3, { width: 80, align: 'center' }); line(doc, 495, r+13, 575, r+13);
-      r = 235; doc.fontSize(8).text('от', 475, r); doc.fontSize(10).text(data.date, 495, r-1, { width: 80, align: 'center' }); line(doc, 495, r+13, 575, r+13);
-      r = 275; doc.fontSize(10).text('Принято от', 470, r); doc.fontSize(11).text(data.payer, 470, r+18, { width: 105 });
-      r = 335; doc.fontSize(10).text('Основание', 470, r); doc.fontSize(8).text(data.basis, 470, r+18, { width: 105 });
-      r = 410; doc.fontSize(10).text('Сумма', 470, r); doc.fontSize(11).text(`${amount} руб.`, 500, r-2, { width: 75, align: 'right' }); line(doc, 500, r+13, 575, r+13); doc.fontSize(7).text('цифрами', 500, r+15, { width: 75, align: 'center' });
-      r = 460; doc.fontSize(9).text(data.amountWords, 470, r, { width: 105 }); line(doc, 470, r+28, 575, r+28); doc.fontSize(7).text('прописью', 470, r+30, { width: 105, align: 'center' });
-      r = 510; doc.fontSize(10).text('В том числе', 470, r); doc.fontSize(10).text('Без налога (НДС)', 470, r+18, { width: 105 });
-      r = 575; doc.fontSize(11).text(data.date, 500, r, { width: 75, align: 'center' }); line(doc, 500, r+15, 575, r+15);
-      r = 610; doc.fontSize(11).text('М.П. (штампа)', 470, r);
-      r = 650; doc.fontSize(10).text('Главный бухгалтер', 470, r); line(doc, 470, r+18, 520, r+18); line(doc, 525, r+18, 575, r+18); doc.fontSize(7).text('подпись', 470, r+20, { width: 50, align: 'center' }); doc.text('расшифровка подписи', 525, r+20, { width: 50, align: 'center' });
-      r = 700; doc.fontSize(10).text('Кассир', 470, r); line(doc, 470, r+18, 520, r+18); line(doc, 525, r+18, 575, r+18); doc.fontSize(10).text(director, 525, r-1, { width: 50, align: 'center' }); doc.fontSize(7).text('подпись', 470, r+20, { width: 50, align: 'center' }); doc.text('расшифровка подписи', 525, r+20, { width: 50, align: 'center' });
+      // Receipt separator and fields
+      line(doc, 410, 45, 410, 455);
+      let r = 81;
+      doc.fontSize(11).text(data.organization, 422, r, { width: 140 });
+      line(doc, 422, r+15, 560, r+15); doc.fontSize(7).text('организация', 422, r+17, { width: 138, align: 'center' });
+      r = 100; doc.fontSize(18).text('КВИТАНЦИЯ', 460, r, { width: 100, align: 'center' });
+      r = 114; doc.fontSize(8).text('к приходному кассовому ордеру', 422, r, { width: 138, align: 'center' });
+      r = 126; doc.fontSize(10).text('№', 422, r); doc.fontSize(12).text(data.number, 465, r-2, { width: 95, align: 'center' }); line(doc, 465, r+13, 560, r+13);
+      r = 138; doc.fontSize(10).text('от', 422, r); doc.fontSize(11).text(data.date, 465, r-1, { width: 95, align: 'center' }); line(doc, 465, r+13, 560, r+13);
+      r = 160; doc.fontSize(10).text('Принято от', 422, r); doc.fontSize(11).text(data.payer, 422, r+18, { width: 138 });
+      r = 199; doc.fontSize(10).text('Основание', 422, r); doc.fontSize(8).text(data.basis, 422, r+18, { width: 138 });
+      r = 263; doc.fontSize(10).text('Сумма', 422, r); doc.fontSize(11).text(`${amount} руб.`, 465, r-2, { width: 95, align: 'right' }); line(doc, 465, r+13, 560, r+13); doc.fontSize(7).text('цифрами', 465, r+15, { width: 95, align: 'center' });
+      r = 296; doc.fontSize(9).text(data.amountWords, 422, r, { width: 138 }); line(doc, 422, r+28, 560, r+28); doc.fontSize(7).text('прописью', 422, r+30, { width: 138, align: 'center' });
+      r = 318; doc.fontSize(10).text('В том числе', 422, r); doc.fontSize(10).text('Без налога (НДС)', 422, r+18, { width: 138 });
+      r = 350; doc.fontSize(11).text(data.date, 465, r, { width: 95, align: 'center' }); line(doc, 465, r+15, 560, r+15);
+      r = 369; doc.fontSize(11).text('М.П. (штампа)', 422, r);
+      r = 388; doc.fontSize(10).text('Главный бухгалтер', 422, r); line(doc, 422, r+18, 490, r+18); line(doc, 495, r+18, 560, r+18); doc.fontSize(7).text('подпись', 422, r+20, { width: 68, align: 'center' }); doc.text('расшифровка подписи', 495, r+20, { width: 65, align: 'center' });
+      r = 425; doc.fontSize(10).text('Кассир', 422, r); line(doc, 422, r+18, 490, r+18); line(doc, 495, r+18, 560, r+18); doc.fontSize(10).text(director, 495, r-1, { width: 65, align: 'center' }); doc.fontSize(7).text('подпись', 422, r+20, { width: 68, align: 'center' }); doc.text('расшифровка подписи', 495, r+20, { width: 65, align: 'center' });
 
       doc.end();
     } catch (e) { reject(e); }
