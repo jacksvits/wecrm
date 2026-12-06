@@ -296,9 +296,9 @@ export function LocalCameras() {
             <b style={{ fontSize: 15 }}>Все камеры ({Math.min(activeCameras.length, 4)} из {activeCameras.length})</b>
             <button onClick={() => setWallOpen(false)} style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: '#fff', borderRadius: 8, padding: '6px 14px', fontSize: 13, cursor: 'pointer' }}>✕ Закрыть (Esc)</button>
           </div>
-          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gridTemplateRows: 'repeat(2, 1fr)', gap: 4, padding: '0 4px 4px' }}>
+          <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridTemplateRows: 'repeat(2, minmax(0, 1fr))', gap: 4, padding: '0 4px 4px' }}>
             {activeCameras.slice(0, 4).map((cam: any) => (
-              <div key={cam.id} style={{ position: 'relative', background: '#111', borderRadius: 6, overflow: 'hidden' }}>
+              <div key={cam.id} style={{ position: 'relative', background: '#111', borderRadius: 6, overflow: 'hidden', minWidth: 0, minHeight: 0 }}>
                 <CameraStreamImage cameraId={cam.id} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 <span style={{ position: 'absolute', top: 8, left: 10, color: '#fff', fontSize: 14, fontWeight: 600, textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}>{cam.label || 'Камера'}</span>
               </div>
