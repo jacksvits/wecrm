@@ -102,14 +102,14 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       text(data.number, 235, 156, 8, 83, 'center');
       text(data.date, 318, 156, 8, 82, 'center');
       text(amount, 218, 207, 10, 65, 'center');
-      text(data.payer, 85, 257, 11, 320);
-      text(data.basis, 85, 266, 10, 330);
-      text(amount, 105, 290, 11, 120);
-      text(data.amountWords, 35, 302, 11, 370);
-      text('Без налога (НДС)', 105, 322, 11, 220);
-      text(data.attachment || '', 110, 330, 10, 305);
+      text(data.payer, 85, 252, 11, 320);
+      text(data.basis, 85, 267, 10, 330);
+      text(amount, 105, 292, 11, 120);
+      text(data.amountWords, 35, 305, 11, 370);
+      text('Без налога (НДС)', 105, 323, 11, 220);
+      text(data.attachment || '', 110, 338, 10, 305);
       text(director, 250, 356, 10, 140, 'center');
-      text(director, 250, 372, 10, 140, 'center');
+      text(director, 250, 388, 10, 140, 'center');
 
       text(data.number, 386, 121, 8, 75, 'center');
       text(data.date, 475, 121, 8, 75, 'center');
