@@ -4,6 +4,7 @@ import { runOneCSync, getEntitySync } from '../lib/onec-sync.js';
 import { OneCClient } from '../lib/onec.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { currentTenant } from '../lib/tenant.js';
+import { amountToWords, buildPkoPdf, formatDate } from '../lib/pko.js';
 
 const router = Router();
 
@@ -131,6 +132,51 @@ router.get('/orders/:id/details', authMiddleware, async (req: AuthRequest, res) 
     res.json(details);
   } catch (err: any) {
     console.error('[onec-plugin] order details error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/onec-plugin/orders/:id/pko.pdf — приходный кассовый ордер по заказу
+router.get('/orders/:id/pko.pdf', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Только администратор' });
+    const tenant = currentTenant();
+    if (!tenant?.isMain) return res.status(403).json({ error: 'Доступно только в главном проекте' });
+
+    const s = await prisma.oneCPluginSettings.findUnique({ where: { id: 1 } });
+    if (!s?.isActive || !s.serviceUrl || !s.login || !s.password) {
+      return res.status(400).json({ error: 'Плагин 1С не настроен или не активен' });
+    }
+
+    const client = new OneCClient(s.serviceUrl, s.login, s.password);
+    const details = await client.getCustomerOrderDetails(String(req.params.id));
+    const order = details.order;
+    if (!order?.id) return res.status(404).json({ error: 'Заказ 1С не найден' });
+    if (order.amount === undefined || !Number.isFinite(order.amount)) {
+      return res.status(400).json({ error: 'У заказа нет суммы для формирования ПКО' });
+    }
+
+    const counterparty = order.counterparty || await client.getCounterpartyName(order.counterpartyKey);
+    const now = new Date();
+    const orderDate = order.date ? new Date(order.date) : now;
+    const pdf = await buildPkoPdf({
+      number: order.number,
+      date: formatDate(now),
+      dateShort: formatDate(now),
+      organization: tenant?.name || 'WeLANS IT Consulting',
+      payer: counterparty || '—',
+      basis: `Оплата по заказу клиента ${order.number} от ${formatDate(orderDate)}`,
+      amount: order.amount,
+      amountWords: amountToWords(order.amount),
+      attachment: `Заказ клиента ${order.number}`,
+    });
+
+    const filename = `PKO_${order.number.replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    res.send(pdf);
+  } catch (err: any) {
+    console.error('[onec-plugin] PKO PDF error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

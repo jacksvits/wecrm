@@ -883,6 +883,17 @@ export class OneCClient {
     return detailsById;
   }
 
+  async getCounterpartyName(id?: string): Promise<string> {
+    if (!id) return '';
+    try {
+      const raw = await this.request(`${this.entityUrl(encodeURI('Catalog_Контрагенты'), id)}?$format=json&$select=Ref_Key,Description`);
+      const row = raw?.d ?? raw;
+      return String(row?.Description || '');
+    } catch {
+      return '';
+    }
+  }
+
   // Детали заказа: связанные документы и входящие оплаты
   async getCustomerOrderDetails(orderId: string): Promise<OneCOrderDetails> {
     const normalizedOrderId = orderId.toLowerCase();
