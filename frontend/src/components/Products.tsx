@@ -83,13 +83,14 @@ export function Products() {
   const [assemblyEditId, setAssemblyEditId] = useState<string | null>(null);
   const [asmRefreshKey, setAsmRefreshKey] = useState(0);
   // Действия над операциями сборки/разборки (виджет под-вкладки «Сборки / Разборки»)
+  const resolveCompId = (c: any) => c.productId || products.find(p => p.name === c.name)?.id || '';
   const openAssemblyRepeat = (op: any) => {
-    setAssemblyInitial({ productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: c.productId, quantity: c.qty })) });
+    setAssemblyInitial({ kind: op.kind, productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: resolveCompId(c), quantity: c.qty })) });
     setAssemblyEditId(null);
     setAssemblyOpen(true);
   };
   const openAssemblyEdit = (op: any) => {
-    setAssemblyInitial({ productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: c.productId, quantity: c.qty })) });
+    setAssemblyInitial({ kind: op.kind, productId: op.productId, quantity: op.quantity, warehouseId: op.warehouseId, components: (op.components || []).map((c: any) => ({ productId: resolveCompId(c), quantity: c.qty })) });
     setAssemblyEditId(op.id);
     setAssemblyOpen(true);
   };
@@ -4294,18 +4295,13 @@ function AssemblyHistoryWidget({ asmRefreshKey = 0, onRepeatOperation, onEditOpe
                 <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>· {op.warehouseName}</span>
                 {op.kind === 'assemble' && op.cost > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>· себестоимость {fmtMoney(op.cost)} ₽/шт</span>}
                 <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 12 }}>{new Date(op.createdAt).toLocaleString('ru-RU')}</span>
-                {/* Действия: повторить / изменить / удалить */}
+                {/* Действия: повторить / изменить */}
                 <span style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
                   <button title="Повторить операцию" onClick={() => onRepeatOperation && onRepeatOperation(op)}
                     style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer' }}>↻</button>
-                  <button title={op.components?.some((c: any) => !c.productId) ? 'Запись старая — изменение недоступно' : 'Изменить (откатит старую и проведёт новую)'}
-                    disabled={op.components?.some((c: any) => !c.productId)}
+                  <button title="Изменить (откатит старую операцию и проведёт новую с правками)"
                     onClick={() => onEditOperation && onEditOperation(op)}
                     style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer' }}>✎</button>
-                  <button title={op.components?.some((c: any) => !c.productId) ? 'Запись старая — удаление недоступно' : 'Удалить с откатом движений'}
-                    disabled={op.components?.some((c: any) => !c.productId)}
-                    onClick={() => onDeleteOperation && onDeleteOperation(op)}
-                    style={{ padding: '3px 8px', borderRadius: 6, border: '1px solid #ffd6d6', background: '#fff5f5', color: '#ff3b30', fontSize: 12, cursor: 'pointer' }}>✕</button>
                 </span>
                 <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{open ? '▲' : '▼'}</span>
               </div>

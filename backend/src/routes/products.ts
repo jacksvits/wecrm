@@ -1825,10 +1825,18 @@ async function createAssemblyRecord(r: any, kind: string) {
   });
 }
 
-// Откат операции: обратные движения и восстановление балансов
+// Откат операции: обратные движения и восстановление балансов.
+// Записи до появления productId в снимке разрешаем по имени карточки.
 async function rollbackAssembly(op: any, userId: string) {
   const comps = (op.components as any[]) || [];
-  if (comps.some(c => !c.productId)) throw new Error('Эта запись создана до обновления структуры — откат невозможен');
+  const resolveId = async (c: any): Promise<string> => {
+    if (c.productId) return c.productId;
+    const match = await prisma.product.findFirst({ where: { name: c.name } });
+    if (!match) throw new Error(`Не удалось найти карточку «${c.name}» для отката операции`);
+    return match.id;
+  };
+  const resolved = [] as { id: string; qty: number; price: number }[];
+  for (const c of comps) resolved.push({ id: await resolveId(c), qty: c.qty, price: c.price || 0 });
   const inv = async (pid: string, qty: number, type: 'income' | 'outcome', price: number | null, comment: string) => {
     if (type === 'outcome') {
       const bal = await prisma.stockBalance.findUnique({ where: { productId_warehouseId: { productId: pid, warehouseId: op.warehouseId } } });
@@ -1848,12 +1856,12 @@ async function rollbackAssembly(op: any, userId: string) {
   const comment = `Откат: ${op.kind === 'assemble' ? 'сборка' : 'разборка'} «${op.productName}»`;
   if (op.kind === 'assemble') {
     // вернуть компоненты, списать изделие
-    for (const c of comps) await inv(c.productId, c.qty, 'income', c.price, comment);
+    for (const c of resolved) await inv(c.id, c.qty, 'income', c.price, comment);
     await inv(op.productId, op.quantity, 'outcome', null, comment);
   } else {
     // вернуть изделие, списать компоненты
     await inv(op.productId, op.quantity, 'income', null, comment);
-    for (const c of comps) await inv(c.productId, c.qty, 'outcome', null, comment);
+    for (const c of resolved) await inv(c.id, c.qty, 'outcome', null, comment);
   }
 }
 
