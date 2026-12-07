@@ -11,26 +11,9 @@ import {
   syncPricesToAvito,
   syncPricesFromAvito,
   importAvitoItems,
-  buildAvitoFeed,
 } from '../lib/avito.js';
 
 const router = Router();
-
-// --- Автозагрузка: XML-фид по секретному токену (публичный) ---
-router.get('/feed/:token', async (req, res) => {
-  try {
-    const settings = await prisma.avitoSettings.findFirst({
-      where: { feedToken: String(req.params.token || '') },
-    });
-    if (!settings?.feedToken) return res.status(404).send('not found');
-    const xml = await buildAvitoFeed();
-    res.setHeader('Content-Type', 'text/xml; charset=utf-8');
-    res.send(xml);
-  } catch (err: any) {
-    console.error('[avito-feed] error:', err.message);
-    res.status(500).send('error');
-  }
-});
 
 router.use(authMiddleware);
 const adminOnly = (req: AuthRequest, res: any, next: any) => {
@@ -78,7 +61,7 @@ router.get('/', async (req, res) => {
       lastSyncResult: settings?.lastSyncResult ? (() => { try { return JSON.parse(settings.lastSyncResult!); } catch { return settings.lastSyncResult; } })() : null,
       productsFlagged: flagged,
       productsSynced: synced,
-      feedUrl: settings?.feedToken ? `${proto}://${host}/api/avito-settings/feed/${settings.feedToken}` : '',
+      feedUrl: settings?.feedToken ? `${proto}://${host}/avito-feed/${settings.feedToken}` : '',
     });
   } catch (err: any) {
     console.error('[avito-settings] GET error:', err.message);
