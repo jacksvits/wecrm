@@ -113,7 +113,7 @@ router.get('/', async (req, res) => {
       prisma.product.count({ where: { syncToAvito: true } }),
       prisma.product.count({ where: { avitoItemId: { not: null } } }),
     ]);
-    const proto = (req as any).protocol || 'https';
+    const proto = 'https'; // за reverse proxy (haproxy/nginx) — Авито требует https для фида
     const host = (req as any).get?.('host') || 'welans.cc';
     res.json({
       hasClientSecret: !!settings?.clientSecret,
