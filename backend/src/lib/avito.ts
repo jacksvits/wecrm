@@ -355,3 +355,19 @@ export async function importAvitoItems(): Promise<ImportSummary> {
   return summary;
 }
 
+/** Профиль аккаунта Авито (/core/v1/accounts/self), кэш 1 час */
+let accountInfoCache: { data: any; expiresAt: number } | null = null;
+
+export async function getAvitoAccountInfo(): Promise<any | null> {
+  if (accountInfoCache && accountInfoCache.expiresAt > Date.now()) return accountInfoCache.data;
+  const acc = await avitoApi('GET', '/accounts/self');
+  const data = acc ? {
+    id: acc.id,
+    name: acc.name,
+    email: acc.email,
+    phone: acc.phone,
+    profileUrl: acc.profile_url,
+  } : null;
+  accountInfoCache = { data, expiresAt: Date.now() + 3600_000 };
+  return data;
+}

@@ -40,6 +40,11 @@ const settingsSchema = z.object({
 router.get('/', async (req, res) => {
   try {
     const settings = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+    let account: any = null;
+    try {
+      const acc = await (await import('../lib/avito.js')).getAvitoAccountInfo();
+      account = acc;
+    } catch { account = null; }
     const [flagged, synced] = await Promise.all([
       prisma.product.count({ where: { syncToAvito: true } }),
       prisma.product.count({ where: { avitoItemId: { not: null } } }),
@@ -62,6 +67,7 @@ router.get('/', async (req, res) => {
       productsFlagged: flagged,
       productsSynced: synced,
       feedUrl: settings?.feedToken ? `${proto}://${host}/avito-feed/${settings.feedToken}` : '',
+      account,
     });
   } catch (err: any) {
     console.error('[avito-settings] GET error:', err.message);

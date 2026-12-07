@@ -21,6 +21,7 @@ interface AvitoSettingsData {
   productsFlagged: number;
   productsSynced: number;
   feedUrl: string;
+  account: { id: number; name: string; email: string; phone?: string } | null;
 }
 
 const fieldLabel: React.CSSProperties = { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4, display: 'block' };
@@ -210,6 +211,12 @@ export default function AvitoSettings() {
           Автоматическая синхронизация по расписанию
         </label>
       </div>
+
+      {data?.account && (
+        <div style={{ marginBottom: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+          Аккаунт Авито: <b style={{ color: 'var(--text-color, #111)' }}>{data.account.name}</b> · {data.account.email} · id {data.account.id}
+        </div>
+      )}
 
       <div style={sectionTitle}>Подключение</div>
       <div style={{ marginBottom: 10 }}>
