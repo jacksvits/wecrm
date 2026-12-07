@@ -3,7 +3,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { requireAdmin } from '../middleware/auth.js';
+import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import {
   syncProductsToAvito,
   syncPricesToAvito,
@@ -13,6 +13,14 @@ import {
 } from '../lib/avito.js';
 
 const router = Router();
+
+router.use(authMiddleware);
+const adminOnly = (req: AuthRequest, res: any, next: any) => {
+  if (req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Требуются права администратора' });
+  }
+  next();
+};
 
 const settingsSchema = z.object({
   clientId: z.string().max(200).optional(),
@@ -59,7 +67,7 @@ router.get('/', async (_req, res) => {
 });
 
 // POST /api/avito-settings — сохранение настроек (только админ)
-router.post('/', requireAdmin, async (req, res) => {
+router.post('/', adminOnly, async (req, res) => {
   try {
     const parsed = settingsSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -89,7 +97,7 @@ router.post('/', requireAdmin, async (req, res) => {
 });
 
 // POST /api/avito-settings/import — импорт всех объявлений из Авито (только админ)
-router.post('/import', requireAdmin, async (req, res) => {
+router.post('/import', adminOnly, async (req, res) => {
   try {
     const result = await importAvitoItems();
     res.json(result);
@@ -100,7 +108,7 @@ router.post('/import', requireAdmin, async (req, res) => {
 });
 
 // POST /api/avito-settings/export — выгрузка всех отмеченных позиций в Авито (только админ)
-router.post('/export', requireAdmin, async (req, res) => {
+router.post('/export', adminOnly, async (req, res) => {
   try {
     const result = await syncProductsToAvito();
     res.json(result);
@@ -111,7 +119,7 @@ router.post('/export', requireAdmin, async (req, res) => {
 });
 
 // POST /api/avito-settings/sync/prices — синхронизация цен (только админ)
-router.post('/sync/prices', requireAdmin, async (req, res) => {
+router.post('/sync/prices', adminOnly, async (req, res) => {
   try {
     const settings = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     const result = settings?.pricesMode === 'from_avito'
@@ -125,7 +133,7 @@ router.post('/sync/prices', requireAdmin, async (req, res) => {
 });
 
 // POST /api/avito-settings/sync/stocks — скрытие/восстановление объявлений по остаткам (только админ)
-router.post('/sync/stocks', requireAdmin, async (req, res) => {
+router.post('/sync/stocks', adminOnly, async (req, res) => {
   try {
     const result = await syncStocksToAvito();
     res.json(result);
