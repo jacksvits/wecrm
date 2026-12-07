@@ -28,14 +28,16 @@ export default function AvitoMessagesSettings() {
   useEffect(() => {
     (async () => {
       try {
-        const [d, u] = await Promise.all([
-          (api as any).avitoMessagesSettings.get(),
-          (api as any).users.list ? (api as any).users.list() : Promise.resolve([]),
-        ]);
+        const d: any = await (api as any).avitoMessagesSettings.get();
         setData(d);
         setIsActive(!!d.isActive);
         setAssigneeId(d.defaultAssigneeId || '');
-        setUsers(Array.isArray(u) ? u : (u?.users || []));
+        try {
+          const u: any = await ((api as any).users?.list ? (api as any).users.list() : Promise.resolve([]));
+          setUsers(Array.isArray(u) ? u : (u?.users || []));
+        } catch {
+          setUsers([]);
+        }
       } catch (e: any) {
         setError(e.message || 'Ошибка загрузки настроек');
       } finally {

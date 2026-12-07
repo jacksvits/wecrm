@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { EmailSettings } from "./EmailSettings";
 import { EmailFilters } from "./EmailFilters";
 import { AccountingSettings } from "./AccountingSettings";
@@ -41,6 +41,29 @@ import { SecuritySettings } from "./SecuritySettings";
 import { SoundSettings } from "./SoundSettings";
 
 type MainTab = "roles" | "statuses" | "users" | "contactTypes" | "schedule" | "integrations" | "security" | "system" | "sounds";
+class PluginErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; message: string }> {
+  constructor(props: any) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(err: any) {
+    return { hasError: true, message: String(err?.message || err) };
+  }
+  componentDidCatch(err: any) {
+    console.error('[plugin] render error:', err);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: '10px 12px', borderRadius: 10, background: '#fee2e2', color: '#b91c1c', fontSize: 13 }}>
+          Ошибка открытия настроек плагина: {this.state.message}. Обновите страницу; если повторится — сообщите текст ошибки.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages";
 
 // Интеграции («плагины»): карточка с группой, заголовком и статусом активности
@@ -501,7 +524,7 @@ export function Settings() {
               </div>
               {/* Тело модального окна */}
               <div style={{ padding: 20, overflowY: "auto" }}>
-                {renderPluginSettings(selected.key)}
+                {<PluginErrorBoundary key={selected.key}>{renderPluginSettings(selected.key)}</PluginErrorBoundary>}
               </div>
             </div>
           </div>
