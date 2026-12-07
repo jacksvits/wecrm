@@ -53,14 +53,25 @@ export default function AvitoSettings() {
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<{
+    clientId: string;
+    clientSecret: string;
+    isActive: boolean;
+    autoSync: boolean;
+    productsMode: 'to_avito' | 'from_avito';
+    pricesMode: 'to_avito' | 'from_avito';
+    stocksMode: 'to_avito';
+    productsIntervalMinutes: number;
+    pricesIntervalMinutes: number;
+    stocksIntervalMinutes: number;
+  }>({
     clientId: '',
     clientSecret: '',
     isActive: false,
     autoSync: true,
-    productsMode: 'to_avito' as const,
-    pricesMode: 'to_avito' as const,
-    stocksMode: 'to_avito' as const,
+    productsMode: 'to_avito',
+    pricesMode: 'to_avito',
+    stocksMode: 'to_avito',
     productsIntervalMinutes: 60,
     pricesIntervalMinutes: 60,
     stocksIntervalMinutes: 60,

@@ -1669,7 +1669,7 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
             WB
           </span>
         ))}
-        {p.syncToAvito && ((p as any).avitoItemId ? (
+        {(p as any).syncToAvito && ((p as any).avitoItemId ? (
           <span title={`Выгружено на Авито (объявление: ${(p as any).avitoItemId})`}
             style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600, background: '#0AB00A', color: '#fff' }}>
             Авито
