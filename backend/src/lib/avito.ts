@@ -371,3 +371,59 @@ export async function getAvitoAccountInfo(): Promise<any | null> {
   accountInfoCache = { data, expiresAt: Date.now() + 3600_000 };
   return data;
 }
+
+// ===== Пользовательский токен (OAuth authorization_code) =====
+// Нужен для методов, недоступных client_credentials: отчёты Автозагрузки, чат.
+
+/** Пользовательский токен: из БД, при просрочке — обновление через refresh_token */
+export async function getAvitoUserToken(): Promise<string> {
+  const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+  if (!s) throw new Error('Авито не подключён');
+  if (!s.userAccessToken) {
+    throw new Error('Пользовательский доступ не подключён: откройте Настройки → Авито → «Подключить вход в Авито»');
+  }
+  if (s.userTokenExpiresAt && s.userTokenExpiresAt.getTime() > Date.now() + 60_000) {
+    return s.userAccessToken;
+  }
+  if (!s.userRefreshToken) {
+    throw new Error('Пользовательский токен Авито просрочен и нет refresh_token — подключите вход заново');
+  }
+  const res = await fetch(AVITO_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: s.userRefreshToken,
+      client_id: s.clientId,
+      client_secret: s.clientSecret,
+    }),
+  });
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok || !data?.access_token) {
+    throw new Error(`Авито refresh токена: HTTP ${res.status} ${(data && (data.error_description || data.error)) || ''}`.trim());
+  }
+  await prisma.avitoSettings.update({
+    where: { id: s.id },
+    data: {
+      userAccessToken: data.access_token,
+      ...(data.refresh_token ? { userRefreshToken: data.refresh_token } : {}),
+      userTokenExpiresAt: new Date(Date.now() + (Number(data.expires_in) || 86400) * 1000),
+    },
+  });
+  return data.access_token;
+}
+
+/** Отчёт последней Автозагрузки (требует пользовательский токен) */
+export async function fetchAutoloadReport(): Promise<any> {
+  const accountId = await getAvitoAccountId();
+  const token = await getAvitoUserToken();
+  const res = await fetch(`https://api.avito.ru/autoload/v2/reports/last?user_id=${accountId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg = data?.error?.description || data?.error?.code || data?.title || data?.message || '';
+    throw new Error(`Отчёт Автозагрузки Авито: HTTP ${res.status} ${msg}`.trim());
+  }
+  return data;
+}

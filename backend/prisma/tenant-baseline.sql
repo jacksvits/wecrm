@@ -2279,6 +2279,9 @@ CREATE TABLE public.avito_settings (
     last_sync_at timestamp(3) without time zone,
     last_sync_result text,
     feed_token text,
+    user_access_token text,
+    user_refresh_token text,
+    user_token_expires_at timestamp(3) without time zone,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
 );
@@ -5827,3 +5830,4 @@ INSERT INTO public._prisma_migrations VALUES ('b0e20ca1-99a2-4a47-957f-581a33707
 INSERT INTO public._prisma_migrations VALUES ('b24c2dee-ee0c-486f-9e00-d1c18790cc0d', '912375a7e6beef3f3eb52978afd83447202f89c47b58001081033ab1617d8ada', '2026-12-06 11:00:00.000000+00', '20261206110000_assembly_warehouse_to', NULL, NULL, '2026-12-06 11:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('8c3f5a1d-2e7b-4c8a-9d1e-6b0a4f5c7d2e', 'e0e61cb33aad4bc146153ec951289bcedeb8b9b7c20454a57e356c66990e7f12', '2026-12-07 12:30:00.000000+00', '20261207123000_avito_settings', NULL, NULL, '2026-12-07 12:30:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('7f2a9c3e-4d1b-4e8f-9a2c-5d6e7f8a9b0c', '908cb8b8f32ce67ba3aae7e9cb1a9209e0c6ebb7032419b053aeeba3d4454d30', '2026-12-07 22:30:00.000000+00', '20261207223000_avito_feed_token', NULL, NULL, '2026-12-07 22:30:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3a4b5c6d-7e8f-4a0b-9c1d-2e3f4a5b6c7d', '8d7d95458e43081f356ba4e279cd0f03bf5657f6825eac17046b57a16ac52f22', '2026-12-07 23:50:00.000000+00', '20261207235000_avito_user_token', NULL, NULL, '2026-12-07 23:50:00.000000+00', 1);

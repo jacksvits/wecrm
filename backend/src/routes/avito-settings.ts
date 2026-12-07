@@ -15,6 +15,72 @@ import {
 
 const router = Router();
 
+// --- OAuth: подключение пользовательского аккаунта Авито ---
+// (до authMiddleware: браузер возвращается сюда с code без CRM-токена)
+const oauthStates = new Map<string, number>();
+
+// GET /api/avito-settings/oauth/start — редирект на страницу входа Авито
+router.get('/oauth/start', async (req, res) => {
+  try {
+    const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+    if (!s?.clientId) return res.status(400).json({ error: 'Сначала сохраните Client ID' });
+    const proto = (req as any).protocol || 'https';
+    const host = (req as any).get?.('host') || 'welans.cc';
+    const redirect = `${proto}://${host}/api/avito-settings/oauth/callback`;
+    const state = crypto.randomBytes(16).toString('hex');
+    oauthStates.set(state, Date.now());
+    const scope = encodeURIComponent('user:read items:read autoload:read autoload:write messenger:read messenger:write');
+    const url = `https://www.avito.ru/oauth?client_id=${encodeURIComponent(s.clientId)}&redirect_uri=${encodeURIComponent(redirect)}&response_type=code&scope=${scope}&state=${state}`;
+    res.redirect(url);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/avito-settings/oauth/callback — обмен code на пользовательский токен
+router.get('/oauth/callback', async (req, res) => {
+  try {
+    const { code, error } = req.query as any;
+    if (error || !code) {
+      return res.redirect(`/?avito_oauth=error&reason=${encodeURIComponent(String(error || 'no_code'))}`);
+    }
+    const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+    if (!s) return res.redirect('/?avito_oauth=error');
+    const proto = (req as any).protocol || 'https';
+    const host = (req as any).get?.('host') || 'welans.cc';
+    const redirect = `${proto}://${host}/api/avito-settings/oauth/callback`;
+    const tokenRes = await fetch('https://api.avito.ru/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: String(code),
+        client_id: s.clientId,
+        client_secret: s.clientSecret,
+        redirect_uri: redirect,
+      }),
+    });
+    const data: any = await tokenRes.json().catch(() => null);
+    if (!tokenRes.ok || !data?.access_token) {
+      console.error('[avito-oauth] token exchange failed:', tokenRes.status, JSON.stringify(data).slice(0, 300));
+      return res.redirect('/?avito_oauth=error');
+    }
+    await prisma.avitoSettings.update({
+      where: { id: s.id },
+      data: {
+        userAccessToken: data.access_token,
+        userRefreshToken: data.refresh_token || null,
+        userTokenExpiresAt: new Date(Date.now() + (Number(data.expires_in) || 86400) * 1000),
+      },
+    });
+    console.log('[avito-oauth] user token stored');
+    res.redirect('/?avito_oauth=ok');
+  } catch (err: any) {
+    console.error('[avito-oauth] callback error:', err.message);
+    res.redirect('/?avito_oauth=error');
+  }
+});
+
 router.use(authMiddleware);
 const adminOnly = (req: AuthRequest, res: any, next: any) => {
   if (req.user?.role !== 'admin') {
@@ -67,6 +133,7 @@ router.get('/', async (req, res) => {
       productsFlagged: flagged,
       productsSynced: synced,
       feedUrl: settings?.feedToken ? `${proto}://${host}/avito-feed/${settings.feedToken}` : '',
+      hasUserToken: !!settings?.userAccessToken,
       account,
     });
   } catch (err: any) {
@@ -144,6 +211,17 @@ router.post('/sync/prices', adminOnly, async (req, res) => {
     res.json(result);
   } catch (err: any) {
     console.error('[avito-settings] prices sync error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/avito-settings/autoload-report — отчёт последней Автозагрузки (только админ)
+router.get('/autoload-report', adminOnly, async (req, res) => {
+  try {
+    const report = await (await import('../lib/avito.js')).fetchAutoloadReport();
+    res.json(report);
+  } catch (err: any) {
+    console.error('[avito-settings] autoload-report error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

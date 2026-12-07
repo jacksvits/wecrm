@@ -21,6 +21,7 @@ interface AvitoSettingsData {
   productsFlagged: number;
   productsSynced: number;
   feedUrl: string;
+  hasUserToken: boolean;
   account: { id: number; name: string; email: string; phone?: string } | null;
 }
 
@@ -79,6 +80,8 @@ export default function AvitoSettings() {
     stocksIntervalMinutes: 60,
   });
   const [data, setData] = useState<AvitoSettingsData | null>(null);
+  const [reportText, setReportText] = useState<string>('');
+  const [reportLoading, setReportLoading] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -145,6 +148,21 @@ export default function AvitoSettings() {
       setError(e.message || 'Ошибка проверки подключения');
     } finally {
       setTesting(false);
+    }
+  };
+
+  const runAutoloadReport = async () => {
+    setReportLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const r: any = await (api as any).avitoSettings.autoloadReport();
+      if (r.error) throw new Error(r.error);
+      setReportText(JSON.stringify(r, null, 2).slice(0, 3000));
+    } catch (e: any) {
+      setError(e.message || 'Ошибка отчёта');
+    } finally {
+      setReportLoading(false);
     }
   };
 
@@ -217,6 +235,23 @@ export default function AvitoSettings() {
           Аккаунт Авито: <b style={{ color: 'var(--text-color, #111)' }}>{data.account.name}</b> · {data.account.email} · id {data.account.id}
         </div>
       )}
+
+      <div style={{ margin: '10px 0', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-color)' }}>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Вход в Авито (расширенный доступ)</div>
+        <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8 }}>
+          Нужен для отчёта Автозагрузки и будущего чата. В приложении partner.avito.ru укажите Redirect URI:
+          <code style={{ display: 'block', marginTop: 4, fontSize: 12 }}>{window.location.origin}/api/avito-settings/oauth/callback</code>
+        </div>
+        {data?.hasUserToken ? (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ color: '#166534', fontSize: 14 }}>✓ Вход выполнен</span>
+            <button style={btnGhost} onClick={runAutoloadReport} disabled={reportLoading}>{reportLoading ? 'Загрузка…' : 'Отчёт Автозагрузки'}</button>
+          </div>
+        ) : (
+          <a href="/api/avito-settings/oauth/start" style={{ ...btnPrimary, display: 'inline-block', textDecoration: 'none' }}>Подключить вход в Авито</a>
+        )}
+        {reportText && <pre style={{ marginTop: 8, fontSize: 12, whiteSpace: 'pre-wrap', background: '#f6f8fa', padding: 8, borderRadius: 8 }}>{reportText}</pre>}
+      </div>
 
       <div style={sectionTitle}>Подключение</div>
       <div style={{ marginBottom: 10 }}>

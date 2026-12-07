@@ -2865,6 +2865,10 @@ model AvitoSettings {
   lastSyncAt              DateTime? @map("last_sync_at")
   lastSyncResult          String?   @map("last_sync_result")
   feedToken               String?   @unique @map("feed_token") // секрет публичного URL XML-фида для Автозагрузки
+  // пользовательский токен (OAuth authorization_code) — отчёты Автозагрузки, чат
+  userAccessToken         String?   @map("user_access_token")
+  userRefreshToken        String?   @map("user_refresh_token")
+  userTokenExpiresAt      DateTime? @map("user_token_expires_at")
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
