@@ -1817,6 +1817,7 @@ const CRM_PLUGIN_FALLBACK: { key: string; label: string }[] = [
   { key: 'ozon', label: 'OZON Seller' },
   { key: 'wb', label: 'WB Seller' },
   { key: 'avito', label: 'Авито' },
+  { key: 'avitoMessages', label: 'Авито сообщения' },
   { key: 'hikvision', label: 'Камеры Hik-Connect' },
   { key: 'cdek', label: 'CDEK' },
   { key: 'tapo', label: 'Камеры Tapo' },

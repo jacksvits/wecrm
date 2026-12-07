@@ -536,11 +536,16 @@ model Task {
   vkPeerId     BigInt? @map("vk_peer_id")
   vkGroupId    Int?    @map("vk_group_id")
   vkMessageId  Int?    @unique @map("vk_message_id")
+  // «Авито сообщения»: диалог покупателя — задача, переписка — в обсуждении
+  avitoChatId     String?       @map("avito_chat_id")
+  avitoUserId     String?       @map("avito_user_id")
+  avitoUserName   String?       @map("avito_user_name")
 
   // MAX integration fields
   maxChatId    String? @map("max_chat_id")
   maxUserId    String? @map("max_user_id")
   maxMessageId String? @unique @map("max_message_id")
+  avitoMessageId String?   @unique @map("avito_message_id")
 
   // Finance fields
   budget       Float?   @default(0)
@@ -2873,4 +2878,16 @@ model AvitoSettings {
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
   @@map("avito_settings")
+}
+
+// Настройки плагина «Авито сообщения»: активность и исполнитель по умолчанию
+// для задач из переписки с покупателями Авито.
+model AvitoMessagesSettings {
+  id                 String   @id @default(cuid())
+  isActive           Boolean  @default(false) @map("is_active")
+  defaultAssigneeId  String?  @map("default_assignee_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("avito_messages_settings")
 }

@@ -11,6 +11,7 @@ import { runOneCSync } from './lib/onec-sync.js';
 import { syncProductsToOzon, syncPricesToOzon, syncPricesFromOzon, syncStocksToOzon, syncStocksFromOzon, importOzonProducts } from './lib/ozon.js';
 import { importMarketItems, syncProductsToVk, syncPricesToVk, syncPricesFromVk, syncStocksToVk } from './lib/vk-market.js';
 import { syncProductsToAvito, syncPricesToAvito, syncPricesFromAvito, importAvitoItems } from './lib/avito.js';
+import { pollAvitoMessages } from './lib/avito-messenger.js';
 import { syncProductsToWb, syncPricesToWb, syncPricesFromWb, syncStocksToWb, syncStocksFromWb, importWbProducts } from './lib/wb.js';
 import { listWorkerTenants, withTenant, TenantInfo } from './lib/tenant.js';
 import { runStatusAutoChange } from './lib/status-auto-change.js';
@@ -29,7 +30,7 @@ import { syncGoogleNews, isGoogleNewsSyncRunning } from './lib/google-news-sync.
  * глобальный `prisma` обращается к БД нужной организации.
  */
 
-type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; avitoProductsTimer?: NodeJS.Timeout; avitoPricesTimer?: NodeJS.Timeout; avitoStocksTimer?: NodeJS.Timeout; statusAutoTimer?: NodeJS.Timeout };
+type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; avitoProductsTimer?: NodeJS.Timeout; avitoPricesTimer?: NodeJS.Timeout; avitoStocksTimer?: NodeJS.Timeout; avitoChatsTimer?: NodeJS.Timeout; statusAutoTimer?: NodeJS.Timeout };
 
 /** Интервал проверки «Авто смены» статусов */
 const STATUS_AUTO_CHANGE_MS = 60_000;
@@ -60,6 +61,7 @@ function stopBag(key: string, bag: TimerBag) {
   if (bag.avitoProductsTimer) clearInterval(bag.avitoProductsTimer);
   if (bag.avitoPricesTimer) clearInterval(bag.avitoPricesTimer);
   if (bag.avitoStocksTimer) clearInterval(bag.avitoStocksTimer);
+  if (bag.avitoChatsTimer) clearInterval(bag.avitoChatsTimer);
   if (bag.statusAutoTimer) clearInterval(bag.statusAutoTimer);
   instances.delete(key);
   console.log(`[Worker] Воркеры остановлены для tenant ${key}`);
@@ -305,6 +307,27 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     if (bag.avitoProductsTimer) { clearInterval(bag.avitoProductsTimer); bag.avitoProductsTimer = undefined; }
     if (bag.avitoPricesTimer) { clearInterval(bag.avitoPricesTimer); bag.avitoPricesTimer = undefined; }
     if (bag.avitoStocksTimer) { clearInterval(bag.avitoStocksTimer); bag.avitoStocksTimer = undefined; }
+  }
+
+  // --- Авито сообщения: опрос чатов (задача + обсуждение) ---
+  const avitoMsgSettings = await prisma.avitoMessagesSettings.findFirst();
+  const avitoSettingsRow = await prisma.avitoSettings.findFirst();
+  if (avitoMsgSettings?.isActive && avitoSettingsRow?.userAccessToken) {
+    if (!bag.avitoChatsTimer) {
+      bag.avitoChatsTimer = setInterval(async () => {
+        try {
+          const summary = await pollAvitoMessages();
+          if (summary.messages > 0 || summary.errors.length) {
+            console.log(`[Worker] Avito messages (${key}):`, JSON.stringify(summary).slice(0, 250));
+          }
+        } catch (e: any) {
+          console.error(`[Worker] Avito messages error (${key}):`, e.message);
+        }
+      }, 60_000);
+      console.log(`[Worker] Avito messages polling every 60s (${key})`);
+    }
+  } else {
+    if (bag.avitoChatsTimer) { clearInterval(bag.avitoChatsTimer); bag.avitoChatsTimer = undefined; }
   }
 
   // --- WB Seller sync: три независимые задачи (товары, цены, остатки) по своим расписаниям ---

@@ -406,6 +406,16 @@ router.post('/:taskId/comments', authMiddleware, async (req: AuthRequest, res) =
 
     // ===== VK Group integration: send reply back to VK =====
     // Отправляем только если задача привязана к ВК и комментарий не внутренний
+    if ((task as any).avitoChatId && !isInternal) {
+      try {
+        const { sendAvitoMessage } = await import('../lib/avito-messenger.js');
+        const { getAvitoAccountId } = await import('../lib/avito.js');
+        await sendAvitoMessage(await getAvitoAccountId(), String((task as any).avitoChatId), content);
+      } catch (e: any) {
+        console.error('[comments] Авито send error:', e.message);
+      }
+    }
+
     if (task.vkPeerId && task.vkGroupId && !isInternal) {
       try {
         const vkSettings = await prisma.vkCommunitySettings.findFirst({

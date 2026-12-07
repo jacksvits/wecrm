@@ -24,9 +24,8 @@ router.get('/oauth/start', async (req, res) => {
   try {
     const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     if (!s?.clientId) return res.status(400).json({ error: 'Сначала сохраните Client ID' });
-    const proto = (req as any).protocol || 'https';
-    const host = (req as any).get?.('host') || 'welans.cc';
-    const redirect = `${proto}://${host}/api/avito-settings/oauth/callback`;
+    // Фиксированный redirect — должен ТОЧНО совпадать с Redirect URI в настройках приложения (partner.avito.ru)
+    const redirect = 'https://stihlpsk.ru/api/avito-settings/oauth/callback';
     const state = crypto.randomBytes(16).toString('hex');
     oauthStates.set(state, Date.now());
     // scope не передаём: Авито выдаст токен с правами приложения (scope с пробелами ломает страницу входа)
@@ -46,9 +45,7 @@ router.get('/oauth/callback', async (req, res) => {
     }
     const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     if (!s) return res.redirect('/?avito_oauth=error');
-    const proto = (req as any).protocol || 'https';
-    const host = (req as any).get?.('host') || 'welans.cc';
-    const redirect = `${proto}://${host}/api/avito-settings/oauth/callback`;
+    const redirect = 'https://stihlpsk.ru/api/avito-settings/oauth/callback';
     const tokenRes = await fetch('https://api.avito.ru/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
