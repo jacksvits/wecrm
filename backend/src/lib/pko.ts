@@ -99,12 +99,12 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       };
 
       // Main organization
-      white(35, 124, 120, 14); text(shortOrganization, 35, 126, 10, 240);
+      white(25, 118, 130, 16); text(shortOrganization, 35, 120, 10, 240);
       // Receipt organization
-      white(422, 78, 138, 14); text(shortOrganization, 422, 80, 9, 138);
+      white(422, 68, 138, 16); text(shortOrganization, 422, 70, 9, 138);
       // Number/date: cover only inside cell areas, not cell borders
-      white(236, 190, 80, 12); text(data.number, 235, 191, 6, 83, 'center');
-      white(320, 190, 78, 12); text(data.date, 318, 191, 7, 82, 'center');
+      white(236, 174, 80, 12); text(data.number, 235, 175, 6, 83, 'center');
+      white(320, 174, 78, 12); text(data.date, 318, 175, 7, 82, 'center');
       // Amount in accounting table
       white(285, 259, 65, 12); text(amount, 305, 260, 9, 45, 'center');
       // Main payer/basis/sum/words/attachment/signatures
@@ -113,17 +113,17 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       white(32, 347, 185, 14); text(data.amountWords, 35, 350, 9, 300);
       white(85, 366, 105, 14); text('Без налога (НДС)', 87, 368, 10, 130);
       white(85, 386, 160, 14); text(data.attachment || '', 87, 388, 9, 260);
-      white(265, 432, 50, 14); text(shortDirector, 250, 433, 10, 140, 'center');
+      white(265, 420, 50, 14); text(shortDirector, 250, 421, 10, 140, 'center');
       // Receipt fields
-      white(500, 123, 60, 15); text(data.number, 465, 125, 8, 95, 'center');
-      white(475, 136, 85, 14); text(data.date, 465, 138, 8, 95, 'center');
+      white(500, 120, 60, 14); text(data.number, 465, 122, 8, 95, 'center');
+      white(475, 132, 85, 14); text(data.date, 465, 134, 8, 95, 'center');
       white(420, 158, 120, 14); text(data.payer, 422, 160, 10, 138);
       text(data.basis, 490, 200, 7, 90);
-      white(465, 260, 58, 14); text(amount, 478, 263, 10, 58, 'right');
+      white(470, 260, 52, 14); text(amount, 478, 263, 10, 45, 'right');
       white(420, 292, 140, 16); text(data.amountWords, 422, 294, 6, 150);
       white(420, 316, 120, 14); text('Без налога (НДС)', 422, 318, 10, 138);
-      white(478, 344, 68, 14); text(data.date, 465, 346, 9, 95, 'center');
-      white(493, 432, 50, 14); text(shortDirector, 490, 433, 8, 70, 'center');
+      white(478, 346, 65, 12); text(data.date, 480, 348, 9, 65, 'center');
+      white(493, 420, 50, 14); text(shortDirector, 490, 421, 8, 70, 'center');
       doc.end();
     } catch (e) { reject(e); }
   });
