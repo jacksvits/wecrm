@@ -545,7 +545,6 @@ model Task {
   maxChatId    String? @map("max_chat_id")
   maxUserId    String? @map("max_user_id")
   maxMessageId String? @unique @map("max_message_id")
-  avitoMessageId String?   @unique @map("avito_message_id")
 
   // Finance fields
   budget       Float?   @default(0)
@@ -723,6 +722,7 @@ model Comment {
 
   vkMessageId  Int?    @unique @map("vk_message_id")
   maxMessageId String? @unique @map("max_message_id")
+  avitoMessageId String? @unique @map("avito_message_id")
   isInternal   Boolean @default(false) @map("is_internal")
   // Время закрепления сообщения в обсуждении задачи; null — сообщение не закреплено
   pinnedAt    DateTime? @map("pinned_at")
