@@ -119,7 +119,7 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       white(475, 136, 85, 14); text(data.date, 465, 138, 8, 95, 'center');
       white(420, 158, 120, 14); text(data.payer, 422, 160, 10, 138);
       text(data.basis, 490, 200, 7, 90);
-      white(470, 260, 52, 14); text(amount, 478, 263, 10, 45, 'right');
+      white(470, 260, 55, 14); text(`${amount} руб. 00 коп.`, 478, 263, 8, 82, 'right');
       white(420, 292, 140, 16); text(data.amountWords, 422, 294, 6, 150);
       white(420, 316, 120, 14); text('Без налога (НДС)', 422, 318, 10, 138);
       white(478, 346, 65, 12); text(data.date, 480, 348, 9, 65, 'center');
