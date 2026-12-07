@@ -30,6 +30,7 @@ router.get('/oauth/start', async (req, res) => {
     oauthStates.set(state, Date.now());
     // scope не передаём: Авито выдаст токен с правами приложения (scope с пробелами ломает страницу входа)
     const url = `https://www.avito.ru/oauth?client_id=${encodeURIComponent(s.clientId)}&redirect_uri=${encodeURIComponent(redirect)}&response_type=code&state=${state}`;
+    console.log('[avito-oauth] start →', url);
     res.redirect(url);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
