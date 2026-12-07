@@ -241,6 +241,10 @@ export default function AvitoSettings() {
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8 }}>
           Нужен для отчёта Автозагрузки и будущего чата. В приложении partner.avito.ru укажите Redirect URI:
           <code style={{ display: 'block', marginTop: 4, fontSize: 12 }}>{window.location.origin}/api/avito-settings/oauth/callback</code>
+          <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#fef9c3', color: '#854d0e', fontSize: 13 }}>
+            Если после нажатия «Подключить вход в Авито» Авито показывает «Что-то пошло не так» — приложение в partner.avito.ru
+            ещё не одобрено (статус «Ожидает подтверждения»). Вход заработает после модерации; повторять до одобрения бесполезно.
+          </div>
         </div>
         {data?.hasUserToken ? (
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
