@@ -20,6 +20,7 @@ interface AvitoSettingsData {
   lastSyncResult: any;
   productsFlagged: number;
   productsSynced: number;
+  feedUrl: string;
 }
 
 const fieldLabel: React.CSSProperties = { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4, display: 'block' };
@@ -270,6 +271,26 @@ export default function AvitoSettings() {
           onChange={e => setForm({ ...form, stocksIntervalMinutes: Number(e.target.value) })} />
         <button style={btnGhost} onClick={() => save({})} disabled={saving}>Применить</button>
       </div>
+
+      <div style={sectionTitle}>Автозагрузка (создание и снятие объявлений)</div>
+      {data?.feedUrl ? (
+        <div style={{ marginBottom: 10 }}>
+          <label style={fieldLabel}>Ссылка XML-фида</label>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input readOnly style={{ ...inputStyle, flex: 1, minWidth: 260 }} value={data.feedUrl} onFocus={e => e.target.select()} />
+            <button style={btnGhost} onClick={() => { navigator.clipboard?.writeText(data.feedUrl); setSuccess('Ссылка скопирована'); }}>Копировать</button>
+          </div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>
+            Кабинет Авито → «Мои объявления» → «Работа с объявлениями» → «Автозагрузка» → «Добавить» → «По ссылке».
+            Авито будет забирать фид по расписанию: создавать новые, обновлять изменённые и снимать с публикации
+            объявления без остатка. Объявления создаются неактивными — проверьте параметры категории и запустите.
+          </div>
+        </div>
+      ) : (
+        <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
+          Ссылка появится после первого сохранения настроек (если пусто — нажмите «Сохранить» ещё раз).
+        </div>
+      )}
 
       <div style={sectionTitle}>Действия</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
