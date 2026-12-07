@@ -303,7 +303,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   // Фильтр «В наличии»: только позиции с суммарным остатком >= 1
   const [inStockOnly, setInStockOnly] = useState(false);
   // Быстрый фильтр по бейджу маркетплейса/витрины
-  const [badgeFilter, setBadgeFilter] = useState<'all' | 'vk' | 'ozon' | 'wb' | 'vitrine'>('all');
+  const [badgeFilter, setBadgeFilter] = useState<'all' | 'vk' | 'ozon' | 'wb' | 'avito' | 'vitrine'>('all');
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -312,6 +312,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     if (badgeFilter === 'vk') list = list.filter(p => p.syncToVk);
     if (badgeFilter === 'ozon') list = list.filter(p => p.syncToOzon);
     if (badgeFilter === 'wb') list = list.filter((p: any) => p.syncToWb);
+    if (badgeFilter === 'avito') list = list.filter((p: any) => p.syncToAvito);
     if (badgeFilter === 'vitrine') list = list.filter(p => p.onVitrine);;
     if (inStockOnly) list = list.filter(p => (p.stocks || []).reduce((sum, x) => sum + x.quantity, 0) >= 1);
     if (!s) return list;
@@ -471,13 +472,13 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   }, [catChildren]);
 
   // Массовое переключение флага: стоявший снимается, отсутствующий устанавливается
-  const BULK_FLAG_LABELS: Record<string, string> = { vitrine: '«На витрине»', vk: '«Товары в ВК»', ozon: '«Ozon»', wb: '«WB»' };
+  const BULK_FLAG_LABELS: Record<string, string> = { vitrine: '«На витрине»', vk: '«Товары в ВК»', ozon: '«Ozon»', wb: '«WB»', avito: '«Авито»' };
   const bulkToggleFlag = async (flag: string) => {
     if (!flag || selected.size === 0) return;
     if (!confirm(`Переключить флаг ${BULK_FLAG_LABELS[flag]} у ${selected.size} выбранных позиций?\nУ товаров, где флаг стоит, он будет снят; где не стоит — установлен.`)) { setBulkFlag(''); return; }
     setBulkBusy(true);
     try {
-      const r: any = await api.products.bulkFlags([...selected], flag as 'vitrine' | 'vk' | 'ozon');
+      const r: any = await api.products.bulkFlags([...selected], flag as 'vitrine' | 'vk' | 'ozon' | 'wb' | 'avito');
       setSelected(new Set());
       setBulkFlag('');
       await load();
@@ -958,6 +959,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               <option value="all">— Бейджи —</option>
               <option value="ozon">OZON Seller</option>
               <option value="wb">WB Seller</option>
+              <option value="avito">Авито</option>
               <option value="vk">ВКонтакте</option>
               <option value="vitrine">На витрине</option>
             </select>
@@ -995,6 +997,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                 <option value="vk">Товары в ВК</option>
                 <option value="ozon">Ozon</option>
                 <option value="wb">WB</option>
+                <option value="avito">Авито</option>
               </select>
               <select
                 value={bulkTag}
@@ -1666,6 +1669,17 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
             WB
           </span>
         ))}
+        {p.syncToAvito && ((p as any).avitoItemId ? (
+          <span title={`Выгружено на Авито (объявление: ${(p as any).avitoItemId})`}
+            style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600, background: '#0AB00A', color: '#fff' }}>
+            Авито
+          </span>
+        ) : (
+          <span title="Синхронизируется с Авито"
+            style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600, background: '#0AB00A', color: '#fff' }}>
+            Авито
+          </span>
+        ))}
         {p.onVitrine && (
           <span title="Показывается на витрине магазина"
             style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600, background: '#16a34a', color: '#fff' }}>
@@ -1802,6 +1816,7 @@ const CRM_PLUGIN_FALLBACK: { key: string; label: string }[] = [
   { key: 'diadoc', label: 'Контур.Диадок' },
   { key: 'ozon', label: 'OZON Seller' },
   { key: 'wb', label: 'WB Seller' },
+  { key: 'avito', label: 'Авито' },
   { key: 'hikvision', label: 'Камеры Hik-Connect' },
   { key: 'cdek', label: 'CDEK' },
   { key: 'tapo', label: 'Камеры Tapo' },
@@ -1811,7 +1826,7 @@ const CRM_PLUGIN_FALLBACK: { key: string; label: string }[] = [
 
 function ProductModal({ product, categories, division, onClose, onSaved }: { product: Product | 'new'; categories: ProductCategory[]; division: 'sale' | 'production'; onClose: () => void; onSaved: () => void }) {
   const isNew = product === 'new';
-  const [form, setForm] = useState<{ name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages: string[]; payLink: string; payLinkYear: string; crmRenewMonths: string; crmCameras: boolean; crmSubscriptions: boolean; crmAccounting: boolean; crmVideoNotes: boolean; crmCalls: boolean; crmIntegrations: string[]; sku: string; unit: string; barcode: string; weight: string; width: string; height: string; depth: string; brand: string; tnved: string; syncToVk: boolean; syncToOzon: boolean; syncToWb: boolean; onVitrine: boolean; ownProduction: boolean; isSubscription: boolean; description: string; tags: string[] }>({
+  const [form, setForm] = useState<{ name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages: string[]; payLink: string; payLinkYear: string; crmRenewMonths: string; crmCameras: boolean; crmSubscriptions: boolean; crmAccounting: boolean; crmVideoNotes: boolean; crmCalls: boolean; crmIntegrations: string[]; sku: string; unit: string; barcode: string; weight: string; width: string; height: string; depth: string; brand: string; tnved: string; syncToVk: boolean; syncToOzon: boolean; syncToWb: boolean; syncToAvito: boolean; onVitrine: boolean; ownProduction: boolean; isSubscription: boolean; description: string; tags: string[] }>({
     name: isNew ? '' : product.name,
     kind: isNew ? 'product' : (product.kind as any) || 'product',
     crmAllowedPages: isNew ? [] : (Array.isArray((product as any).crmAllowedPages) ? (product as any).crmAllowedPages : []),
@@ -1832,6 +1847,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
     syncToVk: isNew ? false : product.syncToVk,
     syncToOzon: isNew ? false : product.syncToOzon,
     syncToWb: isNew ? false : (product as any).syncToWb,
+    syncToAvito: isNew ? false : ((product as any).syncToAvito ?? false),
     onVitrine: isNew ? false : product.onVitrine,
     ownProduction: isNew ? false : !!product.ownProduction,
     isSubscription: isNew ? false : product.isSubscription,
@@ -2134,6 +2150,17 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
                   style={{ marginLeft: 6, fontSize: 12, color: '#005BFF', textDecoration: 'none', fontWeight: 600 }}>
                   Открыть в WB ↗
                 </a>
+              )}
+            </label>
+          )}
+          {division === 'sale' && form.kind === 'product' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!form.syncToAvito} onChange={e => setForm({ ...form, syncToAvito: e.target.checked })} style={{ width: 16, height: 16 }} />
+              Авито
+              {!isNew && (product as any).avitoItemId && (
+                <span title="Выгружено на Авито" style={{ marginLeft: 6, fontSize: 12, color: '#0AB00A', fontWeight: 600 }}>
+                  Объявление: {(product as any).avitoItemId}
+                </span>
               )}
             </label>
           )}

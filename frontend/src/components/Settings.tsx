@@ -29,6 +29,7 @@ import OneCSettings from "./OneCSettings";
 import DiadocSettings from "./DiadocSettings";
 import OzonSellerSettings from "./OzonSellerSettings";
 import WbSellerSettings from "./WbSellerSettings";
+import AvitoSettings from "./AvitoSettings";
 import CdekSettings from "./CdekSettings";
 import { HikvisionSettings } from "./HikvisionSettings";
 import { TapoSettings } from "./TapoSettings";
@@ -39,7 +40,7 @@ import { SecuritySettings } from "./SecuritySettings";
 import { SoundSettings } from "./SoundSettings";
 
 type MainTab = "roles" | "statuses" | "users" | "contactTypes" | "schedule" | "integrations" | "security" | "system" | "sounds";
-type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss";
+type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito";
 
 // Интеграции («плагины»): карточка с группой, заголовком и статусом активности
 const PLUGINS: { key: PluginKey; label: string; group: string; description: string; helpSlug: string }[] = [
@@ -67,6 +68,7 @@ const PLUGINS: { key: PluginKey; label: string; group: string; description: stri
   { key: "cdek", helpSlug: "int-cdek", label: "CDEK", group: "Логистика", description: "Доставка заказов СДЭК: калькулятор стоимости, накладные, трекинг, квитанции" },
   { key: "rss", helpSlug: "int-rss", label: "Парсинг RSS", group: "Контент", description: "Автоматический сбор новостей из RSS-лент в категорию «Коротко о свежем» (механика wprss_feed) + новости Google News по ключевым словам" },
   { key: "yandexMetrika", helpSlug: "int-yandex-metrika", label: "Яндекс Метрика", group: "Аналитика", description: "Статистика сайтов: визиты, источники трафика, аудитория — во вкладке «Рекламная статистика» страницы директора" },
+  { key: "avito", helpSlug: "int-avito", label: "Авито", group: "Маркетплейсы", description: "Выгрузка товаров и услуг из витрины на Авито: объявления, цены, скрытие без остатков, импорт объявлений" },
 ];
 
 function PluginIcon({ pluginKey }: { pluginKey: PluginKey }) {
@@ -95,6 +97,7 @@ function PluginIcon({ pluginKey }: { pluginKey: PluginKey }) {
     tapo: "M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z",
     cdek: "M3 7h11v10H3zM14 10h4l3 3v4h-7zM7 21a2 2 0 100-4 2 2 0 000 4zM18 21a2 2 0 100-4 2 2 0 000 4zM1 17h2M14 17h-1",
     rss: "M4 19a1 1 0 100-2 1 1 0 000 2zM4 15a5 5 0 015 5M4 11a9 9 0 019 9M4 7a13 13 0 0113 13",
+    avito: "M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 10.5h7M8.5 13.5h7",
   };
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -147,6 +150,8 @@ function renderPluginSettings(pluginKey: PluginKey) {
       return <OzonSellerSettings />;
     case "wb":
       return <WbSellerSettings />;
+    case "avito":
+      return <AvitoSettings />;
     case "vpn":
       return <VpnSettings />;
     case "hikvision":
@@ -200,6 +205,7 @@ export function Settings() {
     cdek: false,
     rss: false,
     yandexMetrika: false,
+    avito: false,
   });
   useEffect(() => {
     if (!helpSlug) return;

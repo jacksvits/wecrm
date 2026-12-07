@@ -1,0 +1,286 @@
+// ===== Настройки плагина «Авито» =====
+// Структура — по образцу VkMarketSettings.tsx: подключение по API-ключам приложения
+// (client_credentials, пользовательский токен не нужен), режимы и расписание
+// авто-синхронизации, импорт/экспорт.
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
+
+interface AvitoSettingsData {
+  hasClientSecret: boolean;
+  clientId: string;
+  isActive: boolean;
+  autoSync: boolean;
+  productsMode: 'to_avito' | 'from_avito';
+  pricesMode: 'to_avito' | 'from_avito';
+  stocksMode: 'to_avito';
+  productsIntervalMinutes: number;
+  pricesIntervalMinutes: number;
+  stocksIntervalMinutes: number;
+  lastSyncAt: string | null;
+  lastSyncResult: any;
+  productsFlagged: number;
+  productsSynced: number;
+}
+
+const fieldLabel: React.CSSProperties = { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4, display: 'block' };
+const sectionTitle: React.CSSProperties = { fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid var(--border-color)', paddingBottom: 4, margin: '18px 0 10px' };
+const inputStyle: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 14, background: '#fff' };
+const btnPrimary: React.CSSProperties = { padding: '8px 14px', borderRadius: 10, border: 'none', background: 'var(--accent, #2563eb)', color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer' };
+const btnGhost: React.CSSProperties = { padding: '8px 14px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'transparent', fontSize: 14, cursor: 'pointer' };
+
+function formatLastSync(lastSyncAt: string | null, lastSyncResult: any): string {
+  if (!lastSyncAt) return '—';
+  const d = new Date(lastSyncAt);
+  const time = d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  let details = '';
+  if (lastSyncResult && typeof lastSyncResult === 'object') {
+    const parts: string[] = [];
+    if (typeof lastSyncResult.created === 'number') parts.push(`создано: ${lastSyncResult.created}`);
+    if (typeof lastSyncResult.updated === 'number') parts.push(`обновлено: ${lastSyncResult.updated}`);
+    if (typeof lastSyncResult.linked === 'number') parts.push(`привязано: ${lastSyncResult.linked}`);
+    if (typeof lastSyncResult.failed === 'number' && lastSyncResult.failed > 0) parts.push(`ошибок: ${lastSyncResult.failed}`);
+    if (typeof lastSyncResult.errors === 'number' && lastSyncResult.errors > 0) parts.push(`ошибок: ${lastSyncResult.errors}`);
+    details = parts.length ? ` (${parts.join(', ')})` : '';
+  }
+  return time + details;
+}
+
+export default function AvitoSettings() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    clientId: '',
+    clientSecret: '',
+    isActive: false,
+    autoSync: true,
+    productsMode: 'to_avito' as const,
+    pricesMode: 'to_avito' as const,
+    stocksMode: 'to_avito' as const,
+    productsIntervalMinutes: 60,
+    pricesIntervalMinutes: 60,
+    stocksIntervalMinutes: 60,
+  });
+  const [data, setData] = useState<AvitoSettingsData | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const d: any = await api.avitoSettings.get();
+        setData(d);
+        setForm({
+          clientId: d.clientId || '',
+          clientSecret: '',
+          isActive: !!d.isActive,
+          autoSync: !!d.autoSync,
+          productsMode: d.productsMode || 'to_avito',
+          pricesMode: d.pricesMode || 'to_avito',
+          stocksMode: 'to_avito',
+          productsIntervalMinutes: d.productsIntervalMinutes || 60,
+          pricesIntervalMinutes: d.pricesIntervalMinutes || 60,
+          stocksIntervalMinutes: d.stocksIntervalMinutes || 60,
+        });
+      } catch (e: any) {
+        setError(e.message || 'Ошибка загрузки настроек');
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const save = async (patch: Partial<typeof form>) => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const next = { ...form, ...patch };
+      await api.avitoSettings.save({
+        clientId: next.clientId,
+        clientSecret: next.clientSecret || undefined,
+        isActive: next.isActive,
+        autoSync: next.autoSync,
+        productsMode: next.productsMode,
+        pricesMode: next.pricesMode,
+        stocksMode: next.stocksMode,
+        productsIntervalMinutes: next.productsIntervalMinutes,
+        pricesIntervalMinutes: next.pricesIntervalMinutes,
+        stocksIntervalMinutes: next.stocksIntervalMinutes,
+      });
+      setSuccess('Сохранено');
+      const d: any = await api.avitoSettings.get();
+      setData(d);
+      setForm(f => ({ ...f, clientSecret: '' }));
+    } catch (e: any) {
+      setError(e.message || 'Ошибка сохранения');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const runTest = async () => {
+    setTesting(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await api.avitoSettings.get();
+      setSuccess('Подключение настроено. Токен OAuth будет запрошен при первой синхронизации.');
+    } catch (e: any) {
+      setError(e.message || 'Ошибка проверки подключения');
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const runImport = async () => {
+    if (!confirm('Импортировать все объявления из Авито в проект? Существующие позиции будут привязаны по id объявления или названию, дубликаты не создаются.')) return;
+    setImporting(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const r: any = await api.avitoSettings.import();
+      setSuccess(`Импорт завершён: создано ${r.created ?? 0}, привязано ${r.linked ?? 0}, пропущено ${r.skipped ?? 0}${r.errors?.length ? `, ошибок: ${r.errors.length}` : ''}`);
+      const d: any = await api.avitoSettings.get();
+      setData(d);
+    } catch (e: any) {
+      setError(e.message || 'Ошибка импорта');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const runExport = async () => {
+    if (!confirm('Выгрузить все позиции с отметкой «Авито» в кабинет Авито?')) return;
+    setExporting(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const r: any = await api.avitoSettings.export();
+      setSuccess(`Экспорт завершён: создано ${r.created ?? 0}, обновлено ${r.updated ?? 0}, ошибок ${r.failed ?? 0}`);
+      const d: any = await api.avitoSettings.get();
+      setData(d);
+    } catch (e: any) {
+      setError(e.message || 'Ошибка экспорта');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  if (loading) return <div style={{ padding: 16 }}>Загрузка…</div>;
+
+  return (
+    <div style={{ maxWidth: 720 }}>
+      <div style={{ marginBottom: 12 }}>
+        <h3 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>Авито</h3>
+        <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
+          Выгрузка товаров и услуг из витрины на Авито: объявления, цены, скрытие позиций без остатков, импорт объявлений в CRM.
+        API-ключи берутся в кабинете partner.avito.ru → «Создать приложение» (тип «Веб-приложение»), нужны Client ID и Client Secret.
+        Авторизация по схеме client_credentials — пользовательский токен не требуется.
+        Объявления создаются как черновики: обязательные параметры категории (категория, локация) Авито вернёт ошибкой валидации — их можно дополнить в кабинете Авито или расширить тело выгрузки.
+        Отметка товаров для выгрузки — флаг «Авито» в карточке товара или массовыми действиями в каталоге.
+        Вид цен для выгрузки: отметьте нужный вид цен опцией «Авито» (иначе используется «Розничная» или последний по порядку).
+      </div>
+      </div>
+
+      {error && <div style={{ padding: '10px 12px', borderRadius: 10, background: '#fee2e2', color: '#b91c1c', fontSize: 14, marginBottom: 12 }}>{error}</div>}
+      {success && <div style={{ padding: '10px 12px', borderRadius: 10, background: '#dcfce7', color: '#166534', fontSize: 14, marginBottom: 12 }}>{success}</div>}
+
+      <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
+          <input type="checkbox" checked={form.isActive} onChange={e => save({ isActive: e.target.checked })} disabled={saving} style={{ width: 16, height: 16 }} />
+          Интеграция активна
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: 'pointer' }}>
+          <input type="checkbox" checked={form.autoSync} onChange={e => save({ autoSync: e.target.checked })} disabled={saving} style={{ width: 16, height: 16 }} />
+          Автоматическая синхронизация по расписанию
+        </label>
+      </div>
+
+      <div style={sectionTitle}>Подключение</div>
+      <div style={{ marginBottom: 10 }}>
+        <label style={fieldLabel}>Client ID</label>
+        <input style={inputStyle} value={form.clientId} onChange={e => setForm({ ...form, clientId: e.target.value })} placeholder="ID приложения из partner.avito.ru" />
+      </div>
+      <div style={{ marginBottom: 10 }}>
+        <label style={fieldLabel}>Client Secret</label>
+        <input style={inputStyle} type="password" value={form.clientSecret} onChange={e => setForm({ ...form, clientSecret: e.target.value })} placeholder={data?.hasClientSecret ? 'Сохранён — введите новый, чтобы заменить' : 'Секрет приложения из partner.avito.ru'} />
+      </div>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button style={btnPrimary} onClick={() => save({})} disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
+        <button style={btnGhost} onClick={runTest} disabled={testing}>{testing ? 'Проверка…' : 'Проверить подключение'}</button>
+      </div>
+
+      <div style={sectionTitle}>Синхронизация товаров</div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <input type="radio" name="avito-products-mode" checked={form.productsMode === 'to_avito'} onChange={() => save({ productsMode: 'to_avito' })} disabled={saving} />
+          В Авито (выгружать отмеченные товары)
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <input type="radio" name="avito-products-mode" checked={form.productsMode === 'from_avito'} onChange={() => save({ productsMode: 'from_avito' })} disabled={saving} />
+          С Авито (импортировать объявления в CRM)
+        </label>
+      </div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+        <label style={{ fontSize: 14 }}>Интервал, мин</label>
+        <input type="number" min={5} max={1440} style={{ ...inputStyle, width: 90 }} value={form.productsIntervalMinutes}
+          onChange={e => setForm({ ...form, productsIntervalMinutes: Number(e.target.value) })} />
+        <button style={btnGhost} onClick={() => save({})} disabled={saving}>Применить</button>
+      </div>
+
+      <div style={sectionTitle}>Синхронизация цен</div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <input type="radio" name="avito-prices-mode" checked={form.pricesMode === 'to_avito'} onChange={() => save({ pricesMode: 'to_avito' })} disabled={saving} />
+          В Авито (выгружать цены из CRM)
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <input type="radio" name="avito-prices-mode" checked={form.pricesMode === 'from_avito'} onChange={() => save({ pricesMode: 'from_avito' })} disabled={saving} />
+          С Авито (записывать цены объявлений в CRM)
+        </label>
+      </div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+        <label style={{ fontSize: 14 }}>Интервал, мин</label>
+        <input type="number" min={5} max={1440} style={{ ...inputStyle, width: 90 }} value={form.pricesIntervalMinutes}
+          onChange={e => setForm({ ...form, pricesIntervalMinutes: Number(e.target.value) })} />
+        <button style={btnGhost} onClick={() => save({})} disabled={saving}>Применить</button>
+      </div>
+
+      <div style={sectionTitle}>Синхронизация остатков (только «В Авито»)</div>
+      <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8 }}>
+        Числовых остатков у Авито нет: объявления с нулевым складским остатком скрываются (deactivate), при появлении товара — восстанавливаются (activate).
+      </div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+        <label style={{ fontSize: 14 }}>Интервал, мин</label>
+        <input type="number" min={5} max={1440} style={{ ...inputStyle, width: 90 }} value={form.stocksIntervalMinutes}
+          onChange={e => setForm({ ...form, stocksIntervalMinutes: Number(e.target.value) })} />
+        <button style={btnGhost} onClick={() => save({})} disabled={saving}>Применить</button>
+      </div>
+
+      <div style={sectionTitle}>Действия</div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button style={btnGhost} onClick={runImport} disabled={importing}>{importing ? 'Импорт…' : '⬇ Импорт из Авито'}</button>
+        <button style={btnGhost} onClick={runExport} disabled={exporting}>{exporting ? 'Экспорт…' : '⬆ Экспорт в Авито'}</button>
+      </div>
+
+      <div style={sectionTitle}>Статистика</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+        <div style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-color)' }}>
+          <div style={{ fontSize: 24, fontWeight: 700 }}>{data?.productsFlagged ?? 0}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Товаров с отметкой «Авито»</div>
+        </div>
+        <div style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-color)' }}>
+          <div style={{ fontSize: 24, fontWeight: 700 }}>{data?.productsSynced ?? 0}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Выгружено в Авито (привязано объявлений)</div>
+        </div>
+        <div style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-color)' }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>{formatLastSync(data?.lastSyncAt || null, data?.lastSyncResult)}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Последняя синхронизация</div>
+        </div>
+      </div>
+    </div>
+  );
+}

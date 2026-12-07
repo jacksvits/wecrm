@@ -26,4 +26,5 @@ export const CRM_PLUGINS: { key: string; label: string }[] = [
   { key: 'tapo', label: 'Камеры Tapo' },
   { key: 'rss', label: 'Парсинг RSS' },
   { key: 'yandexMetrika', label: 'Яндекс.Метрика' },
+  { key: 'avito', label: 'Авито' },
 ];

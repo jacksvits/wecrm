@@ -1177,7 +1177,8 @@ CREATE TABLE public.price_types (
     is_retail boolean DEFAULT false NOT NULL,
     for_cashless boolean DEFAULT false NOT NULL,
     for_ozon boolean DEFAULT false NOT NULL,
-    for_wb boolean DEFAULT false NOT NULL
+    for_wb boolean DEFAULT false NOT NULL,
+    for_avito boolean DEFAULT false NOT NULL
     division text DEFAULT \'sale\'::text NOT NULL,
 );
 
@@ -1268,6 +1269,8 @@ CREATE TABLE public.products (
     subcategory text,
     sync_to_vk boolean DEFAULT false NOT NULL,
     vk_item_id integer,
+    sync_to_avito boolean DEFAULT false NOT NULL,
+    avito_item_id text,
     onec_id text,
     onec_synced_at timestamp(3) without time zone,
     category_id text,
@@ -2258,6 +2261,25 @@ CREATE TABLE public.vk_market_settings (
     stocks_interval_minutes integer DEFAULT 60 NOT NULL,
     last_sync_at timestamp without time zone,
     last_sync_result text
+);
+
+
+CREATE TABLE public.avito_settings (
+    id text NOT NULL,
+    client_id text NOT NULL,
+    client_secret text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    auto_sync boolean DEFAULT true NOT NULL,
+    products_mode character varying(20) DEFAULT 'to_avito'::character varying NOT NULL,
+    prices_mode character varying(20) DEFAULT 'to_avito'::character varying NOT NULL,
+    stocks_mode character varying(20) DEFAULT 'to_avito'::character varying NOT NULL,
+    products_interval_minutes integer DEFAULT 60 NOT NULL,
+    prices_interval_minutes integer DEFAULT 60 NOT NULL,
+    stocks_interval_minutes integer DEFAULT 60 NOT NULL,
+    last_sync_at timestamp(3) without time zone,
+    last_sync_result text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
 );
 
 
@@ -3991,6 +4013,13 @@ CREATE UNIQUE INDEX products_sku_key ON public.products USING btree (sku);
 --
 
 CREATE UNIQUE INDEX products_vk_item_id_key ON public.products USING btree (vk_item_id);
+
+
+--
+-- Name: products_avito_item_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX products_avito_item_id_key ON public.products USING btree (avito_item_id);
 
 
 --
@@ -5788,3 +5817,4 @@ INSERT INTO public._prisma_migrations VALUES ('42d9aff5-78a8-4c45-a6f2-b3ebfd899
 INSERT INTO public._prisma_migrations VALUES ('39bbb417-41d9-4602-8fba-2fc7f204e368', '74cc09ef8b775426d50f2c61fdc926f1369e2093e7b823fe7a690a6c4ac7f265', '2026-12-05 23:00:00.000000+00', '20261205230000_product_analogs', NULL, NULL, '2026-12-05 23:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('b0e20ca1-99a2-4a47-957f-581a33707312', '9dd7d9a224f9932c55e3de81c0a6afe24262c5d994dfdb0fb8154f0811e5f992', '2026-12-06 09:00:00.000000+00', '20261206090000_assembly_history', NULL, NULL, '2026-12-06 09:00:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('b24c2dee-ee0c-486f-9e00-d1c18790cc0d', '912375a7e6beef3f3eb52978afd83447202f89c47b58001081033ab1617d8ada', '2026-12-06 11:00:00.000000+00', '20261206110000_assembly_warehouse_to', NULL, NULL, '2026-12-06 11:00:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8c3f5a1d-2e7b-4c8a-9d1e-6b0a4f5c7d2e', 'e0e61cb33aad4bc146153ec951289bcedeb8b9b7c20454a57e356c66990e7f12', '2026-12-07 12:30:00.000000+00', '20261207123000_avito_settings', NULL, NULL, '2026-12-07 12:30:00.000000+00', 1);

@@ -1661,6 +1661,10 @@ model Product {
   // nmID карточки товара в WB
   wbProductId   BigInt?   @map("wb_product_id")
   wbSyncedAt    DateTime? @map("wb_synced_at")
+  // «Авито»: выгружать позицию на Авито (плагин «Авито»)
+  syncToAvito   Boolean   @default(false) @map("sync_to_avito")
+  // id объявления товара на Авито
+  avitoItemId   String?   @unique @map("avito_item_id")
   onecId      String?  @unique @map("onec_id")
   onecSyncedAt DateTime? @map("onec_synced_at")
   isActive    Boolean  @default(true) @map("is_active")
@@ -1900,6 +1904,8 @@ model PriceType {
   forOzon   Boolean  @default(false) @map("for_ozon")
   // опция «WB»: активный вид цен с этим флагом используется при синхронизации с WB Seller
   forWb     Boolean  @default(false) @map("for_wb")
+  // опция «Авито»: активный вид цен с этим флагом используется при синхронизации с Авито
+  forAvito  Boolean  @default(false) @map("for_avito")
   createdAt DateTime @default(now()) @map("created_at")
 
   prices       ProductPrice[]
@@ -2839,4 +2845,27 @@ model SoundSettings {
   updatedAt  DateTime @updatedAt @map("updated_at")
 
   @@map("sound_settings")
+}
+
+// Настройки плагина «Авито»: подключение по API-ключам приложения (partner.avito.ru),
+// режимы и расписание авто-синхронизации, результат последней синхронизации.
+model AvitoSettings {
+  id                      String    @id @default(cuid())
+  clientId                String    @map("client_id")
+  clientSecret            String    @map("client_secret")
+  isActive                Boolean   @default(true) @map("is_active")
+  autoSync                Boolean   @default(true) @map("auto_sync")
+  // «В Авито» / «С Авито»; остатки — только «В Авито» (числовых остатков у Авито нет)
+  productsMode            String    @default("to_avito") @map("products_mode")
+  pricesMode              String    @default("to_avito") @map("prices_mode")
+  stocksMode              String    @default("to_avito") @map("stocks_mode")
+  productsIntervalMinutes Int       @default(60) @map("products_interval_minutes")
+  pricesIntervalMinutes   Int       @default(60) @map("prices_interval_minutes")
+  stocksIntervalMinutes   Int       @default(60) @map("stocks_interval_minutes")
+  lastSyncAt              DateTime? @map("last_sync_at")
+  lastSyncResult          String?   @map("last_sync_result")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  @@map("avito_settings")
 }

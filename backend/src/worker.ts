@@ -10,6 +10,7 @@ import { prisma } from './lib/prisma.js';
 import { runOneCSync } from './lib/onec-sync.js';
 import { syncProductsToOzon, syncPricesToOzon, syncPricesFromOzon, syncStocksToOzon, syncStocksFromOzon, importOzonProducts } from './lib/ozon.js';
 import { importMarketItems, syncProductsToVk, syncPricesToVk, syncPricesFromVk, syncStocksToVk } from './lib/vk-market.js';
+import { syncProductsToAvito, syncPricesToAvito, syncPricesFromAvito, syncStocksToAvito, importAvitoItems } from './lib/avito.js';
 import { syncProductsToWb, syncPricesToWb, syncPricesFromWb, syncStocksToWb, syncStocksFromWb, importWbProducts } from './lib/wb.js';
 import { listWorkerTenants, withTenant, TenantInfo } from './lib/tenant.js';
 import { runStatusAutoChange } from './lib/status-auto-change.js';
@@ -28,7 +29,7 @@ import { syncGoogleNews, isGoogleNewsSyncRunning } from './lib/google-news-sync.
  * глобальный `prisma` обращается к БД нужной организации.
  */
 
-type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; statusAutoTimer?: NodeJS.Timeout };
+type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; avitoProductsTimer?: NodeJS.Timeout; avitoPricesTimer?: NodeJS.Timeout; avitoStocksTimer?: NodeJS.Timeout; statusAutoTimer?: NodeJS.Timeout };
 
 /** Интервал проверки «Авто смены» статусов */
 const STATUS_AUTO_CHANGE_MS = 60_000;
@@ -56,6 +57,9 @@ function stopBag(key: string, bag: TimerBag) {
   if (bag.wbProductsTimer) clearInterval(bag.wbProductsTimer);
   if (bag.wbPricesTimer) clearInterval(bag.wbPricesTimer);
   if (bag.wbStocksTimer) clearInterval(bag.wbStocksTimer);
+  if (bag.avitoProductsTimer) clearInterval(bag.avitoProductsTimer);
+  if (bag.avitoPricesTimer) clearInterval(bag.avitoPricesTimer);
+  if (bag.avitoStocksTimer) clearInterval(bag.avitoStocksTimer);
   if (bag.statusAutoTimer) clearInterval(bag.statusAutoTimer);
   instances.delete(key);
   console.log(`[Worker] Воркеры остановлены для tenant ${key}`);
@@ -262,6 +266,45 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     if (bag.vkProductsTimer) { clearInterval(bag.vkProductsTimer); bag.vkProductsTimer = undefined; }
     if (bag.vkPricesTimer) { clearInterval(bag.vkPricesTimer); bag.vkPricesTimer = undefined; }
     if (bag.vkStocksTimer) { clearInterval(bag.vkStocksTimer); bag.vkStocksTimer = undefined; }
+  }
+
+  // --- Авито: три независимые задачи (товары, цены, остатки) по своим расписаниям ---
+  // Подключение по API-ключам приложения (client_credentials), без пользовательского токена.
+  const avitoSettings = await prisma.avitoSettings.findFirst();
+  if (avitoSettings?.isActive && avitoSettings.autoSync) {
+    const runAvitoJob = (kind: 'products' | 'prices' | 'stocks', job: () => Promise<unknown>) => async () => {
+      try {
+        const summary = await job();
+        console.log(`[Worker] Avito ${kind} sync done (${key}):`, JSON.stringify(summary).slice(0, 250));
+      } catch (e: any) {
+        console.error(`[Worker] Avito ${kind} sync error (${key}):`, e.message);
+      }
+    };
+    const avitoJobFor = (kind: 'products' | 'prices' | 'stocks') =>
+      kind === 'products'
+        ? (avitoSettings.productsMode === 'from_avito' ? () => importAvitoItems() : () => syncProductsToAvito())
+        : kind === 'prices'
+          ? (avitoSettings.pricesMode === 'from_avito' ? () => syncPricesFromAvito() : () => syncPricesToAvito())
+          : () => syncStocksToAvito();
+    const avitoIntervalFor = (kind: 'products' | 'prices' | 'stocks') =>
+      Math.max(5, (kind === 'products' ? avitoSettings.productsIntervalMinutes : kind === 'prices' ? avitoSettings.pricesIntervalMinutes : avitoSettings.stocksIntervalMinutes) || 60) * 60 * 1000;
+
+    if (!bag.avitoProductsTimer) {
+      bag.avitoProductsTimer = setInterval(runAvitoJob('products', avitoJobFor('products')), avitoIntervalFor('products'));
+      console.log(`[Worker] Avito products sync scheduled every ${avitoIntervalFor('products') / 60000} min, mode=${avitoSettings.productsMode} (${key})`);
+    }
+    if (!bag.avitoPricesTimer) {
+      bag.avitoPricesTimer = setInterval(runAvitoJob('prices', avitoJobFor('prices')), avitoIntervalFor('prices'));
+      console.log(`[Worker] Avito prices sync scheduled every ${avitoIntervalFor('prices') / 60000} min, mode=${avitoSettings.pricesMode} (${key})`);
+    }
+    if (!bag.avitoStocksTimer) {
+      bag.avitoStocksTimer = setInterval(runAvitoJob('stocks', avitoJobFor('stocks')), avitoIntervalFor('stocks'));
+      console.log(`[Worker] Avito stocks sync scheduled every ${avitoIntervalFor('stocks') / 60000} min (${key})`);
+    }
+  } else {
+    if (bag.avitoProductsTimer) { clearInterval(bag.avitoProductsTimer); bag.avitoProductsTimer = undefined; }
+    if (bag.avitoPricesTimer) { clearInterval(bag.avitoPricesTimer); bag.avitoPricesTimer = undefined; }
+    if (bag.avitoStocksTimer) { clearInterval(bag.avitoStocksTimer); bag.avitoStocksTimer = undefined; }
   }
 
   // --- WB Seller sync: три независимые задачи (товары, цены, остатки) по своим расписаниям ---
