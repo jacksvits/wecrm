@@ -137,7 +137,6 @@ app.use(cors({
 // Мультитенантность: определяем организацию по поддомену (Host) до всех /api-роутов
 app.use('/avito-feed', tenantMiddleware);
 app.use('/avito-feed', avitoFeedRoutes);
-app.use('/api/avito-messages-settings', avitoMessagesSettingsRoutes);
 app.use('/api', tenantMiddleware);
 // Отключить кэширование для всех API-ответов
 app.use('/api', (_req, res, next) => {
@@ -306,6 +305,7 @@ app.use('/api/vk', vkCommunityRoutes);
 app.use('/api/vk-auth-settings', vkAuthSettingsRoutes);
 app.use('/api/vk-market-settings', vkMarketSettingsRoutes);
 app.use('/api/avito-settings', avitoSettingsRoutes);
+app.use('/api/avito-messages-settings', avitoMessagesSettingsRoutes);
 app.use('/api/rss-settings', rssSettingsRoutes);
 app.use('/api/yandex-metrika', yandexMetrikaRoutes);
 app.use('/api/vk-community-settings', vkCommunitySettingsRoutes);
