@@ -25,7 +25,7 @@ router.get('/oauth/start', async (req, res) => {
     const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     if (!s?.clientId) return res.status(400).json({ error: 'Сначала сохраните Client ID' });
     // Фиксированный redirect — должен ТОЧНО совпадать с Redirect URI в настройках приложения (partner.avito.ru)
-    const redirect = 'https://stihlpsk.ru/api/avito-settings/oauth/callback';
+    const redirect = 'https://stihlpsk.welans.cc/api/avito-settings/oauth/callback';
     const state = crypto.randomBytes(16).toString('hex');
     oauthStates.set(state, Date.now());
     // scope не передаём: Авито выдаст токен с правами приложения (scope с пробелами ломает страницу входа)
@@ -46,7 +46,7 @@ router.get('/oauth/callback', async (req, res) => {
     }
     const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     if (!s) return res.redirect('/?avito_oauth=error');
-    const redirect = 'https://stihlpsk.ru/api/avito-settings/oauth/callback';
+    const redirect = 'https://stihlpsk.welans.cc/api/avito-settings/oauth/callback';
     const tokenRes = await fetch('https://api.avito.ru/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -132,6 +132,7 @@ router.get('/', async (req, res) => {
       productsSynced: synced,
       feedUrl: settings?.feedToken ? `${proto}://${host}/avito-feed/${settings.feedToken}` : '',
       hasUserToken: !!settings?.userAccessToken,
+      oauthRedirect: 'https://stihlpsk.welans.cc/api/avito-settings/oauth/callback',
       account,
     });
   } catch (err: any) {
