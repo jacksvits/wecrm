@@ -164,13 +164,13 @@ export default function AvitoSettings() {
   };
 
   const runExport = async () => {
-    if (!confirm('Выгрузить все позиции с отметкой «Авито» в кабинет Авито?')) return;
+    if (!confirm('Обновить XML-фид и цены привязанных объявлений? Создание/снятие объявлений выполняет Автозагрузка Авито по расписанию.')) return;
     setExporting(true);
     setError(null);
     setSuccess(null);
     try {
       const r: any = await api.avitoSettings.export();
-      setSuccess(`Экспорт завершён: создано ${r.created ?? 0}, обновлено ${r.updated ?? 0}, ошибок ${r.failed ?? 0}`);
+      setSuccess(`Готово: в фиде ${r.feedProducts ?? 0} позиций, цен обновлено ${r.priced ?? 0}, ошибок ${r.failed ?? 0}`);
       const d: any = await api.avitoSettings.get();
       setData(d);
     } catch (e: any) {
@@ -190,7 +190,7 @@ export default function AvitoSettings() {
           Выгрузка товаров и услуг из витрины на Авито: объявления, цены, скрытие позиций без остатков, импорт объявлений в CRM.
         API-ключи берутся в кабинете partner.avito.ru → «Создать приложение» (тип «Веб-приложение»), нужны Client ID и Client Secret.
         Авторизация по схеме client_credentials — пользовательский токен не требуется.
-        Объявления создаются как черновики: обязательные параметры категории (категория, локация) Авито вернёт ошибкой валидации — их можно дополнить в кабинете Авито или расширить тело выгрузки.
+        Выкладка объявлений у Авито выполняется через Автозагрузку: CRM отдаёт XML-фид по ссылке ниже, а Авито забирает его по расписанию из кабинета и создаёт/обновляет/снимает с публикации объявления (в т.ч. при нулевом остатке). Цены привязанных объявлений обновляются напрямую через API — кнопки синхронизации ниже.
         Отметка товаров для выгрузки — флаг «Авито» в карточке товара или массовыми действиями в каталоге.
         Вид цен для выгрузки: отметьте нужный вид цен опцией «Авито» (иначе используется «Розничная» или последний по порядку).
       </div>
@@ -274,7 +274,7 @@ export default function AvitoSettings() {
       <div style={sectionTitle}>Действия</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button style={btnGhost} onClick={runImport} disabled={importing}>{importing ? 'Импорт…' : '⬇ Импорт из Авито'}</button>
-        <button style={btnGhost} onClick={runExport} disabled={exporting}>{exporting ? 'Экспорт…' : '⬆ Экспорт в Авито'}</button>
+        <button style={btnGhost} onClick={runExport} disabled={exporting}>{exporting ? 'Обновление…' : '⬆ Обновить фид и цены'}</button>
       </div>
 
       <div style={sectionTitle}>Статистика</div>

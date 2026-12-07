@@ -10,7 +10,7 @@ import { prisma } from './lib/prisma.js';
 import { runOneCSync } from './lib/onec-sync.js';
 import { syncProductsToOzon, syncPricesToOzon, syncPricesFromOzon, syncStocksToOzon, syncStocksFromOzon, importOzonProducts } from './lib/ozon.js';
 import { importMarketItems, syncProductsToVk, syncPricesToVk, syncPricesFromVk, syncStocksToVk } from './lib/vk-market.js';
-import { syncProductsToAvito, syncPricesToAvito, syncPricesFromAvito, syncStocksToAvito, importAvitoItems } from './lib/avito.js';
+import { syncProductsToAvito, syncPricesToAvito, syncPricesFromAvito, importAvitoItems } from './lib/avito.js';
 import { syncProductsToWb, syncPricesToWb, syncPricesFromWb, syncStocksToWb, syncStocksFromWb, importWbProducts } from './lib/wb.js';
 import { listWorkerTenants, withTenant, TenantInfo } from './lib/tenant.js';
 import { runStatusAutoChange } from './lib/status-auto-change.js';
@@ -285,7 +285,7 @@ async function syncTenant(t: TenantInfo): Promise<void> {
         ? (avitoSettings.productsMode === 'from_avito' ? () => importAvitoItems() : () => syncProductsToAvito())
         : kind === 'prices'
           ? (avitoSettings.pricesMode === 'from_avito' ? () => syncPricesFromAvito() : () => syncPricesToAvito())
-          : () => syncStocksToAvito();
+          : () => syncProductsToAvito(); // статус/остатки — через XML-фид Автозагрузки; задача обновляет фид
     const avitoIntervalFor = (kind: 'products' | 'prices' | 'stocks') =>
       Math.max(5, (kind === 'products' ? avitoSettings.productsIntervalMinutes : kind === 'prices' ? avitoSettings.pricesIntervalMinutes : avitoSettings.stocksIntervalMinutes) || 60) * 60 * 1000;
 

@@ -1,18 +1,36 @@
 // ===== Настройки плагина «Авито» =====
-// Структура — по образцу routes/vk-market-settings.ts.
+// Публичный XML-фид для Автозагрузки: /api/avito-settings/feed/{feedToken} — БЕЗ авторизации
+// (его забирает сервер Авито). Все остальные роуты — авторизация + adminOnly.
 import { Router } from 'express';
+import crypto from 'crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import {
   syncProductsToAvito,
   syncPricesToAvito,
-  syncStocksToAvito,
   syncPricesFromAvito,
   importAvitoItems,
+  buildAvitoFeed,
 } from '../lib/avito.js';
 
 const router = Router();
+
+// --- Автозагрузка: XML-фид по секретному токену (публичный) ---
+router.get('/feed/:token', async (req, res) => {
+  try {
+    const settings = await prisma.avitoSettings.findFirst({
+      where: { feedToken: String(req.params.token || '') },
+    });
+    if (!settings?.feedToken) return res.status(404).send('not found');
+    const xml = await buildAvitoFeed();
+    res.setHeader('Content-Type', 'text/xml; charset=utf-8');
+    res.send(xml);
+  } catch (err: any) {
+    console.error('[avito-feed] error:', err.message);
+    res.status(500).send('error');
+  }
+});
 
 router.use(authMiddleware);
 const adminOnly = (req: AuthRequest, res: any, next: any) => {
@@ -27,7 +45,6 @@ const settingsSchema = z.object({
   clientSecret: z.string().max(500).optional(),
   isActive: z.boolean().optional(),
   autoSync: z.boolean().optional(),
-  // «В Авито» / «С Авито»; остатки — только «В Авито» (числовых остатков у Авито нет)
   productsMode: z.enum(['to_avito', 'from_avito']).optional(),
   pricesMode: z.enum(['to_avito', 'from_avito']).optional(),
   stocksMode: z.enum(['to_avito']).optional(),
@@ -37,13 +54,15 @@ const settingsSchema = z.object({
 });
 
 // GET /api/avito-settings — текущие настройки (без секрета: только флаг его наличия)
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   try {
     const settings = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     const [flagged, synced] = await Promise.all([
       prisma.product.count({ where: { syncToAvito: true } }),
       prisma.product.count({ where: { avitoItemId: { not: null } } }),
     ]);
+    const proto = (req as any).protocol || 'https';
+    const host = (req as any).get?.('host') || 'welans.cc';
     res.json({
       hasClientSecret: !!settings?.clientSecret,
       clientId: settings?.clientId || '',
@@ -59,6 +78,7 @@ router.get('/', async (_req, res) => {
       lastSyncResult: settings?.lastSyncResult ? (() => { try { return JSON.parse(settings.lastSyncResult!); } catch { return settings.lastSyncResult; } })() : null,
       productsFlagged: flagged,
       productsSynced: synced,
+      feedUrl: settings?.feedToken ? `${proto}://${host}/api/avito-settings/feed/${settings.feedToken}` : '',
     });
   } catch (err: any) {
     console.error('[avito-settings] GET error:', err.message);
@@ -85,10 +105,17 @@ router.post('/', adminOnly, async (req, res) => {
     if (parsed.data.pricesIntervalMinutes !== undefined) data.pricesIntervalMinutes = parsed.data.pricesIntervalMinutes;
     if (parsed.data.stocksIntervalMinutes !== undefined) data.stocksIntervalMinutes = parsed.data.stocksIntervalMinutes;
     if (!Object.keys(data).length) return res.status(400).json({ error: 'Нечего сохранять' });
-    const existing = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
-    const settings = existing
-      ? await prisma.avitoSettings.update({ where: { id: existing.id }, data })
+    let settings = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+    settings = settings
+      ? await prisma.avitoSettings.update({ where: { id: settings.id }, data })
       : await prisma.avitoSettings.create({ data });
+    // токен фида генерируем при первом сохранении
+    if (!settings.feedToken) {
+      settings = await prisma.avitoSettings.update({
+        where: { id: settings.id },
+        data: { feedToken: crypto.randomBytes(24).toString('hex') },
+      });
+    }
     res.json({ ok: true, hasClientSecret: !!settings.clientSecret });
   } catch (err: any) {
     console.error('[avito-settings] POST error:', err.message);
@@ -107,7 +134,7 @@ router.post('/import', adminOnly, async (req, res) => {
   }
 });
 
-// POST /api/avito-settings/export — выгрузка всех отмеченных позиций в Авито (только админ)
+// POST /api/avito-settings/export — обновить фид + цены привязанных объявлений (только админ)
 router.post('/export', adminOnly, async (req, res) => {
   try {
     const result = await syncProductsToAvito();
@@ -128,17 +155,6 @@ router.post('/sync/prices', adminOnly, async (req, res) => {
     res.json(result);
   } catch (err: any) {
     console.error('[avito-settings] prices sync error:', err.message);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// POST /api/avito-settings/sync/stocks — скрытие/восстановление объявлений по остаткам (только админ)
-router.post('/sync/stocks', adminOnly, async (req, res) => {
-  try {
-    const result = await syncStocksToAvito();
-    res.json(result);
-  } catch (err: any) {
-    console.error('[avito-settings] stocks sync error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

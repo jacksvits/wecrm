@@ -2864,6 +2864,7 @@ model AvitoSettings {
   stocksIntervalMinutes   Int       @default(60) @map("stocks_interval_minutes")
   lastSyncAt              DateTime? @map("last_sync_at")
   lastSyncResult          String?   @map("last_sync_result")
+  feedToken               String?   @unique @map("feed_token") // секрет публичного URL XML-фида для Автозагрузки
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 

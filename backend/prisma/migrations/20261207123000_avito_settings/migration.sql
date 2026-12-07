@@ -29,3 +29,7 @@ ALTER TABLE "public"."products" ADD COLUMN "avito_item_id" TEXT;
 CREATE UNIQUE INDEX "products_avito_item_id_key" ON "public"."products"("avito_item_id");
 
 ALTER TABLE "public"."price_types" ADD COLUMN "for_avito" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_token" TEXT;
+
+-- CreateIndex
+CREATE UNIQUE INDEX "avito_settings_feed_token_key" ON "public"."avito_settings"("feed_token");

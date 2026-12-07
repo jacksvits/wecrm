@@ -1,29 +1,19 @@
-// ===== Плагин «Авито»: выгрузка товаров и услуг витрины на Авито (API core1) =====
-// Структура — по образцу lib/vk-market.ts: OAuth client_credentials, ретраи,
-// режимы синхронизации, запись результата в настройки плагина.
-import path from 'path';
-import { randomUUID } from 'crypto';
+// ===== Плагин «Авито»: выгрузка товаров и услуг витрины на Авито =====
+// Механика Авито: публичный API — только чтение объявлений + update_price.
+// Создание/обновление/снятие объявлений — через Автозагрузку (XML-фид):
+// CRM отдаёт XML по секретному URL, Авито забирает его по расписанию из кабинета.
+// Эндпоинты (проверены вручную 2026-12-07):
+//   GET  /core/v1/accounts/self                    — профиль (id аккаунта)
+//   GET  /core/v1/items?page=&per_page=            — список объявлений (импорт)
+//   GET  /core/v1/accounts/{id}/items/{item_id}    — одно объявление
+//   POST /core/v1/items/{item_id}/update_price     — смена цены
+// Создания/статуса через JSON-API у Авито нет.
 import { prisma } from './prisma.js';
 import { generateUniqueArticle } from './article.js';
-import { tenantUploadPrefix, uploadsRoot } from './tenant.js';
 
 const AVITO_TOKEN_URL = 'https://api.avito.ru/token';
-const AVITO_API = 'https://api.avito.ru/core1';
+const AVITO_API = 'https://api.avito.ru/core/v1';
 const SLEEP = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-interface AvitoSettings {
-  clientId: string;
-  clientSecret: string;
-}
-
-/** Настройки плагина «Авито» */
-export async function getAvitoSettings(): Promise<AvitoSettings | null> {
-  const settings = await prisma.avitoSettings.findFirst({
-    orderBy: { createdAt: 'asc' },
-  });
-  if (!settings?.clientId || !settings?.clientSecret) return null;
-  return { clientId: settings.clientId, clientSecret: settings.clientSecret };
-}
 
 // OAuth client_credentials: токен кэшируем в памяти процесса до expires_in - 300 с
 let tokenCache: { token: string; expiresAt: number } | null = null;
@@ -52,11 +42,7 @@ async function getAvitoToken(): Promise<string> {
   return tokenCache.token;
 }
 
-/**
- * Базовый вызов Авито API (core1).
- * Ретраи на 429/5xx (до 5 попыток, паузы 5/15/30/60 с); детерминированные
- * ошибки (400/401/403/404) — fail-fast с текстом ошибки Авито.
- */
+/** Базовый вызов Авито API (core/v1). Ретраи на 429/5xx; детерминированные — fail-fast. */
 async function avitoApi(method: string, apiPath: string, body?: any): Promise<any> {
   const token = await getAvitoToken();
   let lastErr: any = null;
@@ -76,12 +62,24 @@ async function avitoApi(method: string, apiPath: string, body?: any): Promise<an
     }
     const data: any = await res.json().catch(() => null);
     if (!res.ok) {
-      const msg = data?.error?.message || data?.message || data?.errors?.map((e: any) => e?.description || e?.message).join('; ') || '';
+      const msg = data?.error?.message || data?.message || data?.error?.meaning || '';
       throw new Error(`Авито ${method} ${apiPath}: HTTP ${res.status} ${msg}`.trim());
     }
     return data;
   }
   throw lastErr || new Error(`Авито: исчерпаны попытки (${method} ${apiPath})`);
+}
+
+// id аккаунта Авито (кэш в памяти)
+let accountIdCache: { id: string; expiresAt: number } | null = null;
+
+export async function getAvitoAccountId(): Promise<string> {
+  if (accountIdCache && accountIdCache.expiresAt > Date.now()) return accountIdCache.id;
+  const data = await avitoApi('GET', '/accounts/self');
+  const id: string = String(data?.id || '');
+  if (!id) throw new Error('Авито: не удалось определить id аккаунта (/core/v1/accounts/self)');
+  accountIdCache = { id, expiresAt: Date.now() + 24 * 3600 * 1000 };
+  return id;
 }
 
 /** Розничная цена позиции (для Авито): вид цен for_avito=true → 'retail' → max sortOrder */
@@ -97,23 +95,188 @@ async function getAvitoPrice(productId: string): Promise<number | null> {
   return price ? price.price : null;
 }
 
-/** Скачать файл по URL в локальное хранилище, вернуть dbPath (с tenant-префиксом) */
-async function downloadToUploads(url: string): Promise<string | null> {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const buffer = Buffer.from(await res.arrayBuffer());
-    const ext = path.extname(new URL(url).pathname).split('?')[0] || '.jpg';
-    const filename = `${randomUUID()}${ext}`;
-    const root = uploadsRoot();
-    if (!root) return null;
-    const fs = await import('fs');
-    if (!fs.existsSync(root)) fs.mkdirSync(root, { recursive: true });
-    fs.writeFileSync(path.join(root, filename), buffer);
-    return `${tenantUploadPrefix() || '/uploads'}/${filename}`;
-  } catch {
-    return null;
+function xmlEscape(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+function stripHtml(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Публичный URL XML-фида (Автозагрузка) для этого тенанта */
+export async function getAvitoFeedUrl(origin: string): Promise<string | null> {
+  const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+  if (!s?.feedToken) return null;
+  return `${origin}/api/avito-settings/feed/${s.feedToken}`;
+}
+
+/**
+ * XML-фид Автозагрузки (формат v3) по всем позициям с отметкой «Авито».
+ * Статус объявления: «Активно» / «Снято с публикации» (нулевой складской остаток).
+ * Id объявления = артикул позиции (стабилен между выгрузками).
+ * Категорию/адрес Авито подставит при первой публикации из кабинета —
+ * при необходимости их можно добавить сюда по образцу позиций из Автозагрузки.
+ */
+export async function buildAvitoFeed(): Promise<string> {
+  const products = await prisma.product.findMany({
+    where: { syncToAvito: true, isActive: true },
+    include: {
+      images: { orderBy: { sortOrder: 'asc' }, take: 10 },
+      stocks: true,
+    },
+    orderBy: { article: 'asc' },
+  });
+
+  const ads: string[] = [];
+  for (const product of products) {
+    const price = await getAvitoPrice(product.id);
+    const inStock = (product.stocks || []).reduce((sum: number, s: any) => sum + (s.quantity || 0), 0) > 0;
+    const adStatus = inStock ? 'Активно' : 'Снято с публикации';
+    const title = xmlEscape((product.name || '').slice(0, 50));
+    const description = xmlEscape(stripHtml(product.description || `Товар «${product.name}». Артикул: ${product.article}`).slice(0, 3000));
+    const images = (product.images || [])
+      .map((img: any) => img?.url || '')
+      .filter(Boolean)
+      .slice(0, 10)
+      .map((u: string) => `      <Image url="${xmlEscape(u.startsWith('http') ? u : `https://welans.cc${u}`)}"/>`)
+      .join('\n');
+    ads.push(`    <Ad status="${adStatus}">
+      <Id>${xmlEscape(product.article)}</Id>
+      <Title>${title}</Title>
+      <Description>${description}</Description>
+${price != null && price > 0 ? `      <Price currency="RUB">${Math.round(price)}</Price>\n` : ''}${images ? `      <Images>\n${images}\n      </Images>\n` : ''}    </Ad>`);
   }
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<Ads formatVersion="3" target="Avito.ru">
+${ads.join('\n')}
+</Ads>
+`;
+}
+
+export interface SyncSummary {
+  feedProducts: number;
+  priced: number;
+  failed: number;
+  errors: string[];
+}
+
+/** «Экспорт в Авито»: пересобрать фид + выгрузить цены уже привязанных объявлений */
+export async function syncProductsToAvito(): Promise<SyncSummary> {
+  await getAvitoToken(); // проверка подключения
+  const summary: SyncSummary = { feedProducts: 0, priced: 0, failed: 0, errors: [] };
+
+  const products = await prisma.product.findMany({
+    where: { syncToAvito: true, isActive: true },
+    orderBy: { name: 'asc' },
+  });
+  summary.feedProducts = products.length;
+
+  // цены по уже выгруженным (фид забрать Авито по расписанию из кабинета)
+  const linked = products.filter((p: any) => p.avitoItemId);
+  for (const product of linked) {
+    try {
+      const price = await getAvitoPrice(product.id);
+      if (price == null || price <= 0) continue;
+      await avitoApi('POST', `/items/${product.avitoItemId}/update_price`, { price: Math.round(price) });
+      summary.priced++;
+    } catch (err: any) {
+      summary.failed++;
+      summary.errors.push(`${product.name}: ${err.message}`);
+    }
+    await SLEEP(400);
+  }
+  await recordSyncResult({ kind: 'export-to-avito', ...summary, hint: 'Создание/обновление объявлений выполняет Автозагрузка по XML-фиду из настроек плагина' });
+  return summary;
+}
+
+/** Записать результат последней синхронизации в настройки плагина */
+async function recordSyncResult(summary: Record<string, unknown>): Promise<void> {
+  try {
+    const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+    if (!s) return;
+    await prisma.avitoSettings.update({
+      where: { id: s.id },
+      data: { lastSyncAt: new Date(), lastSyncResult: JSON.stringify(summary) },
+    });
+  } catch (err) {
+    console.error('[Avito] recordSyncResult failed:', err);
+  }
+}
+
+export interface PricesSyncSummary { updated: number; failed: number; errors: string[] }
+
+/** «В Авито»: выгрузить розничные цены привязанных объявлений */
+export async function syncPricesToAvito(): Promise<PricesSyncSummary> {
+  await getAvitoToken();
+  const summary: PricesSyncSummary = { updated: 0, failed: 0, errors: [] };
+
+  const products = await prisma.product.findMany({
+    where: { syncToAvito: true, isActive: true, avitoItemId: { not: null } },
+    orderBy: { name: 'asc' },
+  });
+
+  for (const product of products) {
+    try {
+      const price = await getAvitoPrice(product.id);
+      if (price == null) { summary.failed++; summary.errors.push(`${product.name}: нет розничной цены`); continue; }
+      await avitoApi('POST', `/items/${product.avitoItemId}/update_price`, { price: Math.round(price) });
+      summary.updated++;
+    } catch (err: any) {
+      summary.failed++;
+      summary.errors.push(`${product.name}: ${err.message}`);
+    }
+    await SLEEP(400);
+  }
+  await recordSyncResult({ kind: 'prices-to-avito', ...summary });
+  return summary;
+}
+
+/** «С Авито»: прочитать цены объявлений и записать в CRM (розничный вид цен) */
+export async function syncPricesFromAvito(): Promise<PricesSyncSummary> {
+  await getAvitoToken();
+  const summary: PricesSyncSummary = { updated: 0, failed: 0, errors: [] };
+
+  const flaggedRows = await prisma.$queryRawUnsafe(`SELECT id FROM price_types WHERE for_avito = true AND is_active = true LIMIT 1`) as any[];
+  let retailType = flaggedRows[0] ? { id: flaggedRows[0].id } : null;
+  if (!retailType) retailType = await prisma.priceType.findFirst({ where: { name: 'retail', isActive: true } });
+  if (!retailType) retailType = await prisma.priceType.findFirst({ where: { isActive: true }, orderBy: { sortOrder: 'desc' } });
+  if (!retailType) throw new Error('Нет ни одного вида цен — создайте вид цен для записи цен из Авито');
+
+  const products = await prisma.product.findMany({
+    where: { avitoItemId: { not: null } },
+    orderBy: { name: 'asc' },
+  });
+  const accountId = await getAvitoAccountId();
+
+  for (const product of products) {
+    try {
+      const item = await avitoApi('GET', `/accounts/${accountId}/items/${product.avitoItemId}`);
+      const price = Number(item?.price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      await prisma.productPrice.upsert({
+        where: { productId_priceTypeId: { productId: product.id, priceTypeId: retailType.id } },
+        update: { price },
+        create: { productId: product.id, priceTypeId: retailType.id, price },
+      });
+      summary.updated++;
+    } catch (err: any) {
+      summary.failed++;
+      summary.errors.push(`${product.name}: ${err.message}`);
+    }
+    await SLEEP(400);
+  }
+  await recordSyncResult({ kind: 'prices-from-avito', ...summary });
+  return summary;
 }
 
 export interface ImportSummary {
@@ -123,27 +286,21 @@ export interface ImportSummary {
   errors: string[];
 }
 
-/**
- * Импорт всех объявлений Авито в проект (первый импорт).
- * Существующие позиции (по avitoItemId или точному совпадению названия) привязываются, не дублируются.
- */
+/** «Импорт из Авито»: список объявлений → привязка к позициям CRM */
 export async function importAvitoItems(): Promise<ImportSummary> {
-  const settings = await getAvitoSettings();
-  if (!settings) throw new Error('Авито не подключён: укажите Client ID и Client Secret (Настройки → Авито)');
+  await getAvitoToken();
   const summary: ImportSummary = { created: 0, linked: 0, skipped: 0, errors: [] };
 
-  // GET /items/ отдаёт ресурсы постранично (page/per_page); выкачиваем до 20 страниц
   const allItems: any[] = [];
-  for (let page = 1; page <= 20; page++) {
-    const data = await avitoApi('GET', `/items/?page=${page}&per_page=100`);
+  for (let page = 1; page <= 40; page++) {
+    const data = await avitoApi('GET', `/items?page=${page}&per_page=100`);
     const items = data?.resources || [];
     allItems.push(...items);
-    const total = data?.pagination?.total_pages || page;
-    if (page >= total || items.length === 0) break;
+    const totalPages = data?.meta?.last_page || data?.meta?.total_pages || page;
+    if (page >= totalPages || items.length === 0) break;
     await SLEEP(400);
   }
 
-  // Розничный вид цен (создаём привязку цен, если найден)
   const flaggedRows = await prisma.$queryRawUnsafe(`SELECT id FROM price_types WHERE for_avito = true AND is_active = true LIMIT 1`) as any[];
   let retailType = flaggedRows[0] ? { id: flaggedRows[0].id } : null;
   if (!retailType) retailType = await prisma.priceType.findFirst({ where: { name: 'retail', isActive: true } });
@@ -155,14 +312,12 @@ export async function importAvitoItems(): Promise<ImportSummary> {
       const title: string = (item.title || '').trim();
       if (!avitoId || !title) { summary.skipped++; continue; }
 
-      // уже привязана?
       const byAvito = await prisma.product.findFirst({ where: { avitoItemId: avitoId } });
       if (byAvito) {
         await prisma.product.update({ where: { id: byAvito.id }, data: { syncToAvito: true } });
         summary.linked++;
         continue;
       }
-      // совпадение по названию?
       const byName = await prisma.product.findFirst({ where: { name: title } });
       if (byName) {
         await prisma.product.update({ where: { id: byName.id }, data: { avitoItemId: avitoId, syncToAvito: true } });
@@ -170,7 +325,7 @@ export async function importAvitoItems(): Promise<ImportSummary> {
         continue;
       }
 
-      const description: string = item.description || '';
+      const description: string = stripHtml(item.description || '');
       const priceAmount: number = Number(item.price) || 0;
 
       const product = await prisma.product.create({
@@ -191,232 +346,12 @@ export async function importAvitoItems(): Promise<ImportSummary> {
           data: { productId: product.id, priceTypeId: retailType.id, price: priceAmount },
         });
       }
-
-      // фото: первое → изображение позиции
-      const photoUrl: string | undefined = Array.isArray(item.photos) && item.photos.length
-        ? (item.photos[0]['140x105'] || item.photos[0]['640x480'] || item.photos[0].self)
-        : undefined;
-      if (photoUrl) {
-        const dbPath = await downloadToUploads(photoUrl);
-        if (dbPath) {
-          const filename = dbPath.split('/').pop()!;
-          const firstUser = await prisma.user.findFirst({ orderBy: { createdAt: 'asc' } });
-          const attachment = await prisma.fileAttachment.create({
-            data: {
-              entityType: 'product',
-              entityId: product.id,
-              filename,
-              originalName: filename,
-              mimeType: 'image/jpeg',
-              size: 0,
-              path: dbPath,
-              authorId: firstUser?.id || '',
-            },
-          });
-          await prisma.productImage.create({
-            data: { productId: product.id, attachmentId: attachment.id, url: dbPath, sortOrder: 0 },
-          });
-        }
-      }
       summary.created++;
     } catch (err: any) {
       summary.errors.push(`${item.title || item.id}: ${err.message}`);
     }
-    await SLEEP(400);
   }
   await recordSyncResult({ kind: 'import', ...summary });
   return summary;
 }
 
-export interface SyncSummary {
-  created: number;
-  updated: number;
-  failed: number;
-  errors: string[];
-}
-
-/** «Мёртвая» привязка: объявления нет на Авито (удалено или отклонено модерацией) */
-function isAvitoItemNotFound(err: any): boolean {
-  return /HTTP 404/.test(err?.message || '');
-}
-
-/**
- * Выгрузить все позиции с отметкой «Авито» в кабинет Авито.
- * Тело объявления минимально необходимое: Авито вернёт детальные ошибки
- * валидации по обязательным полям (категория, локация) — они показываются как есть.
- */
-export async function syncProductsToAvito(): Promise<SyncSummary> {
-  const settings = await getAvitoSettings();
-  if (!settings) throw new Error('Авито не подключён: укажите Client ID и Client Secret (Настройки → Авито)');
-  const summary: SyncSummary = { created: 0, updated: 0, failed: 0, errors: [] };
-
-  const products = await prisma.product.findMany({
-    where: { syncToAvito: true, isActive: true },
-    include: { images: { orderBy: { sortOrder: 'asc' }, take: 1 } },
-    orderBy: { name: 'asc' },
-  });
-
-  for (const product of products) {
-    try {
-      const price = await getAvitoPrice(product.id);
-      const description = (product.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-        || `Товар «${product.name}». Артикул: ${product.article}`;
-      const body: any = {
-        title: product.name.slice(0, 50),
-        description: description.slice(0, 3000),
-      };
-      if (price != null && price > 0) body.price = Math.round(price);
-
-      if (product.avitoItemId) {
-        try {
-          await avitoApi('PATCH', `/items/${product.avitoItemId}/`, body);
-          summary.updated++;
-        } catch (err: any) {
-          // HTTP 404: объявление удалено на Авито — снимаем привязку и пересоздаём
-          if (!isAvitoItemNotFound(err)) throw err;
-          await prisma.product.update({ where: { id: product.id }, data: { avitoItemId: null } });
-          const created = await avitoApi('POST', '/items/', body);
-          const newId = created?.id;
-          if (newId) {
-            await prisma.product.update({ where: { id: product.id }, data: { avitoItemId: String(newId) } });
-          }
-          summary.created++;
-        }
-      } else {
-        const created = await avitoApi('POST', '/items/', body);
-        const newId = created?.id;
-        if (newId) {
-          await prisma.product.update({ where: { id: product.id }, data: { avitoItemId: String(newId) } });
-        }
-        summary.created++;
-      }
-    } catch (err: any) {
-      summary.failed++;
-      summary.errors.push(`${product.name}: ${err.message}`);
-    }
-    // пауза между объявлениями — у Авито лимит ~3 запроса/сек
-    await SLEEP(400);
-  }
-  await recordSyncResult({ kind: 'products-to-avito', ...summary });
-  return summary;
-}
-
-/** Записать результат последней синхронизации в настройки плагина */
-async function recordSyncResult(summary: Record<string, unknown>): Promise<void> {
-  try {
-    const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
-    if (!s) return;
-    await prisma.avitoSettings.update({
-      where: { id: s.id },
-      data: { lastSyncAt: new Date(), lastSyncResult: JSON.stringify(summary) },
-    });
-  } catch (err) {
-    console.error('[Avito] recordSyncResult failed:', err);
-  }
-}
-
-export interface PricesSyncSummary { updated: number; failed: number; errors: string[] }
-
-/** «В Авито»: выгрузить розничные цены товаров с отметкой «Авито» */
-export async function syncPricesToAvito(): Promise<PricesSyncSummary> {
-  const settings = await getAvitoSettings();
-  if (!settings) throw new Error('Авито не подключён: укажите Client ID и Client Secret (Настройки → Авито)');
-  const summary: PricesSyncSummary = { updated: 0, failed: 0, errors: [] };
-
-  const products = await prisma.product.findMany({
-    where: { syncToAvito: true, isActive: true, avitoItemId: { not: null } },
-    orderBy: { name: 'asc' },
-  });
-
-  for (const product of products) {
-    try {
-      const price = await getAvitoPrice(product.id);
-      if (price == null) { summary.failed++; summary.errors.push(`${product.name}: нет розничной цены`); continue; }
-      await avitoApi('PATCH', `/items/${product.avitoItemId}/`, { price: Math.round(price) });
-      summary.updated++;
-    } catch (err: any) {
-      summary.failed++;
-      summary.errors.push(`${product.name}: ${err.message}`);
-    }
-    await SLEEP(400);
-  }
-  await recordSyncResult({ kind: 'prices-to-avito', ...summary });
-  return summary;
-}
-
-/** «В Авито»: скрывать объявления без складского остатка, восстанавливать при появлении */
-export async function syncStocksToAvito(): Promise<PricesSyncSummary> {
-  const settings = await getAvitoSettings();
-  if (!settings) throw new Error('Авито не подключён: укажите Client ID и Client Secret (Настройки → Авито)');
-  const summary: PricesSyncSummary = { updated: 0, failed: 0, errors: [] };
-
-  const products = await prisma.product.findMany({
-    where: { syncToAvito: true, isActive: true, avitoItemId: { not: null } },
-    include: { stocks: true },
-    orderBy: { name: 'asc' },
-  });
-
-  for (const product of products) {
-    try {
-      const inStock = (product.stocks || []).reduce((sum: number, s: any) => sum + (s.quantity || 0), 0) > 0;
-      // статус объявления: активно → скрыть, неактивно → восстановить
-      const item = await avitoApi('GET', `/items/${product.avitoItemId}/`).catch((e: any) => {
-        if (isAvitoItemNotFound(e)) return null;
-        throw e;
-      });
-      if (!item) continue; // объявление удалено на стороне Авито — пересоздаст sync товаров
-      const status: string = item.status || '';
-      if (!inStock && status === 'active') {
-        await avitoApi('POST', `/items/${product.avitoItemId}/deactivate`);
-        summary.updated++;
-      } else if (inStock && (status === 'inactive' || status === 'blocked_by_limit')) {
-        await avitoApi('POST', `/items/${product.avitoItemId}/activate`);
-        summary.updated++;
-      }
-    } catch (err: any) {
-      summary.failed++;
-      summary.errors.push(`${product.name}: ${err.message}`);
-    }
-    await SLEEP(400);
-  }
-  await recordSyncResult({ kind: 'stocks-to-avito', ...summary });
-  return summary;
-}
-
-/** «С Авито»: прочитать цены из объявлений и записать в CRM (розничный вид цен) */
-export async function syncPricesFromAvito(): Promise<PricesSyncSummary> {
-  const settings = await getAvitoSettings();
-  if (!settings) throw new Error('Авито не подключён: укажите Client ID и Client Secret (Настройки → Авито)');
-  const summary: PricesSyncSummary = { updated: 0, failed: 0, errors: [] };
-
-  const flaggedRows = await prisma.$queryRawUnsafe(`SELECT id FROM price_types WHERE for_avito = true AND is_active = true LIMIT 1`) as any[];
-  let retailType = flaggedRows[0] ? { id: flaggedRows[0].id } : null;
-  if (!retailType) retailType = await prisma.priceType.findFirst({ where: { name: 'retail', isActive: true } });
-  if (!retailType) retailType = await prisma.priceType.findFirst({ where: { isActive: true }, orderBy: { sortOrder: 'desc' } });
-  if (!retailType) throw new Error('Нет ни одного вида цен — создайте вид цен для записи цен из Авито');
-
-  const products = await prisma.product.findMany({
-    where: { avitoItemId: { not: null } },
-    orderBy: { name: 'asc' },
-  });
-
-  for (const product of products) {
-    try {
-      const item = await avitoApi('GET', `/items/${product.avitoItemId}/`);
-      const price = Number(item?.price);
-      if (!Number.isFinite(price) || price <= 0) continue;
-      await prisma.productPrice.upsert({
-        where: { productId_priceTypeId: { productId: product.id, priceTypeId: retailType.id } },
-        update: { price },
-        create: { productId: product.id, priceTypeId: retailType.id, price },
-      });
-      summary.updated++;
-    } catch (err: any) {
-      summary.failed++;
-      summary.errors.push(`${product.name}: ${err.message}`);
-    }
-    await SLEEP(400);
-  }
-  await recordSyncResult({ kind: 'prices-from-avito', ...summary });
-  return summary;
-}
