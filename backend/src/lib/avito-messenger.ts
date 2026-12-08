@@ -165,7 +165,7 @@ export async function pollAvitoMessages(): Promise<{ chats: number; messages: nu
         orderBy: { createdAt: 'desc' },
       });
       let createdNew = false;
-      if (!task || task.isCompleted) {
+      if (!task || task.status === 'completed') {
         if (!authorId) {
           summary.errors.push('Нет пользователя для создания задачи (укажите исполнителя по умолчанию)');
           continue;

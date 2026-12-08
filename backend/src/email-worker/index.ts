@@ -171,10 +171,10 @@ export class EmailWorker {
       let windowStart = cursor.lastUid + 1;
       if (cursor.uidValidity !== status.uidValidity) {
         windowStart = maxUid + 1;
-        this.saveCursor(status.uidValidity ?? 0, maxUid);
+        this.saveCursor(Number(status.uidValidity ?? 0), maxUid);
       }
 
-      const unseenUids = ((await client.search({ unseen: true }, { uid: true })) as number[] | false) || [];
+      const unseenUids = ((await client.search({ not: { seen: true } }, { uid: true })) as number[] | false) || [];
       const windowUids: number[] = [];
       for (let u = windowStart; u <= maxUid; u++) windowUids.push(u);
       const uids = [...new Set([...unseenUids, ...windowUids])].sort((a, b) => a - b);
@@ -542,7 +542,7 @@ export class EmailWorker {
 
       // Двигаем курсор окна: эти UID на следующих тиках не трогаем.
       // Упавшие UID остались непрочитанными — их доберёт обычный поиск unseen
-      this.saveCursor(status.uidValidity ?? 0, maxUid);
+      this.saveCursor(Number(status.uidValidity ?? 0), maxUid);
     } finally {
       lock.release();
       await client.logout();

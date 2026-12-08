@@ -111,7 +111,10 @@ upstream wecrm_frontend { server 127.0.0.1:%s; }
   exit 1
 }
 check_prod() {
-  curl -fsS -m 10 -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/api/health 2>/dev/null | grep -q '"status":"ok"'     && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/ 2>/dev/null
+  # API: /api/auth/me без токена должен отдавать 401. В standby-режиме маршруты
+  # отвечают 404, а /api/health — 200, поэтому health для smoke-check не подходит.
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/api/auth/me 2>/dev/null)" = "401" ] \
+    && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/ 2>/dev/null
 }
 echo "Post-switch smoke check via nginx (10 попыток x 3s)..."
 OK=0
@@ -129,7 +132,9 @@ echo "Smoke check OK: prod отвечает на $TARGET"
 echo "Activating $TARGET (background loops on)..."
 TARGET_STANDBY=0 $T_CMD up -d backend
 for i in $(seq 1 90); do
-  curl -fsS "http://127.0.0.1:$T_BE_PORT/api/health" >/dev/null 2>&1 && break
+  # health — живость процесса; /api/auth/me = 401 — реально поднялись маршруты (не standby)
+  if curl -fsS "http://127.0.0.1:$T_BE_PORT/api/health" >/dev/null 2>&1 \
+    && [ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "http://127.0.0.1:$T_BE_PORT/api/auth/me" 2>/dev/null)" = "401" ]; then break; fi
   if [ "$i" = "90" ]; then echo "ERROR: activated backend not healthy — автоматический откат"; switch_back; fi
   sleep 2
 done

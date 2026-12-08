@@ -150,7 +150,7 @@ export async function buildAvitoFeed(): Promise<string> {
       .map((u: string) => `      <Image url="${xmlEscape(u.startsWith('http') ? u : `https://welans.cc${u}`)}"/>`)
       .join('\n');
     ads.push(`    <Ad status="${adStatus}">
-      <Id>${xmlEscape(product.article)}</Id>
+      <Id>${xmlEscape(product.article ?? '')}</Id>
       <Title>${title}</Title>
       <Description>${description}</Description>
 ${price != null && price > 0 ? `      <Price currency="RUB">${Math.round(price)}</Price>\n` : ''}${images ? `      <Images>\n${images}\n      </Images>\n` : ''}    </Ad>`);

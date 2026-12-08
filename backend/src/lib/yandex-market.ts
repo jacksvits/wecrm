@@ -313,8 +313,8 @@ export async function pollYandexMarketOrders(): Promise<{ orders: number; tasks:
           where: { id: task.id },
           data: {
             yandexMarketOrderStatus: status,
-            description: task.isCompleted ? task.description : description,
-            ...(status === 'DELIVERED' && !task.isCompleted ? { status: 'completed' } : {}),
+            description: task.status === 'completed' ? task.description : description,
+            ...(status === 'DELIVERED' && task.status !== 'completed' ? { status: 'completed' } : {}),
           },
         });
         await prisma.comment.create({

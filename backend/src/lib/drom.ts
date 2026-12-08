@@ -29,7 +29,7 @@ function dromAuth(apiKey: string): string {
 
 /** Цена для выгрузки: активный вид цен с флагом for_drom либо розничный */
 async function getDromPrice(productId: string, priceView: string): Promise<number | null> {
-  const prices = await prisma.price.findMany({ where: { productId }, include: { priceType: true } });
+  const prices = await prisma.productPrice.findMany({ where: { productId }, include: { priceType: true } });
   if (priceView === 'for_drom') {
     const p = prices.find((x: any) => x.priceType.isActive && x.priceType.forDrom);
     return p ? p.price : null;
