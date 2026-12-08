@@ -38,7 +38,7 @@ export function TaskCalendar({ onOpenTask }: Props) {
   const today = toISODate(new Date());
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [month, setMonth] = useState(() => new Date().getMonth() + 1);
-  const [mode, setMode] = useState<'month' | 'day'>('month');
+  const [mode, setMode] = useState<'month' | 'day' | 'brigades'>('month');
   const [date, setDate] = useState(today);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [statuses, setStatuses] = useState<Status[]>([]);
@@ -55,15 +55,25 @@ export function TaskCalendar({ onOpenTask }: Props) {
 
   const load = useCallback(() => {
     setLoading(true);
-    const from = `${year}-${String(month).padStart(2, '0')}-01`;
-    const lastDay = new Date(year, month, 0).getDate();
-    const to = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    let from: string;
+    let to: string;
+    if (mode === 'brigades') {
+      // Неделя с понедельника, содержащая выбранную дату
+      const [y0, m0, d0] = date.split('-').map(Number);
+      const dow = (new Date(y0, m0 - 1, d0).getDay() + 6) % 7;
+      from = toISODate(new Date(y0, m0 - 1, d0 - dow));
+      to = toISODate(new Date(y0, m0 - 1, d0 - dow + 6));
+    } else {
+      const lastDay = new Date(year, month, 0).getDate();
+      from = `${year}-${String(month).padStart(2, '0')}-01`;
+      to = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    }
     const params = new URLSearchParams({ dueFrom: from, dueTo: to, includeChildren: 'true', includeNoDue: 'true' });
     api.tasks.list(params.toString())
       .then((list) => setTasks(Array.isArray(list) ? list : []))
       .catch(() => setTasks([]))
       .finally(() => setLoading(false));
-  }, [year, month]);
+  }, [year, month, mode, date]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.statuses.list('task').then(setStatuses).catch(() => setStatuses([])); }, []);
@@ -193,7 +203,37 @@ export function TaskCalendar({ onOpenTask }: Props) {
     </div>
   ) : undefined;
 
-  return (
+    // ---------- недельная загрузка по исполнителям («бригады») ----------
+  const shiftWeek = (delta: number) => {
+    const [y, m, d] = date.split('-').map(Number);
+    setDate(toISODate(new Date(y, m - 1, d + 7 * delta)));
+  };
+  const weekDays = (() => {
+    const [y, m, d] = date.split('-').map(Number);
+    const dow = (new Date(y, m - 1, d).getDay() + 6) % 7; // неделя с понедельника
+    return Array.from({ length: 7 }, (_, i) => toISODate(new Date(y, m - 1, d - dow + i)));
+  })();
+  const WEEKDAY_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+  const todayIso = toISODate(new Date());
+  const brigades = (() => {
+    const map = new Map<string, { id: string; name: string }>();
+    tasks.filter(taskVisible).forEach((t) =>
+      (t.assignees || []).forEach((a: any) => {
+        const id = a.user?.id || a.userId;
+        const name = a.user?.name || a.name;
+        if (id && name && !map.has(id)) map.set(id, { id, name });
+      })
+    );
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  })();
+  const brigadeTasks = (userId: string, iso: string) =>
+    tasks.filter(
+      (t) => anchorOn(t, iso) !== null && taskVisible(t) &&
+        (t.assignees || []).some((a: any) => (a.user?.id || a.userId) === userId)
+    );
+  const cellStyle: any = { border: '1px solid var(--border-color)', padding: 6, fontSize: 12, verticalAlign: 'top', textAlign: 'center', color: 'var(--text-secondary)' };
+
+return (
     <div>
       {mode === 'month' && (
         <div>
@@ -202,11 +242,65 @@ export function TaskCalendar({ onOpenTask }: Props) {
             <div style={{ fontSize: 16, fontWeight: 600, minWidth: 140, textAlign: 'center' }}>{MONTH_NAMES[month - 1]} {year}</div>
             <button style={ghostBtn} onClick={() => shiftMonth(1)}>›</button>
             <button style={{ ...ghostBtn, fontSize: 13 }} onClick={() => { const n = new Date(); setYear(n.getFullYear()); setMonth(n.getMonth() + 1); }}>Сегодня</button>
+            <button style={{ ...ghostBtn, fontSize: 13 }} onClick={() => setMode('brigades')}>По бригадам</button>
             {loading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Загрузка...</span>}
           </div>
           <CalendarMonth year={year} month={month} onDayClick={openDay} compact={isMobile} renderDay={renderDay} />
           {noDueBlock}
           <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)' }}>Нажмите на дату, чтобы открыть временную шкалу дня.</div>
+        </div>
+      )}
+      {mode === 'brigades' && (
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
+            <button style={{ ...ghostBtn, fontSize: 13 }} onClick={() => setMode('month')}>← Месяц</button>
+            <button style={ghostBtn} onClick={() => shiftWeek(-1)}>‹</button>
+            <div style={{ fontSize: 16, fontWeight: 600, minWidth: 200, textAlign: 'center' }}>{fmtDay(weekDays[0])} — {fmtDay(weekDays[6])}</div>
+            <button style={ghostBtn} onClick={() => shiftWeek(1)}>›</button>
+            <button style={{ ...ghostBtn, fontSize: 13 }} onClick={() => setDate(todayIso)}>Сегодня</button>
+            {loading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Загрузка...</span>}
+          </div>
+          {brigades.length === 0 ? (
+            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, padding: 30, textAlign: 'center', color: 'var(--text-secondary)' }}>
+              На эту неделю нет задач с исполнителями.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...cellStyle, width: 170, textAlign: 'left', color: 'var(--text-secondary)' }}>Исполнитель</th>
+                    {weekDays.map((iso) => (
+                      <th key={iso} style={{ ...cellStyle, fontWeight: iso === todayIso ? 700 : 500, color: iso === todayIso ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                        {WEEKDAY_SHORT[new Date(iso).getDay()]} {iso.slice(8)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {brigades.map((u) => (
+                    <tr key={u.id}>
+                      <td style={{ ...cellStyle, textAlign: 'left', fontWeight: 500, color: 'var(--text-primary)' }}>{u.name}</td>
+                      {weekDays.map((iso) => (
+                        <td key={iso} style={cellStyle}>
+                          {brigadeTasks(u.id, iso).map((t) => (
+                            <div
+                              key={t.id}
+                              onClick={() => onOpenTask(t.id)}
+                              title={t.title}
+                              style={{ fontSize: 11, padding: '2px 6px', marginBottom: 3, borderRadius: 6, cursor: 'pointer', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderLeft: `3px solid ${statusColor(t.status)}`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                            >
+                              #{t.ticketNumber} {t.title}
+                            </div>
+                          ))}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
       {mode === 'day' && (
