@@ -1657,6 +1657,30 @@ export function TaskDetail() {
                   </h1>{" "}
                   <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                     {" "}
+                    <button
+                      type="button"
+                      title="Скопировать ссылку на публичный статус заявки для клиента"
+                      onClick={(e) => {
+                        navigator.clipboard?.writeText(`${window.location.origin}/status/${task.ticketNumber}`).then(() => {
+                          const el = e.currentTarget as HTMLButtonElement;
+                          const prev = el.textContent;
+                          el.textContent = "Скопировано";
+                          setTimeout(() => { el.textContent = prev; }, 1500);
+                        }).catch(() => {});
+                      }}
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: 10,
+                        fontSize: 12,
+                        fontWeight: 500,
+                        border: "1px solid var(--border-color, #d5dae3)",
+                        background: "transparent",
+                        color: "var(--text-primary)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Ссылка клиенту
+                    </button>{" "}
                     <span
                       style={{
                         padding: "4px 10px",
