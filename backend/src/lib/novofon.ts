@@ -46,6 +46,10 @@ function authParams(credentials: NovofonCredentials): Record<string, any> {
   return { access_token: credentials.apiKey };
 }
 
+// Call API (исходящие звонки) требует отдельный ключ — NOVOfON_CALLAPI_KEY,
+// он не совпадает с dataapi-ключом (иначе Novofon отвечает "Unknown origin")
+const CALLAPI_KEY = process.env.NOVOfON_CALLAPI_KEY || '';
+
 async function jsonRpcRequest<T = any>(
   url: string,
   method: string,
@@ -57,7 +61,7 @@ async function jsonRpcRequest<T = any>(
     id: `req_${Date.now()}`,
     method,
     params: {
-      ...authParams(credentials),
+      ...(url === CALL_API_URL && CALLAPI_KEY ? { api_key: CALLAPI_KEY } : authParams(credentials)),
       ...params,
     },
   };

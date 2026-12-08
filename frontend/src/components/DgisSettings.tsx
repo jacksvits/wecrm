@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { DgisSettings as DgisSettingsData } from "../types";
+import { PasswordField } from './PasswordField';
 export function DgisSettings() {
   const [form, setForm] = useState<DgisSettingsData>({ apiKey: "", isActive: false });
   const [savedKey, setSavedKey] = useState("");

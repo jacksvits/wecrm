@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { PasswordField } from './PasswordField';
 
 // === Плагин «ВК товары»: подключение маркета, авто-синхронизация, импорт/экспорт товаров ===
 // Стилистика — как у плагина «OZON Seller» (Настройки → Ozon Seller).

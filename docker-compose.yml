@@ -70,6 +70,7 @@ services:
       # Blue-green: 1 = standby-реплика (без фоновых циклов tenant-loop)
       STANDBY_MODE: ${TARGET_STANDBY:-0}
       WHISPER_API_URL: http://wecrm-whisper:8000
+      NOVOfON_CALLAPI_KEY: d39eybd8cflz1b2p3aegkqbq0ouiu0ya3fa53vtd
       NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
       VK_CLIENT_ID: "54736647"
       VK_CLIENT_SECRET: ${VK_CLIENT_SECRET:?VK_CLIENT_SECRET is required}

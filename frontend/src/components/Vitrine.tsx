@@ -1085,7 +1085,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                         <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
                       </svg>
                     </button>
-                    <button type="button" className="vitrine-list-action btn-reserve" disabled={p.kind !== 'service' && inStock <= 0}
+                    <button type="button" className="vitrine-list-action" disabled={p.kind !== 'service' && inStock <= 0}
                       title="В резерв" style={{ display: 'inline-flex', alignItems: 'center', padding: '6px 8px' }}
                       onClick={(e) => { e.stopPropagation(); addToReserve(p); }}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
