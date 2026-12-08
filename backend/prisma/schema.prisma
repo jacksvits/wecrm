@@ -1672,6 +1672,7 @@ model Product {
   wbSyncedAt    DateTime? @map("wb_synced_at")
   // «Авито»: выгружать позицию на Авито (плагин «Авито»)
   syncToAvito   Boolean   @default(false) @map("sync_to_avito")
+  syncToDromBaza Boolean @default(false) @map("sync_to_drom_baza")
   // id объявления товара на Авито
   avitoItemId   String?   @unique @map("avito_item_id")
   // «Яндекс Маркет»: выгружать позицию на Маркет (плагин «Яндекс Маркет»)
@@ -1903,6 +1904,24 @@ model StockMovement {
   @@map("stock_movements")
 }
 
+model DromBazaSettings {
+  id             String    @id @default(cuid())
+  // id прайс-листа из URL кабинета BAZA (.../good/packet/edit/<packetId>)
+  packetId       String    @default("") @map("packet_id")
+  // API-ключ; в запрос уходит только sha512(key) в hex (см. lib/drom.ts)
+  apiKey         String    @default("") @map("api_key")
+  isActive       Boolean   @default(false) @map("is_active")
+  // автосинхронизация затронутых позиций при изменении товара
+  autoSync       Boolean   @default(true) @map("auto_sync")
+  // вид цен: "base" (розничный) или "for_drom" (вид цен с флагом forDrom)
+  priceView      String    @default("base") @map("price_view")
+  lastSyncAt     DateTime? @map("last_sync_at")
+  lastSyncResult String    @default("") @map("last_sync_result")
+
+  @@map("drom_baza_settings")
+}
+
+
 model PriceType {
   id        String   @id @default(cuid())
   // Контур складского учёта: у каждого контура свои виды цен, общих нет
@@ -1918,6 +1937,7 @@ model PriceType {
   forOzon   Boolean  @default(false) @map("for_ozon")
   // опция «WB»: активный вид цен с этим флагом используется при синхронизации с WB Seller
   forWb     Boolean  @default(false) @map("for_wb")
+  forDrom Boolean @default(false) @map("for_drom")
   // опция «Авито»: активный вид цен с этим флагом используется при синхронизации с Авито
   forAvito  Boolean  @default(false) @map("for_avito")
   createdAt DateTime @default(now()) @map("created_at")

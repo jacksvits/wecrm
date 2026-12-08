@@ -23,6 +23,7 @@ import { YandexSettings } from "./YandexSettings";
 import { DgisSettings } from "./DgisSettings";
 import BegetSettings from "./BegetSettings";
 import PskovlineSettings from "./PskovlineSettings";
+import DromBazaSettings from "./DromBazaSettings";
 import TochkaSettings from "./TochkaSettings";
 import TochkaAcquiringSettings from "./TochkaAcquiringSettings";
 import OneCSettings from "./OneCSettings";
@@ -65,7 +66,7 @@ class PluginErrorBoundary extends React.Component<{ children: React.ReactNode },
   }
 }
 
-type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages" | "yandexMarket";
+type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "dromBaza" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages" | "yandexMarket";
 
 // Интеграции («плагины»): карточка с группой, заголовком и статусом активности
 const PLUGINS: { key: PluginKey; label: string; group: string; description: string; helpSlug: string }[] = [
@@ -81,6 +82,7 @@ const PLUGINS: { key: PluginKey; label: string; group: string; description: stri
   { key: "dgis", helpSlug: "int-dgis", label: "2GIS", group: "Сервисы", description: "API-ключ 2GIS (карты)" },
   { key: "beget", helpSlug: "int-beget", label: "Beget", group: "Хостинг", description: "Хостинг-аккаунт: тариф, баланс, домены" },
   { key: "pskovline", helpSlug: "int-pskovline", label: "Псковлайн", group: "Провайдер", description: "Баланс лицевых счетов провайдера" },
+  { key: "dromBaza", helpSlug: "int-drombaza", label: "Дром BAZA", group: "Маркетплейсы", description: "Синхронизация прайс-листа с BAZA Дром" },
   { key: "tochka", helpSlug: "int-tochka", label: "Точка Банк", group: "Финансы", description: "Счета и балансы банка (OAuth)" },
   { key: "tochkaAcquiring", helpSlug: "int-acquiring", label: "Эквайринг от Точки", group: "Финансы", description: "Онлайн-оплата заказов на витрине банковской картой и через СБП" },
   { key: "onec", helpSlug: "int-1c", label: "1С УТ 8.3", group: "Учётные системы", description: "Двусторонняя синхронизация номенклатуры и контрагентов" },
@@ -113,6 +115,7 @@ function PluginIcon({ pluginKey }: { pluginKey: PluginKey }) {
     dgis: "M20.25 7.14L20 7.14L20 10.25L19.71 10.29L19.71 11.11L19.43 11.14L19.14 12.25L18.86 12.29L18.86 12.54L18.57 12.57L18.57 12.82L18.29 12.86L15.11 16.29L14.86 16.29L14.86 17.11L15.39 17.11L15.43 17.39L19.39 17.39L19.43 17.11L20.25 17.11L20.25 16.86L20.54 16.82L20.54 16.29L20.82 16.25L20.82 15.71L21.11 15.68L21.11 14.86L21.39 14.82L21.39 14L21.96 13.96L21.96 10L21.39 9.96L21.11 8.29L20.82 8.25L20.82 7.71L20.57 7.71ZM8 2.29L5.71 3.71L2 8.29L2 15.68L3.43 17.96L8 21.68L15.39 21.68L17.68 19.43L11.14 19.14L11.11 17.71L16.82 12.25L17.68 8L16.54 6.86L14.57 6.86L13.11 10.29L11.39 10.25L11.39 8L13.43 5.39L17.39 5.11L18.86 5.96L19.11 5.43L15.39 2.29Z",
     beget: "M 8.47 11.38 C 8.72 10.37 8.93 9.42 9.19 8.49 C 9.22 8.36 9.42 8.24 9.57 8.18 C 11.79 7.33 14.28 8.05 15.86 10 C 18.44 13.17 17.48 18.19 13.94 19.99 C 10.97 21.51 7.39 20.06 6.11 16.75 C 5.82 16.02 5.63 15.19 5.62 14.4 C 5.58 10.52 5.6 6.64 5.6 2.76 C 5.6 2.68 5.61 2.6 5.61 2.5 C 6.28 2.5 6.92 2.5 7.62 2.5 C 7.62 2.66 7.62 2.82 7.62 2.98 C 7.62 6.71 7.62 10.44 7.62 14.17 C 7.62 15.32 7.96 16.36 8.72 17.23 C 10.26 18.99 12.72 18.97 14.24 17.19 C 15.76 15.42 15.63 12.57 13.97 10.95 C 12.53 9.54 10.39 9.54 8.95 10.95 C 8.81 11.08 8.67 11.2 8.47 11.38 Z",
     pskovline: "M12 2a10 10 0 100 20 10 10 0 000-20zM2 12h20M12 2a15 15 0 010 20M12 2a15 15 0 000 20",
+    dromBaza: "M3 7h18v10H3zM7 11h4m-4 3h7",
     tochka: "M3 21h18M3 10h18M5 6l7-3 7 3M4 10v11M20 10v11M8 14v3M12 14v3M16 14v3",
     tochkaAcquiring: "M3 10h18M7 15h4m-8 4h18a2 2 0 002-2V7a2 2 0 00-2-2H3a2 2 0 00-2 2v10a2 2 0 002 2z",
     onec: "M9.42 11.55L9.42 12.43L9.64 12.45L9.87 13.55L10.07 13.55L10.76 14.45L11.42 14.45L11.44 14.67L21.98 14.67L21.98 13.57L11.66 13.57L11.64 13.35L11.21 13.35L11.19 13.12L10.74 12.88L10.74 11.33L10.97 11.3L11.44 10.63L12.54 10.4L12.56 10.63L13.46 10.88L13.46 11.3L13.69 11.33L13.91 11.98L15.01 11.98L14.56 10.43L14.36 10.43L13.89 9.75L13.46 9.75L13.44 9.53L12.56 9.53L12.54 9.3L12.11 9.3L12.09 9.53L10.99 9.53L10.74 9.98L10.31 9.98L10.09 10.63L9.64 10.88L9.64 11.53ZM2 9.3L2 10.4L3.35 10.43L3.35 16.7L4.67 16.7L4.67 9.3ZM7.39 11.1L7.62 13.78L8.07 14.67L10.31 16.47L21.98 16.7L21.98 15.6L11.44 15.6L9.62 14.67L9.62 14.25L8.72 13.33L8.49 11.78L9.17 9.98L10.99 8.61L13.44 8.61L14.34 9.06L15.26 9.98L15.93 11.98L17.03 11.98L16.58 9.75L15.46 8.4L15.03 8.4L14.34 7.73L12.76 7.28L10.09 7.73L8.52 8.85ZM3.57 7.28L3.57 7.48L3.35 7.51L3.35 8.38L3.55 8.38L3.57 8.61L5.37 8.63L5.37 16.7L6.47 16.7L6.47 7.28Z",
@@ -167,6 +170,8 @@ function renderPluginSettings(pluginKey: PluginKey) {
       return <BegetSettings />;
     case "pskovline":
       return <PskovlineSettings />;
+    case "dromBaza":
+      return <DromBazaSettings />;
     case "tochka":
       return <TochkaSettings />;
     case "tochkaAcquiring":
@@ -226,6 +231,7 @@ export function Settings() {
     dgis: false,
     beget: false,
     pskovline: false,
+    dromBaza: false,
     tochka: false,
     tochkaAcquiring: false,
     onec: false,

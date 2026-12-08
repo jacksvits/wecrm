@@ -150,6 +150,13 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     get: () => fetchApi('/api/pskovline-plugin'),
     save: (data: any) => fetchApi('/api/pskovline-plugin', { method: 'POST', body: JSON.stringify(data) }),
   },
+
+  dromBazaPlugin: {
+    get: () => fetchApi('/api/drom-baza-plugin'),
+    save: (data: any) => fetchApi('/api/drom-baza-plugin', { method: 'POST', body: JSON.stringify(data) }),
+    sync: () => fetchApi('/api/drom-baza-plugin/sync', { method: 'POST' }),
+    price: (): Promise<void> => downloadBlob('/api/drom-baza-plugin/price', 'drom-baza-price.csv'),
+  },
   ozonPlugin: {
     get: (): Promise<any> => fetchApi('/api/ozon-plugin'),
     save: (data: any) => fetchApi('/api/ozon-plugin', { method: 'POST', body: JSON.stringify(data) }),
