@@ -1,10 +1,18 @@
 // ===== Настройки плагина «Дром BAZA» (baza.drom.ru) =====
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
-import { adminOnly } from '../middleware/auth.js';
+import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { syncDromBaza, buildDromBazaFullPrice } from '../lib/drom.js';
 
 const router = Router();
+
+router.use(authMiddleware);
+const adminOnly = (req: AuthRequest, res: any, next: any) => {
+  if (req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Требуются права администратора' });
+  }
+  next();
+};
 
 // Настройки: ключ отдаётся замаскированным (полностью виден только при вводе)
 router.get('/', adminOnly, async (_req, res) => {
