@@ -175,6 +175,8 @@ export default function Documents() {
   const [orders, setOrders] = useState<OneCDocumentOrder[]>([]);
   const PAGE_SIZE = 50;
   const [grouping, setGrouping] = useState<'default' | 'month' | 'counterparty'>('default');
+  // Вкладки страницы: документы 1C и витрина CRM (заказы/резервы с документами)
+  const [docTab, setDocTab] = useState<'onec' | 'vitrina'>('onec');
   const [pageOffset, setPageOffset] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
@@ -257,12 +259,23 @@ export default function Documents() {
     <div className="documents-page documents-responsive" style={{ padding: '20px 24px', maxWidth: 1400, margin: '0 auto' }}>
       <style>{responsiveCss}</style>
 
+      {docTab === 'onec' && (<>
       <div className="documents-toolbar" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Документы</h2>
           <div style={{ marginTop: 4, fontSize: 13, color: 'var(--text-muted)' }}>
             Заказы клиента из 1С · только просмотр
           </div>
+        </div>
+        <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid var(--border-color)' }}>
+          {([['onec', '1C'], ['vitrina', 'Витрина']] as const).map(([k, label]) => (
+            <button key={k} onClick={() => setDocTab(k)} style={{
+              padding: '8px 18px', fontSize: 14, fontWeight: docTab === k ? 600 : 500,
+              color: docTab === k ? 'var(--text-primary)' : 'var(--text-muted)',
+              background: 'none', border: 'none', cursor: 'pointer',
+              borderBottom: docTab === k ? '2px solid var(--accent-color)' : '2px solid transparent',
+            }}>{label}</button>
+          ))}
         </div>
         <div className="documents-controls" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <select value={grouping} onChange={(e) => changeGrouping(e.target.value as 'default' | 'month' | 'counterparty')} style={inputStyle} title="Группировка документов">
@@ -430,6 +443,102 @@ export default function Documents() {
           </table>
         </div>
       </div>
+      </>)}
+      {docTab === 'vitrina' && <VitrinaTab />}
     </div>
   );
 }
+
+
+// Вкладка «Витрина»: заказы и резервы CRM с формированием документов (накладная/счёт/АВР/УПД/ПКО).
+function VitrinaTab() {
+  const [sales, setSales] = useState<any[]>([]);
+  const [reservations, setReservations] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [s, r] = await Promise.all([api.sales.list(), api.reservations.list()]);
+        setSales(Array.isArray(s) ? s : s?.items || []);
+        setReservations(Array.isArray(r) ? r : r?.items || []);
+      } catch (e: any) {
+        setErr(e.message || 'Ошибка загрузки');
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const sum = (items: any[]) => (items || []).reduce((a: number, it: any) => a + Number(it.sum ?? ((Number(it.qty) * Number(it.price)) || 0)), 0);
+  const btn: any = { padding: '4px 8px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer' };
+  const th: any = { padding: '8px 10px', textAlign: 'left', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' };
+  const td: any = { padding: '8px 10px', fontSize: 13, borderBottom: '1px solid var(--border-color)' };
+  const fmtDate = (d: string) => (d ? new Date(d).toLocaleDateString('ru-RU') : '—');
+
+  if (loading) return <div style={{ padding: 30, color: 'var(--text-muted)' }}>Загрузка...</div>;
+  if (err) return <div style={{ padding: 30, color: '#c0392b' }}>{err}</div>;
+
+  return (
+    <div>
+      <h2 style={{ fontSize: 16, margin: '0 0 12px' }}>Заказы</h2>
+      {sales.length === 0 ? (
+        <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Нет заказов</div>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 28 }}>
+          <thead><tr>
+            <th style={th}>№</th><th style={th}>Дата</th><th style={th}>Контрагент</th><th style={th}>Сумма</th><th style={th}>Документы</th>
+          </tr></thead>
+          <tbody>
+            {sales.map((s: any) => (
+              <tr key={s.id}>
+                <td style={td}>#{s.number}</td>
+                <td style={td}>{fmtDate(s.createdAt)}</td>
+                <td style={td}>{s.contact?.name || s.contactName || '—'}</td>
+                <td style={td}>{sum(s.items).toFixed(2)} ₽</td>
+                <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                  <button style={btn} onClick={() => api.sales.downloadPdf(s.id, Number(s.number))}>Накладная</button>{' '}
+                  <button style={btn} onClick={() => api.sales.aktPdf(s.id, String(s.number))}>АВР</button>{' '}
+                  <button style={btn} onClick={() => api.sales.updPdf(s.id, String(s.number))}>УПД</button>{' '}
+                  <button style={btn} onClick={() => api.sales.pkoPdf(s.id, String(s.number))}>ПКО</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      )}
+
+      <h2 style={{ fontSize: 16, margin: '0 0 12px' }}>Резервы</h2>
+      {reservations.length === 0 ? (
+        <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Нет резервов</div>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>
+            <th style={th}>№</th><th style={th}>Дата</th><th style={th}>Контрагент</th><th style={th}>Сумма</th><th style={th}>Документы</th>
+          </tr></thead>
+          <tbody>
+            {reservations.map((r: any) => (
+              <tr key={r.id}>
+                <td style={td}>#{r.number}</td>
+                <td style={td}>{fmtDate(r.createdAt)}</td>
+                <td style={td}>{r.contact?.name || r.contactName || '—'}</td>
+                <td style={td}>{sum(r.items).toFixed(2)} ₽</td>
+                <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                  <button style={btn} onClick={() => api.reservations.downloadPdf(r.id, Number(r.number))}>Счёт</button>{' '}
+                  <button style={btn} onClick={() => api.reservations.aktPdf(r.id, String(r.number))}>АВР</button>{' '}
+                  <button style={btn} onClick={() => api.reservations.updPdf(r.id, String(r.number))}>УПД</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      )}
+    </div>
+  );
+}
+

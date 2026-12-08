@@ -7,6 +7,9 @@ import { buildInvoicePdf } from '../lib/invoice-pdf.js';
 import { uploadsRoot } from '../lib/tenant.js';
 import { createNotification } from '../lib/notifications.js';
 import { getReservePrefix, formatReserveNumber } from '../lib/number-prefixes.js';
+import { amountToWords, formatDate } from '../lib/pko.js';
+import { buildAktPdf, buildUpdPdf } from '../lib/akt-upd.js';
+import { currentTenant } from '../lib/tenant.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -256,6 +259,82 @@ router.get('/:id/pdf', async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="schet-${formatReserveNumber(await getReservePrefix(), r.number)}.pdf"`);
   doc.pipe(res);
   doc.end();
+});
+
+// АВР по резерву
+router.get('/:id/akt.pdf', async (req: any, res) => {
+  try {
+    const r = await prisma.reservation.findUnique({
+      where: { id: req.params.id },
+      include: { items: { include: { product: true } }, contact: true },
+    });
+    if (!r) return res.status(404).json({ error: 'Резерв не найден' });
+    const number = formatReserveNumber(await getReservePrefix(), r.number);
+    const items = r.items.map((it: any) => ({
+      name: it.product?.name || 'Товар',
+      qty: Number(it.qty),
+      price: Number(it.price),
+      sum: Number(it.sum ?? Number(it.qty) * Number(it.price)),
+    }));
+    const total = items.reduce((acc: number, it: any) => acc + it.sum, 0);
+    const tenant = currentTenant();
+    const requisites = await prisma.organizationRequisites.findFirst();
+    const pdf = await buildAktPdf({
+      number,
+      date: formatDate(new Date(r.createdAt)),
+      organization: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting',
+      customer: r.contact?.name || '—',
+      basis: `Резерв ${number} от ${formatDate(new Date(r.createdAt))}`,
+      items,
+      total,
+      totalWords: amountToWords(total),
+      directorName: requisites?.directorName || '',
+      directorPosition: requisites?.directorPosition || '',
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="AVR-${number}.pdf"; filename*=UTF-8''${encodeURIComponent(`АВР-${number}.pdf`)}`);
+    res.send(pdf);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message || 'Ошибка формирования АВР' });
+  }
+});
+
+// УПД по резерву
+router.get('/:id/upd.pdf', async (req: any, res) => {
+  try {
+    const r = await prisma.reservation.findUnique({
+      where: { id: req.params.id },
+      include: { items: { include: { product: true } }, contact: true },
+    });
+    if (!r) return res.status(404).json({ error: 'Резерв не найден' });
+    const number = formatReserveNumber(await getReservePrefix(), r.number);
+    const items = r.items.map((it: any) => ({
+      name: it.product?.name || 'Товар',
+      qty: Number(it.qty),
+      price: Number(it.price),
+      sum: Number(it.sum ?? Number(it.qty) * Number(it.price)),
+    }));
+    const total = items.reduce((acc: number, it: any) => acc + it.sum, 0);
+    const tenant = currentTenant();
+    const requisites = await prisma.organizationRequisites.findFirst();
+    const pdf = await buildUpdPdf({
+      number,
+      date: formatDate(new Date(r.createdAt)),
+      organization: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting',
+      customer: r.contact?.name || '—',
+      basis: `Резерв ${number} от ${formatDate(new Date(r.createdAt))}`,
+      items,
+      total,
+      totalWords: amountToWords(total),
+      directorName: requisites?.directorName || '',
+      directorPosition: requisites?.directorPosition || '',
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="UPD-${number}.pdf"; filename*=UTF-8''${encodeURIComponent(`УПД-${number}.pdf`)}`);
+    res.send(pdf);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message || 'Ошибка формирования УПД' });
+  }
 });
 
 // Поделиться в обсуждении задачи (модель Comment: content, authorId, taskId)
