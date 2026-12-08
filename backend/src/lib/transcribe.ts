@@ -3,6 +3,7 @@
 // аудио и текст наружу не отправляются. Подсветка фактов — регэкспы, без облачного AI.
 import fs from 'fs';
 import { prisma } from './prisma.js';
+import { broadcast, CHANNELS } from './events.js';
 
 const API = process.env.WHISPER_API_URL || 'http://127.0.0.1:8899';
 const MODEL = process.env.WHISPER_MODEL || 'Systran/faster-whisper-small';
@@ -44,6 +45,25 @@ async function transcribeOne(callId: string, filePath: string): Promise<void> {
     update: { text, highlights, model: MODEL, durationMs },
   });
   console.log(`[transcribe] call ${callId}: ${text.length} chars, ${durationMs}ms`);
+
+  // Автокомментарий в задачу звонка: расшифровка видна там, где идёт работа (обсуждение задачи)
+  try {
+    const call = await prisma.call.findUnique({ where: { id: callId }, select: { taskId: true } });
+    if (call?.taskId) {
+      const hl = highlights as any;
+      const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      let html = `<b>Расшифровка звонка</b>`;
+      if (hl?.sums?.length) html += `<div><b>Суммы:</b> ${hl.sums.map(esc).join(', ')}</div>`;
+      if (hl?.dates?.length) html += `<div><b>Даты:</b> ${hl.dates.map(esc).join(', ')}</div>`;
+      if (hl?.actions?.length) html += `<div><b>Договорённости:</b> ${hl.actions.map(esc).join(', ')}</div>`;
+      html += `<div style="margin-top:4px">${esc(text).replace(/\n/g, '<br/>')}</div>`;
+      const data: any = { content: html, taskId: call.taskId, isInternal: false };
+      await prisma.comment.create({ data });
+      broadcast(CHANNELS.TASKS, { action: 'new_comment', entity: 'task', id: call.taskId });
+    }
+  } catch (e: any) {
+    console.error(`[transcribe] не удалось добавить комментарий в задачу:`, e.message);
+  }
 }
 
 export function startTranscriptionWorker(): void {
