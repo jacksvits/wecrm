@@ -123,7 +123,7 @@ services:
       - ./backend/prisma:/app/prisma:ro
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "node -e "require('net').connect(4000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))""]
+      test: ["CMD-SHELL", "node -e \"require('net').connect(4000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))\""]
       interval: 10s
       timeout: 5s
       retries: 5
