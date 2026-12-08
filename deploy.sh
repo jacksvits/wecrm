@@ -112,7 +112,7 @@ $A_CMD stop backend frontend || true
 
 # --- 10. Обновление email-worker на образ новой пары ---
 docker tag "$T_IMG" wecrm-backend:multitenant
-docker compose -p wecrm -f docker-compose.yml up -d email-worker || true
+docker compose -p wecrm -f docker-compose.yml up -d --no-deps email-worker || true
 
 # --- 11. Фиксируем состояние ---
 echo "$TARGET" > .active-pair
