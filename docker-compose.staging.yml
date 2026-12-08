@@ -59,6 +59,7 @@ services:
       TOCHKA_REDIRECT_URI: https://welans.cc/api/tochka/auth-url
       TOCHKA_ACCESS_TOKEN: ''
       FRONTEND_URL: https://dev.welans.cc
+      PLATFORM_DOMAINS: "dev.welans.cc"
       TELEGRAM_PROXY_URL: ''
     volumes:
     - /mnt/nfs/wecrm-uploads:/app/uploads:ro
@@ -66,6 +67,9 @@ services:
     - ./backend/prisma:/app/prisma:ro
     - fe-dist:/fe-dist:ro
     - ./backend/data:/app/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test:
