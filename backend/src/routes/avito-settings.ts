@@ -40,13 +40,47 @@ router.get('/oauth/start', async (req, res) => {
 // GET /api/avito-settings/oauth/callback — обмен code на пользовательский токен
 router.get('/oauth/callback', async (req, res) => {
   try {
-    const { code, error } = req.query as any;
+    const { code, error, state } = req.query as any;
     if (error || !code) {
       return res.redirect(`/?avito_oauth=error&reason=${encodeURIComponent(String(error || 'no_code'))}`);
     }
+    const redirect = 'https://stihlpsk.welans.cc/api/avito-settings/oauth/callback';
+    // «Авито сообщения» переиспользуют этот callback (в кабинете Авито нельзя добавить второй Redirect URL):
+    // start-роут мессенджера помечает state префиксом amsg_ — токен пишем в настройки мессенджера
+    if (String(state || '').startsWith('amsg_')) {
+      const msg = await prisma.avitoMessagesSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+      if (!msg?.clientId || !msg?.clientSecret) {
+        return res.redirect('/?avito_msgs_oauth=error&reason=no_keys');
+      }
+      const msgTokenRes = await fetch('https://api.avito.ru/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: String(code),
+          client_id: msg.clientId,
+          client_secret: msg.clientSecret,
+          redirect_uri: redirect,
+        }),
+      });
+      const msgData: any = await msgTokenRes.json().catch(() => null);
+      if (!msgTokenRes.ok || !msgData?.access_token) {
+        console.error('[avito-msgs-oauth] token exchange failed:', msgTokenRes.status, JSON.stringify(msgData).slice(0, 300));
+        return res.redirect('/?avito_msgs_oauth=error');
+      }
+      await prisma.avitoMessagesSettings.update({
+        where: { id: msg.id },
+        data: {
+          userAccessToken: msgData.access_token,
+          userRefreshToken: msgData.refresh_token || null,
+          userTokenExpiresAt: new Date(Date.now() + (Number(msgData.expires_in) || 86400) * 1000),
+        },
+      });
+      console.log('[avito-msgs-oauth] user token stored (shared callback)');
+      return res.redirect('/?avito_msgs_oauth=ok');
+    }
     const s = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     if (!s) return res.redirect('/?avito_oauth=error');
-    const redirect = 'https://stihlpsk.welans.cc/api/avito-settings/oauth/callback';
     const tokenRes = await fetch('https://api.avito.ru/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

@@ -100,7 +100,7 @@ export default function AvitoMessagesSettings() {
         </div>
       </div>
       <div style={{ marginBottom: 10, fontSize: 13, color: 'var(--text-muted)' }}>
-        Redirect URL для приложения в partner.avito.ru:
+        Redirect URL (общий с плагином «Авито» — в кабинете Авито ничего добавлять не нужно):
         <code style={{ display: 'block', marginTop: 4, fontSize: 12 }}>{data?.oauthRedirect || `${window.location.origin}/api/avito-messages-settings/oauth/callback`}</code>
         <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#fef9c3', color: '#854d0e', fontSize: 13 }}>
           Если после нажатия «Подключить вход в Авито» Авито показывает «Что-то пошло не так» — приложение в partner.avito.ru

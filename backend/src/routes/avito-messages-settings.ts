@@ -13,7 +13,9 @@ const router = Router();
 // --- OAuth: подключение пользовательского аккаунта Авито ---
 // (до authMiddleware: браузер возвращается сюда с code без CRM-токена)
 const oauthStates = new Map<string, number>();
-const OAUTH_REDIRECT = 'https://stihlpsk.welans.cc/api/avito-messages-settings/oauth/callback';
+// В кабинете Авито нельзя добавить второй Redirect URL — используем общий callback плагина «Авито»
+// и помечаем state префиксом amsg_: callback по префиксу пишет токен в настройки мессенджера.
+const OAUTH_REDIRECT = 'https://stihlpsk.welans.cc/api/avito-settings/oauth/callback';
 
 // GET /api/avito-messages-settings/oauth/start — редирект на страницу входа Авито
 router.get('/oauth/start', async (req, res) => {
@@ -21,7 +23,7 @@ router.get('/oauth/start', async (req, res) => {
     const s = await prisma.avitoMessagesSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     if (!s?.clientId) return res.status(400).json({ error: 'Сначала сохраните Client ID' });
     // Фиксированный redirect — должен ТОЧНО совпадать с Redirect URI в настройках приложения (partner.avito.ru)
-    const state = crypto.randomBytes(16).toString('hex');
+    const state = 'amsg_' + crypto.randomBytes(16).toString('hex');
     oauthStates.set(state, Date.now());
     // scope не передаём: Авито выдаст токен с правами приложения (scope с пробелами ломает страницу входа)
     const url = `https://www.avito.ru/oauth?client_id=${encodeURIComponent(s.clientId)}&redirect_uri=${encodeURIComponent(OAUTH_REDIRECT)}&response_type=code&state=${state}`;
@@ -29,47 +31,6 @@ router.get('/oauth/start', async (req, res) => {
     res.redirect(url);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
-  }
-});
-
-// GET /api/avito-messages-settings/oauth/callback — обмен code на пользовательский токен
-router.get('/oauth/callback', async (req, res) => {
-  try {
-    const { code, error } = req.query as any;
-    if (error || !code) {
-      return res.redirect(`/?avito_msgs_oauth=error&reason=${encodeURIComponent(String(error || 'no_code'))}`);
-    }
-    const s = await prisma.avitoMessagesSettings.findFirst({ orderBy: { createdAt: 'asc' } });
-    if (!s) return res.redirect('/?avito_msgs_oauth=error');
-    const tokenRes = await fetch('https://api.avito.ru/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: String(code),
-        client_id: s.clientId,
-        client_secret: s.clientSecret || '',
-        redirect_uri: OAUTH_REDIRECT,
-      }),
-    });
-    const data: any = await tokenRes.json().catch(() => null);
-    if (!tokenRes.ok || !data?.access_token) {
-      console.error('[avito-messages-oauth] token exchange failed:', tokenRes.status, JSON.stringify(data).slice(0, 300));
-      return res.redirect('/?avito_msgs_oauth=error');
-    }
-    await prisma.avitoMessagesSettings.update({
-      where: { id: s.id },
-      data: {
-        userAccessToken: data.access_token,
-        userRefreshToken: data.refresh_token || null,
-        userTokenExpiresAt: new Date(Date.now() + (Number(data.expires_in) || 86400) * 1000),
-      },
-    });
-    console.log('[avito-messages-oauth] user token stored');
-    res.redirect('/?avito_msgs_oauth=ok');
-  } catch (err: any) {
-    console.error('[avito-messages-oauth] callback error:', err.message);
-    res.redirect('/?avito_msgs_oauth=error');
   }
 });
 
