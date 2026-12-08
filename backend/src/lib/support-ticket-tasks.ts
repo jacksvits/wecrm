@@ -6,13 +6,22 @@
  * и вся переписка дублируются в обсуждении задачи (comments):
  *  - сообщение организации → комментарий с подписью автора и организации;
  *  - комментарий сотрудника платформы в обсуждении → сообщение в тикете.
+ * Вложения сообщений тикета копируются в файлы соответствующих комментариев
+ * (FileAttachment, entityType 'comment'), чтобы файлы были видны прямо в задаче.
  * Статусы тикета и задачи синхронизируются в обе стороны.
  */
 import { randomBytes } from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import bcrypt from 'bcryptjs';
 import { platformPrisma } from './tenant.js';
 
 const SUPPORT_EMAIL = 'support@wecrm.local';
+
+/** Вложения тикетов живут отдельно от файлов задач (см. tenant-support.ts) */
+const SUPPORT_UPLOAD_DIR = '/app/uploads/tenant_support';
+/** Файлы вложений комментариев задач платформы: </uploads>/tasks/<год>/<месяц>/<номер тикета>/ */
+const PLATFORM_UPLOADS_DIR = '/app/uploads';
 
 /** Системный пользователь платформы — автор задач из обращений организаций */
 export async function getOrCreateSupportUser() {
@@ -51,13 +60,68 @@ function tenantCommentBody(authorName: string, tenantName: string, body: string)
 }
 
 /**
+ * Вложения сообщения тикета → файлы комментария задачи.
+ * Файл копируем (не перемещаем) из tenant_support в папку задачи на главном
+ * префиксе: задача живёт в платформенной БД и скачивается главным бэкендом,
+ * поэтому пути считаем явно, без uploadsRoot() (в контексте tenant-запроса
+ * он вернул бы префикс организации). Отсутствующий на диске файл — не ошибка:
+ * запись в БД всё равно создаём, чтобы было видно, что вложение существовало.
+ */
+async function copyTicketAttachmentsToComment(
+  task: { id: string; ticketNumber: number | null; createdAt: Date },
+  commentId: string,
+  authorId: string,
+  attachments: { filename: string; originalName: string; mimeType: string; size: number }[],
+) {
+  if (!attachments?.length) return;
+  const d = task.createdAt && !Number.isNaN(new Date(task.createdAt).getTime()) ? new Date(task.createdAt) : new Date();
+  const year = String(d.getFullYear());
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const num = String(task.ticketNumber ?? task.id);
+  const taskDir = path.join(PLATFORM_UPLOADS_DIR, 'tasks', year, month, num);
+  fs.mkdirSync(taskDir, { recursive: true });
+  for (const a of attachments) {
+    const src = path.join(SUPPORT_UPLOAD_DIR, a.filename);
+    let finalName = a.filename;
+    const ext = path.extname(a.filename);
+    const base = path.basename(a.filename, ext);
+    let counter = 1;
+    while (fs.existsSync(path.join(taskDir, finalName))) {
+      finalName = `${base} (${counter})${ext}`;
+      counter++;
+    }
+    try {
+      if (fs.existsSync(src)) {
+        fs.copyFileSync(src, path.join(taskDir, finalName));
+      } else {
+        console.error(`[support-ticket-tasks] файл вложения не найден на диске: ${src}`);
+      }
+      await platformPrisma.fileAttachment.create({
+        data: {
+          filename: finalName,
+          originalName: a.originalName,
+          mimeType: a.mimeType,
+          size: a.size,
+          path: `/uploads/tasks/${year}/${month}/${num}/${finalName}`,
+          entityType: 'comment',
+          entityId: commentId,
+          authorId,
+        },
+      });
+    } catch (e: any) {
+      console.error('[support-ticket-tasks] attachment → comment:', e.message);
+    }
+  }
+}
+
+/**
  * Создать задачу платформы для тикета и перенести всю переписку в обсуждение.
  * Идемпотентно: если задача уже создана — ничего не делает.
  */
 export async function createTaskForTicket(ticketId: string) {
   const ticket = await platformPrisma.tenantTicket.findUnique({
     where: { id: ticketId },
-    include: { messages: { orderBy: { createdAt: 'asc' } } },
+    include: { messages: { orderBy: { createdAt: 'asc' }, include: { attachments: true } } },
   });
   if (!ticket || ticket.taskId) return;
   const support = await getOrCreateSupportUser();
@@ -77,7 +141,7 @@ export async function createTaskForTicket(ticketId: string) {
   });
 
   for (const m of ticket.messages) {
-    await platformPrisma.comment.create({
+    const comment = await platformPrisma.comment.create({
       data: {
         taskId: task.id,
         authorId: support.id,
@@ -87,6 +151,7 @@ export async function createTaskForTicket(ticketId: string) {
             : m.body,
       },
     });
+    await copyTicketAttachmentsToComment(task, comment.id, support.id, m.attachments);
   }
 
   await platformPrisma.tenantTicket.update({ where: { id: ticket.id }, data: { taskId: task.id } });
@@ -97,7 +162,7 @@ export async function createTaskForTicket(ticketId: string) {
  *  поддержки (из старой админки тикетов) authored от реального админа. */
 export async function addTicketMessageToTask(
   ticketId: string,
-  message: { authorRole: string; authorName: string; body: string },
+  message: { id: string; authorRole: string; authorName: string; body: string },
   platformAuthorId?: string,
 ) {
   const ticket = await platformPrisma.tenantTicket.findUnique({ where: { id: ticketId } });
@@ -108,9 +173,72 @@ export async function addTicketMessageToTask(
   const content = isTenant
     ? tenantCommentBody(message.authorName, ticket.tenantName, message.body)
     : message.body;
-  await platformPrisma.comment.create({
+  const comment = await platformPrisma.comment.create({
     data: { taskId: ticket.taskId, authorId, content },
   });
+  // Вложения сообщения → файлы комментария (привязаны к сообщению до вызова)
+  const attachments = await platformPrisma.tenantTicketAttachment.findMany({
+    where: { messageId: message.id },
+  });
+  if (attachments.length) {
+    const task = await platformPrisma.task.findUnique({
+      where: { id: ticket.taskId! },
+      select: { id: true, ticketNumber: true, createdAt: true },
+    });
+    if (task) await copyTicketAttachmentsToComment(task, comment.id, authorId, attachments);
+  }
+}
+
+/**
+ * Бэкфилл: вложения существующих тикетов → комментарии связанных задач.
+ * Идемпотентно — повторный прогон ничего не дублирует. Можно вызывать
+ * из одноразового скрипта на сервере (node dist/lib/support-ticket-tasks.js
+ * не подходит — модуль без CLI; вызывать через node -e с require/import).
+ */
+export async function backfillTicketAttachments(log: (msg: string) => void = console.log) {
+  const tickets = await platformPrisma.tenantTicket.findMany({
+    where: { taskId: { not: null } },
+    include: { messages: { orderBy: { createdAt: 'asc' }, include: { attachments: true } } },
+  });
+  let copied = 0;
+  let skipped = 0;
+  for (const ticket of tickets) {
+    if (!ticket.taskId) continue;
+    const messagesWithAtt = ticket.messages.filter(m => m.attachments.length > 0);
+    if (!messagesWithAtt.length) continue;
+    const task = await platformPrisma.task.findUnique({
+      where: { id: ticket.taskId },
+      select: { id: true, ticketNumber: true, createdAt: true },
+    });
+    if (!task) continue;
+    const comments = await platformPrisma.comment.findMany({
+      where: { taskId: task.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    const used = new Set<string>();
+    for (const m of messagesWithAtt) {
+      const expected = m.authorRole === 'tenant'
+        ? tenantCommentBody(m.authorName, ticket.tenantName, m.body)
+        : m.body;
+      const comment = comments.find(c => !used.has(c.id) && c.content === expected);
+      if (!comment) {
+        log(`[backfill] нет комментария для сообщения ${m.id} (тикет ${ticket.id})`);
+        skipped++;
+        continue;
+      }
+      used.add(comment.id);
+      const existing = await platformPrisma.fileAttachment.count({
+        where: { entityType: 'comment', entityId: comment.id },
+      });
+      if (existing >= m.attachments.length) {
+        skipped++;
+        continue;
+      }
+      await copyTicketAttachmentsToComment(task, comment.id, comment.authorId, m.attachments);
+      copied++;
+    }
+  }
+  log(`[backfill] готово: сообщений с вложениями скопировано — ${copied}, пропущено — ${skipped}`);
 }
 
 /** Комментарий сотрудника в обсуждении задачи → сообщение в тикете организации */
