@@ -20,6 +20,8 @@ export interface VkMessage {
   text: string;
   out?: number;
   attachments?: any[];
+  // Исходное сообщение, если это ответ (reply) в переписке ВК
+  reply_message?: { id: number; from_id?: number; text?: string; attachments?: any[] } | null;
 }
 
 async function api(method: string, params: Record<string, any> = {}, accessToken: string) {
@@ -210,6 +212,36 @@ function vkDialogUrl(groupId: number, peerId: number | bigint): string {
 // Маркер ссылки на переписку в первом сообщении задачи из ВК
 const VK_DIALOG_LINK_RE = /\n\n\[💬 Переписка в ВК\]\([^)]+\)\s*$/;
 
+/** Максимальная длина цитируемого текста исходного сообщения */
+const VK_QUOTE_MAX = 200;
+
+/** Разметка цитаты исходного сообщения для reply из ВК */
+function formatVkReplyQuote(reply: { text?: string; attachments?: any[] } | null | undefined): string {
+  if (!reply) return '';
+  let quoted = (reply.text || '').trim();
+  if (!quoted && reply.attachments?.length) quoted = '[вложение]';
+  if (!quoted) return '';
+  const short = quoted.length > VK_QUOTE_MAX ? quoted.slice(0, VK_QUOTE_MAX) + '…' : quoted;
+  return `↩ Ответ на: ${short}\n`;
+}
+
+/** Цитата для reply-сообщения ВК: исходное ищем в обсуждении задачи по
+ *  vkMessageId (текст берём из CRM без служебных пометок и ссылок); не нашли
+ *  — цитируем текст из данных ВК (reply_message приходит целиком) */
+async function vkReplyQuote(msg: VkMessage, taskId: string): Promise<string> {
+  const reply = msg.reply_message;
+  if (!reply || reply.id === msg.id) return '';
+  const original = await prisma.comment.findUnique({ where: { vkMessageId: reply.id } });
+  if (original && original.taskId === taskId) {
+    let body = stripVkDecorations(original.content).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    if (body) {
+      const short = body.length > VK_QUOTE_MAX ? body.slice(0, VK_QUOTE_MAX) + '…' : body;
+      return `↩ Ответ на: ${short}\n`;
+    }
+  }
+  return formatVkReplyQuote(reply);
+}
+
 // Блокировки правок по id сообщения ВК: webhook (Callback API) и воркер
 // (история диалогов) работают параллельно — без блокировки одна правка
 // обрабатывалась дважды и порождала дублирующие записи
@@ -229,15 +261,20 @@ async function syncVkMessageEdit(comment: any, msg: VkMessage) {
     // его обновить — снимок из аргумента уже неактуален
     const actual = await prisma.comment.findUnique({ where: { id: comment.id } });
     if (!actual) return;
-    const storedText = stripVkDecorations(actual.content);
+    const stripped = stripVkDecorations(actual.content);
+    // Цитата reply-сообщения — служебная часть: сравниваем и пересобираем
+    // текст без неё, саму цитату сохраняем
+    const quoteMatch = stripped.match(/^(↩ Ответ на: [^\n]*\n)/);
+    const quote = quoteMatch ? quoteMatch[1] : '';
+    const storedText = quote ? stripped.slice(quote.length) : stripped;
     if (storedText === freshText) return;
 
     const suffix = msg.attachments?.length ? ` [${msg.attachments.length} влож.]` : '';
     const { prefix } = splitVkPrefix(actual.content);
     const dialogLink = actual.content.match(VK_DIALOG_LINK_RE)?.[0] || '';
-    // prefix + freshText гарантированно сходится: при следующем сравнении
-    // stripVkDecorations вернёт ровно freshText
-    const newContent = prefix + freshText + suffix + dialogLink;
+    // prefix + quote + freshText гарантированно сходится: при следующем
+    // сравнении stripVkDecorations вернёт ровно quote + freshText
+    const newContent = prefix + quote + freshText + suffix + dialogLink;
 
     await prisma.comment.update({
       where: { id: actual.id },
@@ -345,7 +382,18 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
     // Исходящие помечаем префиксом: автор бабла — бот «Группа VK» в обоих
     // направлениях, без пометки переписка выглядит односторонней
     let commentText = text;
-    if (isOutgoing && commentText.trim()) {
+    if (!commentText.trim()) {
+      // Сообщение без текста (только вложения): подписываем, иначе автор
+      // сообщения в обсуждении выглядит как безликий «VK»
+      commentText = isOutgoing
+        ? '📎 Вложение из ВК (исходящее)'
+        : `${contact?.name || `VK ${fromId}`}: 📎 Вложение из ВК`;
+    }
+    // Ответ на конкретное сообщение — цитируем исходное, чтобы в обсуждении
+    // было видно, на что именно отвечает клиент/менеджер
+    const replyQuote = await vkReplyQuote(msg, latestTask.id);
+    if (replyQuote) commentText = replyQuote + commentText;
+    if (isOutgoing && !commentText.startsWith('📎')) {
       commentText = `Мы (ВК): ${commentText}`;
     }
 
@@ -384,7 +432,7 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
 
     const comment = await prisma.comment.create({
       data: {
-        content: commentText || (isOutgoing ? '📎 Вложение из ВК (исходящее)' : '📎 Вложение из ВК'),
+        content: commentText,
         authorId: settings.defaultCreatorId || latestTask.creatorId,
         taskId: latestTask.id,
         vkMessageId: msg.id,
@@ -394,7 +442,7 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
     // Автоответчик: проверка триггеров по тексту сообщения (только входящие —
     // на собственные исходящие отвечать не нужно)
     if (!isOutgoing) {
-      processAutoReply(latestTask.id, commentText || '').catch(() => {});
+      processAutoReply(latestTask.id, text || '').catch(() => {});
     }
 
     if (attachmentIds.length > 0) {
@@ -482,9 +530,10 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
       const authorLink = contactUrl ? `[${senderName}](${contactUrl})` : senderName;
       // Под первым сообщением — ссылка на переписку с клиентом в сообщениях сообщества
       const dialogLink = `\n\n[💬 Переписка в ВК](${vkDialogUrl(settings.groupId, fromId)})`;
-      const firstMessageText = (isOutgoing
+      const replyQuote = formatVkReplyQuote(msg.reply_message);
+      const firstMessageText = replyQuote + (isOutgoing
         ? (text ? `Мы (ВК): ${text}` : '📎 Вложение из ВК (исходящее)')
-        : (text ? `${authorLink}:\n${text}` : '📎 Вложение из ВК')) + dialogLink;
+        : (text ? `${authorLink}:\n${text}` : `${authorLink}:\n📎 Вложение из ВК`)) + dialogLink;
       const firstComment = await prisma.comment.create({
         data: {
           content: firstMessageText,
