@@ -36,8 +36,10 @@ else
 fi
 if [ "$ACTIVE" = "green" ]; then
   A_CMD="docker compose -p wecrm-green -f docker-compose.green.yml"
+  A_BE_PORT=4002; A_FE_PORT=3002
 else
   A_CMD="docker compose -p wecrm -f docker-compose.yml"
+  A_BE_PORT=4000; A_FE_PORT=3000
 fi
 
 SUDO="sudo -S"
@@ -93,12 +95,42 @@ echo '16Fhuevtyn_' | $SUDO cp /tmp/wecrm-upstreams.conf /etc/nginx/conf.d/wecrm-
 echo '16Fhuevtyn_' | $SUDO nginx -t
 echo '16Fhuevtyn_' | $SUDO systemctl reload nginx
 
+# --- 6.5. Самопроверка: прод должен отвечать через nginx на НОВОЙ паре ---
+# Если проверка не проходит — автоматический откат на предыдущую пару.
+switch_back() {
+  echo "Откат: возвращаю трафик на $ACTIVE (127.0.0.1:$A_BE_PORT/$A_FE_PORT)"
+  printf 'upstream wecrm_backend { server 127.0.0.1:%s; }
+upstream wecrm_frontend { server 127.0.0.1:%s; }
+' "$A_BE_PORT" "$A_FE_PORT" > /tmp/wecrm-upstreams.conf
+  echo '16Fhuevtyn_' | $SUDO cp /tmp/wecrm-upstreams.conf /etc/nginx/conf.d/wecrm-upstreams.conf
+  echo '16Fhuevtyn_' | $SUDO nginx -t && echo '16Fhuevtyn_' | $SUDO systemctl reload nginx
+  # target переводим в standby и гасим — чтобы циклы не дублировались с активной парой
+  TARGET_STANDBY=1 $T_CMD up -d backend >/dev/null 2>&1 || true
+  $T_CMD stop backend frontend || true
+  echo "=== ABORT: deploy откачен, active=$ACTIVE ==="
+  exit 1
+}
+check_prod() {
+  curl -fsS -m 10 -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/api/health 2>/dev/null | grep -q '"status":"ok"'     && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/ 2>/dev/null
+}
+echo "Post-switch smoke check via nginx (10 попыток x 3s)..."
+OK=0
+for i in $(seq 1 10); do
+  if check_prod; then OK=1; break; fi
+  sleep 3
+done
+if [ "$OK" != "1" ]; then
+  echo "ERROR: $TARGET не прошёл проверку через nginx — автоматический откат"
+  switch_back
+fi
+echo "Smoke check OK: prod отвечает на $TARGET"
+
 # --- 7. Активация target (включаем фоновые циклы) ---
 echo "Activating $TARGET (background loops on)..."
 TARGET_STANDBY=0 $T_CMD up -d backend
 for i in $(seq 1 90); do
   curl -fsS "http://127.0.0.1:$T_BE_PORT/api/health" >/dev/null 2>&1 && break
-  if [ "$i" = "90" ]; then echo "ERROR: activated backend not healthy"; exit 1; fi
+  if [ "$i" = "90" ]; then echo "ERROR: activated backend not healthy — автоматический откат"; switch_back; fi
   sleep 2
 done
 
