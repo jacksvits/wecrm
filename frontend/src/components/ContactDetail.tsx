@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { Contact, Task, Deal } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { displayPhone } from '../lib/phone';
+import { CallButton } from './CallButton';
 import { formatDateTime } from '../lib/formatDate';
 import { linkifyTaskTagsHtml, useTaskHashtagClick } from '../lib/taskHashtags';
 import { ContactAccesses } from './ContactAccesses';
@@ -186,7 +187,7 @@ export function ContactDetail() {
           <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
             <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Телефоны</span>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {contact.phones?.filter(Boolean).map((p, i) => <span key={i} style={{ fontSize: 14 }}>{displayPhone(p)}</span>) || <span style={{ fontSize: 14 }}>{displayPhone(contact.phone || '') || '—'}</span>}
+              {contact.phones?.filter(Boolean).map((p, i) => <span key={i} style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>{displayPhone(p)} <CallButton phone={p} /></span>) || <span style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{displayPhone(contact.phone || '') || '—'} {contact.phone ? <CallButton phone={contact.phone} /> : null}</span>}
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
