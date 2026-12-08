@@ -278,7 +278,6 @@ router.get('/meta/warehouses', async (req, res) => {
     const { division } = req.query;
     const where: any = division === 'sale' || division === 'production' ? { division } : {};
     const warehouses = await prisma.warehouse.findMany({ where, orderBy: { sortOrder: 'asc' } });
-    if (Object.keys(data).length) autoSyncDromBaza(req.params.id);
     res.json(warehouses);
   } catch (err: any) {
     console.error('[products:warehouses:list]', err);
@@ -1435,6 +1434,8 @@ router.patch('/:id', async (req, res) => {
       data,
       include: { stocks: true, prices: true, images: { orderBy: { sortOrder: 'asc' } } },
     });
+    // Автосинк изменённой позиции с Drom BAZA (fire-and-forget)
+    if (Object.keys(data).length) autoSyncDromBaza(req.params.id);
     res.json(product);
   } catch (err: any) {
     if (err.code === 'P2002') return res.status(400).json({ error: 'Артикул уже занят' });
@@ -2038,7 +2039,7 @@ router.put('/:id/prices', async (req, res) => {
       });
       // Отметка «от» (цена от …) — сырым запросом: колонка price_from вне схемы Prisma
       if (priceFrom !== undefined) {
-        await tx.$executeRawUnsafe(`UPDATE product_prices SET price_from = ${priceFrom ? 'true' : 'false'} WHERE id = '${p.id}'`);
+        await tx.$executeRaw`UPDATE product_prices SET price_from = ${priceFrom ? true : false} WHERE id = ${p.id}`;
       }
       await tx.priceHistory.create({
         data: {
