@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict F2TEBmfpyNhNLW5tJOKTum1DEKQZSPZCFVwH525Y3x74sZQiVgHJd93cPyUY3Ko
+\restrict ZlJDvdDBLYg7XpNV0kDSACY7UnhYCeEZbm88c8CrW9EDr4EYs4WMOwTWhj8PWxB
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -108,6 +108,52 @@ CREATE TABLE public.activities (
 
 
 --
+-- Name: ad_blocks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ad_blocks (
+    id text NOT NULL,
+    title text NOT NULL,
+    image_url text,
+    link_url text,
+    "position" text DEFAULT 'left'::text NOT NULL,
+    size text DEFAULT 'small'::text NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL,
+    images text,
+    interval_sec integer DEFAULT 4 NOT NULL,
+    is_sticky boolean DEFAULT false NOT NULL,
+    type text DEFAULT 'banner'::text NOT NULL,
+    script text,
+    head_script text
+);
+
+
+--
+-- Name: assembly_operations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assembly_operations (
+    id text NOT NULL,
+    kind text NOT NULL,
+    product_id text NOT NULL,
+    product_name text NOT NULL,
+    quantity integer NOT NULL,
+    warehouse_id text NOT NULL,
+    warehouse_name text NOT NULL,
+    cost double precision DEFAULT 0 NOT NULL,
+    unit text DEFAULT 'шт.'::text NOT NULL,
+    components jsonb DEFAULT '[]'::jsonb NOT NULL,
+    user_id text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    warehouse_to_id text DEFAULT ''::text NOT NULL,
+    warehouse_to_name text DEFAULT ''::text NOT NULL
+);
+
+
+--
 -- Name: auth_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -152,6 +198,51 @@ CREATE TABLE public.auto_reply_triggers (
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+--
+-- Name: avito_messages_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.avito_messages_settings (
+    id text NOT NULL,
+    is_active boolean DEFAULT false NOT NULL,
+    default_assignee_id text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL,
+    client_id text,
+    client_secret text,
+    user_access_token text,
+    user_refresh_token text,
+    user_token_expires_at timestamp(3) without time zone
+);
+
+
+--
+-- Name: avito_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.avito_settings (
+    id text NOT NULL,
+    client_id text NOT NULL,
+    client_secret text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    auto_sync boolean DEFAULT true NOT NULL,
+    products_mode text DEFAULT 'to_avito'::text NOT NULL,
+    prices_mode text DEFAULT 'to_avito'::text NOT NULL,
+    stocks_mode text DEFAULT 'to_avito'::text NOT NULL,
+    products_interval_minutes integer DEFAULT 60 NOT NULL,
+    prices_interval_minutes integer DEFAULT 60 NOT NULL,
+    stocks_interval_minutes integer DEFAULT 60 NOT NULL,
+    last_sync_at timestamp(3) without time zone,
+    last_sync_result text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL,
+    feed_token text,
+    user_access_token text,
+    user_refresh_token text,
+    user_token_expires_at timestamp(3) without time zone
 );
 
 
@@ -211,6 +302,37 @@ CREATE TABLE public.branding (
     product_default_image_path text,
     product_card_style text,
     timezone text DEFAULT 'UTC'::text NOT NULL
+);
+
+
+--
+-- Name: call_conference_participants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.call_conference_participants (
+    id text NOT NULL,
+    conference_id text NOT NULL,
+    user_id text NOT NULL,
+    status text DEFAULT 'invited'::text NOT NULL,
+    joined_at timestamp(3) without time zone,
+    left_at timestamp(3) without time zone,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: call_conferences; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.call_conferences (
+    id text NOT NULL,
+    chat_id text NOT NULL,
+    host_id text NOT NULL,
+    type text DEFAULT 'video'::text NOT NULL,
+    status text DEFAULT 'ringing'::text NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    started_at timestamp(3) without time zone,
+    ended_at timestamp(3) without time zone
 );
 
 
@@ -328,6 +450,21 @@ CREATE TABLE public.cdek_shipments (
 
 
 --
+-- Name: chat_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_members (
+    id text NOT NULL,
+    chat_id text NOT NULL,
+    user_id text NOT NULL,
+    last_read_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    muted_until timestamp(3) without time zone,
+    joined_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    cleared_at timestamp(3) without time zone
+);
+
+
+--
 -- Name: chat_message_recipients; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -349,7 +486,50 @@ CREATE TABLE public.chat_messages (
     "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     "authorId" text NOT NULL,
     deleted_at timestamp(3) without time zone,
-    reply_to_id text
+    reply_to_id text,
+    chat_id text,
+    edited_at timestamp(3) without time zone,
+    mentions text[] DEFAULT '{}'::text[] NOT NULL,
+    forwarded_from_name text,
+    kind text,
+    call_type text,
+    call_status text,
+    call_duration_sec integer DEFAULT 0
+);
+
+
+--
+-- Name: chat_poll_options; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_poll_options (
+    id text NOT NULL,
+    poll_id text NOT NULL,
+    text text NOT NULL
+);
+
+
+--
+-- Name: chat_poll_votes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_poll_votes (
+    id text NOT NULL,
+    option_id text NOT NULL,
+    user_id text NOT NULL
+);
+
+
+--
+-- Name: chat_polls; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_polls (
+    id text NOT NULL,
+    message_id text NOT NULL,
+    question text NOT NULL,
+    multiple boolean DEFAULT false NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -363,6 +543,21 @@ CREATE TABLE public.chat_reactions (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     message_id text NOT NULL,
     user_id text NOT NULL
+);
+
+
+--
+-- Name: chats; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chats (
+    id text NOT NULL,
+    type text DEFAULT 'direct'::text NOT NULL,
+    title text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_by_id text,
+    pinned_message_id text,
+    avatar text
 );
 
 
@@ -420,7 +615,8 @@ CREATE TABLE public.comments (
     max_message_id text,
     telegram_message_id text,
     pinned_at timestamp(3) without time zone,
-    edited_at timestamp(3) without time zone
+    edited_at timestamp(3) without time zone,
+    avito_message_id text
 );
 
 
@@ -509,7 +705,8 @@ CREATE TABLE public.contacts (
     address text,
     telegram_username text,
     client_key text,
-    is_spam boolean DEFAULT false NOT NULL
+    is_spam boolean DEFAULT false NOT NULL,
+    user_id text
 );
 
 
@@ -575,6 +772,22 @@ CREATE TABLE public.diadoc_plugin_settings (
     is_active boolean DEFAULT false NOT NULL,
     update_interval_minutes integer DEFAULT 15 NOT NULL,
     updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: drom_baza_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.drom_baza_settings (
+    id text NOT NULL,
+    packet_id text DEFAULT ''::text NOT NULL,
+    api_key text DEFAULT ''::text NOT NULL,
+    is_active boolean DEFAULT false NOT NULL,
+    auto_sync boolean DEFAULT true NOT NULL,
+    price_view text DEFAULT 'base'::text NOT NULL,
+    last_sync_at timestamp(3) without time zone,
+    last_sync_result text DEFAULT ''::text NOT NULL
 );
 
 
@@ -693,6 +906,25 @@ CREATE TABLE public.file_hide_settings (
 
 
 --
+-- Name: file_share_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.file_share_links (
+    id text NOT NULL,
+    token text NOT NULL,
+    name text NOT NULL,
+    disk_path text NOT NULL,
+    tab_key text NOT NULL,
+    file_path text NOT NULL,
+    is_folder boolean DEFAULT false NOT NULL,
+    expires_at timestamp(3) without time zone,
+    created_by_id text,
+    created_by_name text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: file_tab_settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -702,7 +934,13 @@ CREATE TABLE public.file_tab_settings (
     url text DEFAULT ''::text NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    path text DEFAULT ''::text NOT NULL
+    path text DEFAULT ''::text NOT NULL,
+    label text DEFAULT ''::text NOT NULL,
+    host text DEFAULT ''::text NOT NULL,
+    nfs_export text DEFAULT ''::text NOT NULL,
+    read_only boolean DEFAULT false NOT NULL,
+    sort integer DEFAULT 0 NOT NULL,
+    allowed_roles text[] DEFAULT '{}'::text[] NOT NULL
 );
 
 
@@ -752,6 +990,42 @@ CREATE TABLE public.handler_settings (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
 );
+
+
+--
+-- Name: header_menu_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.header_menu_links (
+    id integer NOT NULL,
+    key text NOT NULL,
+    title text DEFAULT ''::text NOT NULL,
+    url text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp without time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: header_menu_links_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.header_menu_links_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: header_menu_links_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.header_menu_links_id_seq OWNED BY public.header_menu_links.id;
 
 
 --
@@ -907,6 +1181,41 @@ CREATE TABLE public.max_user_chats (
 
 
 --
+-- Name: menu_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.menu_links (
+    id integer NOT NULL,
+    key text NOT NULL,
+    url text NOT NULL,
+    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    title text DEFAULT ''::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: menu_links_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.menu_links_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: menu_links_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.menu_links_id_seq OWNED BY public.menu_links.id;
+
+
+--
 -- Name: news; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -928,7 +1237,10 @@ CREATE TABLE public.news (
     "updatedAt" timestamp(3) without time zone NOT NULL,
     pinned_to_home boolean DEFAULT false NOT NULL,
     source_url text,
-    external_id integer
+    external_id integer,
+    vk_post_id integer,
+    vk_published_at timestamp(3) without time zone,
+    vk_publish_error text
 );
 
 
@@ -1021,6 +1333,17 @@ CREATE TABLE public.news_tags (
 
 
 --
+-- Name: news_views; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.news_views (
+    id text NOT NULL,
+    news_id text NOT NULL,
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: notes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1033,18 +1356,6 @@ CREATE TABLE public.notes (
     user_id text NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
-);
-
-
---
--- Name: number_prefix_settings; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.number_prefix_settings (
-    id integer DEFAULT 1 NOT NULL,
-    reserve_prefix text DEFAULT ''::text NOT NULL,
-    sale_prefix text DEFAULT ''::text NOT NULL,
-    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -1064,6 +1375,38 @@ CREATE TABLE public.notifications (
     read_at timestamp(3) without time zone,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
+
+
+--
+-- Name: number_prefix_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.number_prefix_settings (
+    id integer NOT NULL,
+    reserve_prefix text DEFAULT ''::text NOT NULL,
+    sale_prefix text DEFAULT ''::text NOT NULL,
+    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: number_prefix_settings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.number_prefix_settings_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: number_prefix_settings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.number_prefix_settings_id_seq OWNED BY public.number_prefix_settings.id;
 
 
 --
@@ -1095,7 +1438,6 @@ CREATE TABLE public.onec_sync_lock (
 );
 
 
-
 --
 -- Name: organization_requisites; Type: TABLE; Schema: public; Owner: -
 --
@@ -1111,15 +1453,16 @@ CREATE TABLE public.organization_requisites (
     "corrAccount" text DEFAULT ''::text NOT NULL,
     "legalAddress" text DEFAULT ''::text NOT NULL,
     "actualAddress" text DEFAULT ''::text NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL,
     "taxSystem" text DEFAULT 'osno'::text NOT NULL,
     "vatRate" text DEFAULT 'none'::text NOT NULL,
     "directorName" text DEFAULT ''::text NOT NULL,
     "directorPosition" text DEFAULT ''::text NOT NULL,
-    "phone" text DEFAULT ''::text NOT NULL,
-    "stampPath" text DEFAULT ''::text NOT NULL,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL
+    phone text DEFAULT ''::text NOT NULL,
+    "stampPath" text DEFAULT ''::text NOT NULL
 );
+
 
 --
 -- Name: ozon_seller_settings; Type: TABLE; Schema: public; Owner: -
@@ -1156,7 +1499,8 @@ CREATE TABLE public.price_history (
     old_price double precision NOT NULL,
     new_price double precision NOT NULL,
     user_id text,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    source text
 );
 
 
@@ -1178,8 +1522,19 @@ CREATE TABLE public.price_types (
     for_cashless boolean DEFAULT false NOT NULL,
     for_ozon boolean DEFAULT false NOT NULL,
     for_wb boolean DEFAULT false NOT NULL,
-    for_avito boolean DEFAULT false NOT NULL
-    division text DEFAULT \'sale\'::text NOT NULL,
+    division text DEFAULT 'sale'::text NOT NULL,
+    for_avito boolean DEFAULT false NOT NULL,
+    for_drom boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: product_analog_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.product_analog_groups (
+    id text NOT NULL,
+    stock_product_id text NOT NULL
 );
 
 
@@ -1196,8 +1551,8 @@ CREATE TABLE public.product_categories (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL,
     ozon_type_id integer,
-    is_crm_tariff boolean DEFAULT false NOT NULL
-    division text DEFAULT \'sale\'::text NOT NULL,
+    is_crm_tariff boolean DEFAULT false NOT NULL,
+    division text DEFAULT 'sale'::text NOT NULL
 );
 
 
@@ -1269,11 +1624,6 @@ CREATE TABLE public.products (
     subcategory text,
     sync_to_vk boolean DEFAULT false NOT NULL,
     vk_item_id integer,
-    sync_to_avito boolean DEFAULT false NOT NULL,
-    avito_item_id text,
-    sync_to_yandex_market boolean DEFAULT false NOT NULL,
-    yandex_market_offer_id text,
-    yandex_market_synced_at timestamp(3) without time zone,
     onec_id text,
     onec_synced_at timestamp(3) without time zone,
     category_id text,
@@ -1292,7 +1642,6 @@ CREATE TABLE public.products (
     tnved text,
     crm_allowed_pages jsonb,
     pay_link text,
-    pay_link_year text,
     crm_cameras boolean DEFAULT false NOT NULL,
     crm_subscriptions boolean DEFAULT false NOT NULL,
     crm_accounting boolean DEFAULT false NOT NULL,
@@ -1304,20 +1653,17 @@ CREATE TABLE public.products (
     wb_product_id bigint,
     wb_synced_at timestamp with time zone,
     source text DEFAULT 'system'::text NOT NULL,
+    pay_link_year text,
     division text DEFAULT 'sale'::text NOT NULL,
     own_production boolean DEFAULT false NOT NULL,
-    analog_group_id text
+    analog_group_id text,
+    sync_to_avito boolean DEFAULT false NOT NULL,
+    avito_item_id text,
+    sync_to_yandex_market boolean DEFAULT false NOT NULL,
+    yandex_market_offer_id text,
+    yandex_market_synced_at timestamp(3) without time zone,
+    sync_to_drom_baza boolean DEFAULT false NOT NULL
 );
-
-CREATE TABLE public.product_analog_groups (
-    id text NOT NULL,
-    stock_product_id text NOT NULL
-);
-
-
--- Data for Name: product_analog_groups; Type: TABLE DATA; Schema: public; Owner: -
-COPY public.product_analog_groups (id, stock_product_id) FROM stdin;
-\.
 
 
 --
@@ -1457,7 +1803,8 @@ CREATE TABLE public.push_subscriptions (
     p256dh text NOT NULL,
     auth text NOT NULL,
     "userId" text NOT NULL,
-    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    "userAgent" text
 );
 
 
@@ -1492,7 +1839,8 @@ CREATE TABLE public.reminders (
     completed_at timestamp(3) without time zone,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL,
-    status_changed_at timestamp(3) without time zone
+    status_changed_at timestamp(3) without time zone,
+    task_id text
 );
 
 
@@ -1562,11 +1910,71 @@ CREATE TABLE public.roles (
     can_see_all_support_tickets boolean DEFAULT false NOT NULL,
     show_calendar_metric boolean DEFAULT true NOT NULL,
     is_system_handler boolean DEFAULT false NOT NULL,
-    is_employee boolean DEFAULT false NOT NULL,
-    is_default boolean DEFAULT false NOT NULL,
     can_read_contact_accesses boolean DEFAULT true NOT NULL,
     can_edit_contact_accesses boolean DEFAULT false NOT NULL,
-    can_delete_contact_accesses boolean DEFAULT false NOT NULL
+    can_delete_contact_accesses boolean DEFAULT false NOT NULL,
+    is_employee boolean DEFAULT false NOT NULL,
+    is_default boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: rss_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rss_settings (
+    id integer NOT NULL,
+    is_active boolean DEFAULT false NOT NULL,
+    auto_sync boolean DEFAULT true NOT NULL,
+    interval_minutes integer DEFAULT 15 NOT NULL,
+    max_items_per_feed integer DEFAULT 200 NOT NULL,
+    limit_per_import integer DEFAULT 0 NOT NULL,
+    unique_titles boolean DEFAULT true NOT NULL,
+    last_sync_at timestamp(3) without time zone,
+    last_sync_result text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL,
+    google_news_keywords text,
+    last_google_news_sync_at timestamp(3) without time zone,
+    last_google_news_sync_result text
+);
+
+
+--
+-- Name: rss_settings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.rss_settings_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: rss_settings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.rss_settings_id_seq OWNED BY public.rss_settings.id;
+
+
+--
+-- Name: rss_sources; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rss_sources (
+    id text NOT NULL,
+    name text NOT NULL,
+    url text NOT NULL,
+    site_url text,
+    feed_image text,
+    is_active boolean DEFAULT true NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL,
+    settings_id integer
 );
 
 
@@ -1722,6 +2130,19 @@ CREATE TABLE public.sms_messages (
 
 
 --
+-- Name: sound_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sound_settings (
+    id integer DEFAULT 1 NOT NULL,
+    message_url text,
+    task_url text,
+    call_url text,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+--
 -- Name: statuses; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1774,28 +2195,6 @@ CREATE TABLE public.stock_movements (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
-CREATE TABLE public.assembly_operations (
-    id text NOT NULL,
-    kind text NOT NULL,
-    product_id text NOT NULL,
-    product_name text NOT NULL,
-    quantity integer NOT NULL,
-    warehouse_id text NOT NULL,
-    warehouse_name text NOT NULL,
-    warehouse_to_id text DEFAULT ''::text NOT NULL,
-    warehouse_to_name text DEFAULT ''::text NOT NULL,
-    cost double precision DEFAULT 0 NOT NULL,
-    unit text DEFAULT 'шт.'::text NOT NULL,
-    components jsonb DEFAULT '[]'::jsonb NOT NULL,
-    user_id text,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
-);
-
-
--- Data for Name: assembly_operations; Type: TABLE DATA; Schema: public; Owner: -
-COPY public.assembly_operations (id, kind, product_id, product_name, quantity, warehouse_id, warehouse_name, cost, unit, components, user_id, created_at) FROM stdin;
-\.
-
 
 --
 -- Name: tapo_plugin_settings; Type: TABLE; Schema: public; Owner: -
@@ -1820,6 +2219,18 @@ CREATE TABLE public.task_assignees (
     "taskId" text NOT NULL,
     "userId" text NOT NULL,
     "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: task_comment_read_states; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.task_comment_read_states (
+    id text NOT NULL,
+    task_id text NOT NULL,
+    user_id text NOT NULL,
+    last_read_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -1901,11 +2312,6 @@ CREATE TABLE public.tasks (
     vk_peer_id bigint,
     vk_group_id integer,
     vk_message_id integer,
-    avito_chat_id text,
-    avito_user_id text,
-    avito_user_name text,
-    yandex_market_order_id text,
-    yandex_market_order_status text,
     budget double precision DEFAULT 0,
     price double precision DEFAULT 0,
     ticket_number integer NOT NULL,
@@ -1918,7 +2324,12 @@ CREATE TABLE public.tasks (
     telegram_user_id text,
     support_owner_id text,
     status_changed_at timestamp(3) without time zone,
-    "startDate" timestamp(3) without time zone DEFAULT now()
+    "startDate" timestamp(3) without time zone DEFAULT now(),
+    avito_chat_id text,
+    avito_user_id text,
+    avito_user_name text,
+    yandex_market_order_id text,
+    yandex_market_order_status text
 );
 
 
@@ -2167,15 +2578,8 @@ CREATE TABLE public.users (
     calendar_timeline_pos text DEFAULT 'bottom'::text NOT NULL,
     calendar_timeline_size integer DEFAULT 420 NOT NULL,
     calendar_theme text DEFAULT 'classic'::text NOT NULL,
-    timezone text
-);
-
-CREATE TABLE public.sound_settings (
-    id integer DEFAULT 1 NOT NULL,
-    message_url text,
-    task_url text,
-    call_url text,
-    updated_at timestamp(3) without time zone NOT NULL
+    timezone text,
+    phone text
 );
 
 
@@ -2240,7 +2644,11 @@ CREATE TABLE public.vk_community_settings (
     confirmation_string text,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL,
-    default_project_id text
+    default_project_id text,
+    wall_access_token text,
+    wall_app_id text,
+    wall_app_secret text,
+    wall_oauth_state text
 );
 
 
@@ -2272,64 +2680,9 @@ CREATE TABLE public.vk_market_settings (
 );
 
 
-CREATE TABLE public.avito_settings (
-    id text NOT NULL,
-    client_id text NOT NULL,
-    client_secret text NOT NULL,
-    is_active boolean DEFAULT true NOT NULL,
-    auto_sync boolean DEFAULT true NOT NULL,
-    products_mode character varying(20) DEFAULT 'to_avito'::character varying NOT NULL,
-    prices_mode character varying(20) DEFAULT 'to_avito'::character varying NOT NULL,
-    stocks_mode character varying(20) DEFAULT 'to_avito'::character varying NOT NULL,
-    products_interval_minutes integer DEFAULT 60 NOT NULL,
-    prices_interval_minutes integer DEFAULT 60 NOT NULL,
-    stocks_interval_minutes integer DEFAULT 60 NOT NULL,
-    last_sync_at timestamp(3) without time zone,
-    last_sync_result text,
-    feed_token text,
-    user_access_token text,
-    user_refresh_token text,
-    user_token_expires_at timestamp(3) without time zone,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL
-);
-
-
-CREATE TABLE public.avito_messages_settings (
-    id text NOT NULL,
-    is_active boolean DEFAULT false NOT NULL,
-    default_assignee_id text,
-    client_id text,
-    client_secret text,
-    user_access_token text,
-    user_refresh_token text,
-    user_token_expires_at timestamp(3) without time zone,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL
-);
-
-
-CREATE TABLE public.yandex_market_settings (
-    id text NOT NULL,
-    access_token text NOT NULL,
-    campaign_id text,
-    is_active boolean DEFAULT true NOT NULL,
-    auto_sync boolean DEFAULT true NOT NULL,
-    prices_mode text DEFAULT 'to_ym'::text NOT NULL,
-    stocks_mode text DEFAULT 'to_ym'::text NOT NULL,
-    prices_interval_minutes integer DEFAULT 60 NOT NULL,
-    stocks_interval_minutes integer DEFAULT 60 NOT NULL,
-    orders_interval_minutes integer DEFAULT 15 NOT NULL,
-    import_orders boolean DEFAULT true NOT NULL,
-    default_assignee_id text,
-    last_sync_at timestamp(3) without time zone,
-    last_sync_result text,
-    last_orders_sync_at timestamp(3) without time zone,
-    last_orders_sync_result text,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL
-);
-
+--
+-- Name: vk_peer_state; Type: TABLE; Schema: public; Owner: -
+--
 
 CREATE TABLE public.vk_peer_state (
     id text NOT NULL,
@@ -2364,9 +2717,12 @@ CREATE TABLE public.warehouses (
     name text NOT NULL,
     location text,
     is_active boolean DEFAULT true NOT NULL,
-    division text DEFAULT \'sale\'::text NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    address text,
+    work_schedule text,
+    phone text,
+    division text DEFAULT 'sale'::text NOT NULL
 );
 
 
@@ -2411,6 +2767,45 @@ CREATE TABLE public.web_calls (
 
 
 --
+-- Name: yandex_market_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.yandex_market_settings (
+    id text NOT NULL,
+    access_token text NOT NULL,
+    campaign_id text,
+    is_active boolean DEFAULT true NOT NULL,
+    auto_sync boolean DEFAULT true NOT NULL,
+    prices_mode text DEFAULT 'to_ym'::text NOT NULL,
+    stocks_mode text DEFAULT 'to_ym'::text NOT NULL,
+    prices_interval_minutes integer DEFAULT 60 NOT NULL,
+    stocks_interval_minutes integer DEFAULT 60 NOT NULL,
+    orders_interval_minutes integer DEFAULT 15 NOT NULL,
+    import_orders boolean DEFAULT true NOT NULL,
+    default_assignee_id text,
+    last_sync_at timestamp(3) without time zone,
+    last_sync_result text,
+    last_orders_sync_at timestamp(3) without time zone,
+    last_orders_sync_result text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+--
+-- Name: yandex_metrika_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.yandex_metrika_settings (
+    id integer DEFAULT 1 NOT NULL,
+    counter_id text DEFAULT ''::text NOT NULL,
+    token text DEFAULT ''::text NOT NULL,
+    is_active boolean DEFAULT false NOT NULL,
+    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: yandex_settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2423,10 +2818,38 @@ CREATE TABLE public.yandex_settings (
 
 
 --
+-- Name: header_menu_links id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.header_menu_links ALTER COLUMN id SET DEFAULT nextval('public.header_menu_links_id_seq'::regclass);
+
+
+--
+-- Name: menu_links id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.menu_links ALTER COLUMN id SET DEFAULT nextval('public.menu_links_id_seq'::regclass);
+
+
+--
+-- Name: number_prefix_settings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.number_prefix_settings ALTER COLUMN id SET DEFAULT nextval('public.number_prefix_settings_id_seq'::regclass);
+
+
+--
 -- Name: pskovline_plugin_accounts id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.pskovline_plugin_accounts ALTER COLUMN id SET DEFAULT nextval('public.pskovline_plugin_accounts_id_seq'::regclass);
+
+
+--
+-- Name: rss_settings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rss_settings ALTER COLUMN id SET DEFAULT nextval('public.rss_settings_id_seq'::regclass);
 
 
 --
@@ -2469,6 +2892,22 @@ ALTER TABLE ONLY public.activities
 
 
 --
+-- Name: ad_blocks ad_blocks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ad_blocks
+    ADD CONSTRAINT ad_blocks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: assembly_operations assembly_operations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assembly_operations
+    ADD CONSTRAINT assembly_operations_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: auth_events auth_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2493,6 +2932,22 @@ ALTER TABLE ONLY public.auto_reply_triggers
 
 
 --
+-- Name: avito_messages_settings avito_messages_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.avito_messages_settings
+    ADD CONSTRAINT avito_messages_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: avito_settings avito_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.avito_settings
+    ADD CONSTRAINT avito_settings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: bank_payments bank_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2514,6 +2969,22 @@ ALTER TABLE ONLY public.beget_settings
 
 ALTER TABLE ONLY public.branding
     ADD CONSTRAINT branding_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: call_conference_participants call_conference_participants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_conference_participants
+    ADD CONSTRAINT call_conference_participants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: call_conferences call_conferences_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_conferences
+    ADD CONSTRAINT call_conferences_pkey PRIMARY KEY (id);
 
 
 --
@@ -2549,6 +3020,14 @@ ALTER TABLE ONLY public.cdek_shipments
 
 
 --
+-- Name: chat_members chat_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_members
+    ADD CONSTRAINT chat_members_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: chat_message_recipients chat_message_recipients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2565,11 +3044,43 @@ ALTER TABLE ONLY public.chat_messages
 
 
 --
+-- Name: chat_poll_options chat_poll_options_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_poll_options
+    ADD CONSTRAINT chat_poll_options_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: chat_poll_votes chat_poll_votes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_poll_votes
+    ADD CONSTRAINT chat_poll_votes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: chat_polls chat_polls_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_polls
+    ADD CONSTRAINT chat_polls_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: chat_reactions chat_reactions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.chat_reactions
     ADD CONSTRAINT chat_reactions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: chats chats_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chats
+    ADD CONSTRAINT chats_pkey PRIMARY KEY (id);
 
 
 --
@@ -2693,6 +3204,14 @@ ALTER TABLE ONLY public.diadoc_plugin_settings
 
 
 --
+-- Name: drom_baza_settings drom_baza_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.drom_baza_settings
+    ADD CONSTRAINT drom_baza_settings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: email_filter_logs email_filter_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2741,6 +3260,14 @@ ALTER TABLE ONLY public.file_hide_settings
 
 
 --
+-- Name: file_share_links file_share_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.file_share_links
+    ADD CONSTRAINT file_share_links_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: file_tab_settings file_tab_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2762,6 +3289,22 @@ ALTER TABLE ONLY public.finance_documents
 
 ALTER TABLE ONLY public.handler_settings
     ADD CONSTRAINT handler_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: header_menu_links header_menu_links_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.header_menu_links
+    ADD CONSTRAINT header_menu_links_key_key UNIQUE (key);
+
+
+--
+-- Name: header_menu_links header_menu_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.header_menu_links
+    ADD CONSTRAINT header_menu_links_pkey PRIMARY KEY (id);
 
 
 --
@@ -2837,6 +3380,14 @@ ALTER TABLE ONLY public.max_user_chats
 
 
 --
+-- Name: menu_links menu_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.menu_links
+    ADD CONSTRAINT menu_links_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: news_categories news_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2893,6 +3444,14 @@ ALTER TABLE ONLY public.news_tags
 
 
 --
+-- Name: news_views news_views_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.news_views
+    ADD CONSTRAINT news_views_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: notes notes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2901,19 +3460,19 @@ ALTER TABLE ONLY public.notes
 
 
 --
--- Name: number_prefix_settings number_prefix_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.number_prefix_settings
-    ADD CONSTRAINT number_prefix_settings_pkey PRIMARY KEY (id);
-
-
---
 -- Name: notifications notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.notifications
     ADD CONSTRAINT notifications_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: number_prefix_settings number_prefix_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.number_prefix_settings
+    ADD CONSTRAINT number_prefix_settings_pkey PRIMARY KEY (id);
 
 
 --
@@ -2930,6 +3489,14 @@ ALTER TABLE ONLY public.onec_plugin_settings
 
 ALTER TABLE ONLY public.onec_sync_lock
     ADD CONSTRAINT onec_sync_lock_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: organization_requisites organization_requisites_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.organization_requisites
+    ADD CONSTRAINT organization_requisites_pkey PRIMARY KEY (id);
 
 
 --
@@ -2954,6 +3521,14 @@ ALTER TABLE ONLY public.price_history
 
 ALTER TABLE ONLY public.price_types
     ADD CONSTRAINT price_types_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: product_analog_groups product_analog_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_analog_groups
+    ADD CONSTRAINT product_analog_groups_pkey PRIMARY KEY (id);
 
 
 --
@@ -3101,6 +3676,22 @@ ALTER TABLE ONLY public.roles
 
 
 --
+-- Name: rss_settings rss_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rss_settings
+    ADD CONSTRAINT rss_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: rss_sources rss_sources_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rss_sources
+    ADD CONSTRAINT rss_sources_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: sale_items sale_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3181,6 +3772,14 @@ ALTER TABLE ONLY public.sms_messages
 
 
 --
+-- Name: sound_settings sound_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sound_settings
+    ADD CONSTRAINT sound_settings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: statuses statuses_entity_type_name_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3226,6 +3825,14 @@ ALTER TABLE ONLY public.tapo_plugin_settings
 
 ALTER TABLE ONLY public.task_assignees
     ADD CONSTRAINT task_assignees_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: task_comment_read_states task_comment_read_states_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_comment_read_states
+    ADD CONSTRAINT task_comment_read_states_pkey PRIMARY KEY (id);
 
 
 --
@@ -3461,6 +4068,22 @@ ALTER TABLE ONLY public.web_calls
 
 
 --
+-- Name: yandex_market_settings yandex_market_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.yandex_market_settings
+    ADD CONSTRAINT yandex_market_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: yandex_metrika_settings yandex_metrika_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.yandex_metrika_settings
+    ADD CONSTRAINT yandex_metrika_settings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: yandex_settings yandex_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3504,6 +4127,20 @@ CREATE INDEX auth_events_tenant_slug_created_at_idx ON public.auth_events USING 
 
 
 --
+-- Name: avito_settings_client_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX avito_settings_client_id_key ON public.avito_settings USING btree (client_id);
+
+
+--
+-- Name: avito_settings_feed_token_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX avito_settings_feed_token_key ON public.avito_settings USING btree (feed_token);
+
+
+--
 -- Name: bank_payments_account_id_payment_id_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3515,6 +4152,27 @@ CREATE UNIQUE INDEX bank_payments_account_id_payment_id_key ON public.bank_payme
 --
 
 CREATE INDEX bank_payments_date_idx ON public.bank_payments USING btree (date);
+
+
+--
+-- Name: call_conference_participants_conference_id_user_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX call_conference_participants_conference_id_user_id_key ON public.call_conference_participants USING btree (conference_id, user_id);
+
+
+--
+-- Name: call_conference_participants_user_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX call_conference_participants_user_id_idx ON public.call_conference_participants USING btree (user_id);
+
+
+--
+-- Name: call_conferences_chat_id_created_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX call_conferences_chat_id_created_at_idx ON public.call_conferences USING btree (chat_id, created_at);
 
 
 --
@@ -3567,6 +4225,20 @@ CREATE INDEX cdek_shipments_deal_id_idx ON public.cdek_shipments USING btree (de
 
 
 --
+-- Name: chat_members_chat_id_user_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX chat_members_chat_id_user_id_key ON public.chat_members USING btree (chat_id, user_id);
+
+
+--
+-- Name: chat_members_user_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX chat_members_user_id_idx ON public.chat_members USING btree (user_id);
+
+
+--
 -- Name: chat_message_recipients_message_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3588,6 +4260,13 @@ CREATE INDEX chat_message_recipients_user_id_idx ON public.chat_message_recipien
 
 
 --
+-- Name: chat_messages_chat_id_created_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX chat_messages_chat_id_created_at_idx ON public.chat_messages USING btree (chat_id, "createdAt");
+
+
+--
 -- Name: chat_messages_deleted_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3599,6 +4278,20 @@ CREATE INDEX chat_messages_deleted_at_idx ON public.chat_messages USING btree (d
 --
 
 CREATE INDEX chat_messages_reply_to_id_idx ON public.chat_messages USING btree (reply_to_id);
+
+
+--
+-- Name: chat_poll_votes_option_id_user_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX chat_poll_votes_option_id_user_id_key ON public.chat_poll_votes USING btree (option_id, user_id);
+
+
+--
+-- Name: chat_polls_message_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX chat_polls_message_id_key ON public.chat_polls USING btree (message_id);
 
 
 --
@@ -3623,6 +4316,20 @@ CREATE INDEX chat_reactions_user_id_idx ON public.chat_reactions USING btree (us
 
 
 --
+-- Name: chats_pinned_message_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX chats_pinned_message_id_key ON public.chats USING btree (pinned_message_id);
+
+
+--
+-- Name: chats_type_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX chats_type_idx ON public.chats USING btree (type);
+
+
+--
 -- Name: client_devices_contact_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3641,6 +4348,13 @@ CREATE UNIQUE INDEX client_devices_device_key_key ON public.client_devices USING
 --
 
 CREATE UNIQUE INDEX client_devices_token_key ON public.client_devices USING btree (token);
+
+
+--
+-- Name: comments_avito_message_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX comments_avito_message_id_key ON public.comments USING btree (avito_message_id);
 
 
 --
@@ -3700,6 +4414,13 @@ CREATE INDEX contacts_onec_id_idx ON public.contacts USING btree (onec_id);
 
 
 --
+-- Name: contacts_user_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX contacts_user_id_key ON public.contacts USING btree (user_id);
+
+
+--
 -- Name: dashboard_metric_settings_user_id_metric_key_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3739,6 +4460,13 @@ CREATE INDEX "file_attachments_entityType_entityId_idx" ON public.file_attachmen
 --
 
 CREATE UNIQUE INDEX file_download_counts_tab_key_file_path_key ON public.file_download_counts USING btree (tab_key, file_path);
+
+
+--
+-- Name: file_share_links_token_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX file_share_links_token_key ON public.file_share_links USING btree (token);
 
 
 --
@@ -3823,6 +4551,13 @@ CREATE INDEX mail_accounts_user_id_idx ON public.mail_accounts USING btree (user
 --
 
 CREATE UNIQUE INDEX max_user_chats_chat_id_key ON public.max_user_chats USING btree (chat_id);
+
+
+--
+-- Name: menu_links_key_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX menu_links_key_key ON public.menu_links USING btree (key);
 
 
 --
@@ -3914,6 +4649,13 @@ CREATE UNIQUE INDEX news_tags_name_key ON public.news_tags USING btree (name);
 --
 
 CREATE UNIQUE INDEX news_tags_slug_key ON public.news_tags USING btree (slug);
+
+
+--
+-- Name: news_views_newsId_createdAt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "news_views_newsId_createdAt_idx" ON public.news_views USING btree (news_id, "createdAt");
 
 
 --
@@ -4015,6 +4757,13 @@ CREATE UNIQUE INDEX products_article_key ON public.products USING btree (article
 
 
 --
+-- Name: products_avito_item_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX products_avito_item_id_key ON public.products USING btree (avito_item_id);
+
+
+--
 -- Name: products_category_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4026,6 +4775,13 @@ CREATE INDEX products_category_id_idx ON public.products USING btree (category_i
 --
 
 CREATE INDEX products_category_idx ON public.products USING btree (category);
+
+
+--
+-- Name: products_division_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX products_division_idx ON public.products USING btree (division);
 
 
 --
@@ -4061,34 +4817,6 @@ CREATE UNIQUE INDEX products_sku_key ON public.products USING btree (sku);
 --
 
 CREATE UNIQUE INDEX products_vk_item_id_key ON public.products USING btree (vk_item_id);
-
-
---
--- Name: products_avito_item_id_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX products_avito_item_id_key ON public.products USING btree (avito_item_id);
-
-
---
--- Name: comments_avito_message_id_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX comments_avito_message_id_key ON public.comments USING btree (avito_message_id);
-
-
---
--- Name: avito_settings_feed_token_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX avito_settings_feed_token_key ON public.avito_settings USING btree (feed_token);
-
-
---
--- Name: tasks_yandex_market_order_id_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX tasks_yandex_market_order_id_key ON public.tasks USING btree (yandex_market_order_id);
 
 
 --
@@ -4155,6 +4883,13 @@ CREATE INDEX reminders_status_changed_at_idx ON public.reminders USING btree (st
 
 
 --
+-- Name: reminders_task_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX reminders_task_id_idx ON public.reminders USING btree (task_id);
+
+
+--
 -- Name: reminders_user_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4173,6 +4908,20 @@ CREATE UNIQUE INDEX reservations_number_key ON public.reservations USING btree (
 --
 
 CREATE UNIQUE INDEX roles_name_key ON public.roles USING btree (name);
+
+
+--
+-- Name: rss_sources_settings_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX rss_sources_settings_id_idx ON public.rss_sources USING btree (settings_id);
+
+
+--
+-- Name: rss_sources_url_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX rss_sources_url_key ON public.rss_sources USING btree (url);
 
 
 --
@@ -4337,6 +5086,20 @@ CREATE INDEX "task_assignees_userId_idx" ON public.task_assignees USING btree ("
 
 
 --
+-- Name: task_comment_read_states_task_id_user_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX task_comment_read_states_task_id_user_id_key ON public.task_comment_read_states USING btree (task_id, user_id);
+
+
+--
+-- Name: task_comment_read_states_user_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX task_comment_read_states_user_id_idx ON public.task_comment_read_states USING btree (user_id);
+
+
+--
 -- Name: task_curators_taskId_userId_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4470,6 +5233,13 @@ CREATE UNIQUE INDEX tasks_ticket_number_key ON public.tasks USING btree (ticket_
 
 
 --
+-- Name: tasks_yandex_market_order_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX tasks_yandex_market_order_id_key ON public.tasks USING btree (yandex_market_order_id);
+
+
+--
 -- Name: telegram_user_chat_chat_id_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4547,6 +5317,13 @@ CREATE UNIQUE INDEX users_email_key ON public.users USING btree (email);
 
 
 --
+-- Name: users_phone_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX users_phone_key ON public.users USING btree (phone);
+
+
+--
 -- Name: users_username_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4586,6 +5363,13 @@ CREATE INDEX "vitrine_favorite_items_productId_idx" ON public.vitrine_favorite_i
 --
 
 CREATE INDEX vk_community_settings_group_id_idx ON public.vk_community_settings USING btree (group_id);
+
+
+--
+-- Name: vk_peer_state_group_id_peer_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX vk_peer_state_group_id_peer_id_key ON public.vk_peer_state USING btree (group_id, peer_id);
 
 
 --
@@ -4666,6 +5450,38 @@ ALTER TABLE ONLY public.auto_reply_triggers
 
 
 --
+-- Name: call_conference_participants call_conference_participants_conference_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_conference_participants
+    ADD CONSTRAINT call_conference_participants_conference_id_fkey FOREIGN KEY (conference_id) REFERENCES public.call_conferences(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: call_conference_participants call_conference_participants_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_conference_participants
+    ADD CONSTRAINT call_conference_participants_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: call_conferences call_conferences_chat_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_conferences
+    ADD CONSTRAINT call_conferences_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: call_conferences call_conferences_host_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_conferences
+    ADD CONSTRAINT call_conferences_host_id_fkey FOREIGN KEY (host_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: calls calls_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4679,6 +5495,22 @@ ALTER TABLE ONLY public.calls
 
 ALTER TABLE ONLY public.calls
     ADD CONSTRAINT calls_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.tasks(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: chat_members chat_members_chat_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_members
+    ADD CONSTRAINT chat_members_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: chat_members chat_members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_members
+    ADD CONSTRAINT chat_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -4706,11 +5538,43 @@ ALTER TABLE ONLY public.chat_messages
 
 
 --
+-- Name: chat_messages chat_messages_chat_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_messages
+    ADD CONSTRAINT chat_messages_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: chat_messages chat_messages_reply_to_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.chat_messages
     ADD CONSTRAINT chat_messages_reply_to_id_fkey FOREIGN KEY (reply_to_id) REFERENCES public.chat_messages(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: chat_poll_options chat_poll_options_poll_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_poll_options
+    ADD CONSTRAINT chat_poll_options_poll_id_fkey FOREIGN KEY (poll_id) REFERENCES public.chat_polls(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: chat_poll_votes chat_poll_votes_option_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_poll_votes
+    ADD CONSTRAINT chat_poll_votes_option_id_fkey FOREIGN KEY (option_id) REFERENCES public.chat_poll_options(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: chat_polls chat_polls_message_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_polls
+    ADD CONSTRAINT chat_polls_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.chat_messages(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -4775,6 +5639,14 @@ ALTER TABLE ONLY public.contact_projects
 
 ALTER TABLE ONLY public.contacts
     ADD CONSTRAINT contacts_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.contacts(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: contacts contacts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contacts
+    ADD CONSTRAINT contacts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -4954,6 +5826,14 @@ ALTER TABLE ONLY public.news
 
 
 --
+-- Name: news_views news_views_newsId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.news_views
+    ADD CONSTRAINT "news_views_newsId_fkey" FOREIGN KEY (news_id) REFERENCES public.news(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: notes notes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5050,6 +5930,14 @@ ALTER TABLE ONLY public.product_subscriptions
 
 
 --
+-- Name: products products_analog_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_analog_group_id_fkey FOREIGN KEY (analog_group_id) REFERENCES public.product_analog_groups(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: products products_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5114,6 +6002,14 @@ ALTER TABLE ONLY public.reminders
 
 
 --
+-- Name: reminders reminders_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reminders
+    ADD CONSTRAINT reminders_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.tasks(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: reminders reminders_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5159,6 +6055,14 @@ ALTER TABLE ONLY public.reservations
 
 ALTER TABLE ONLY public.reservations
     ADD CONSTRAINT reservations_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: rss_sources rss_sources_settings_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rss_sources
+    ADD CONSTRAINT rss_sources_settings_id_fkey FOREIGN KEY (settings_id) REFERENCES public.rss_settings(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -5295,6 +6199,22 @@ ALTER TABLE ONLY public.task_assignees
 
 ALTER TABLE ONLY public.task_assignees
     ADD CONSTRAINT "task_assignees_userId_fkey" FOREIGN KEY ("userId") REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: task_comment_read_states task_comment_read_states_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_comment_read_states
+    ADD CONSTRAINT task_comment_read_states_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.tasks(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: task_comment_read_states task_comment_read_states_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.task_comment_read_states
+    ADD CONSTRAINT task_comment_read_states_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -5517,13 +6437,13 @@ ALTER TABLE ONLY public.web_calls
 -- PostgreSQL database dump complete
 --
 
-\unrestrict F2TEBmfpyNhNLW5tJOKTum1DEKQZSPZCFVwH525Y3x74sZQiVgHJd93cPyUY3Ko
+\unrestrict ZlJDvdDBLYg7XpNV0kDSACY7UnhYCeEZbm88c8CrW9EDr4EYs4WMOwTWhj8PWxB
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict UfYPcTOeflO81B1FQFISggHVBiIdPTl4BGInVKDaMfLpdlNfOvdQkPDRx7XIJkJ
+\restrict MBuL9glSbP6wRiUeLfTz9h4cNB8VB2Wbyk2OGyjchmnJc31tJdgeCe82S0r9D5F
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -5718,6 +6638,33 @@ INSERT INTO public._prisma_migrations VALUES ('00721218-370a-4d0d-9a71-052678be8
 INSERT INTO public._prisma_migrations VALUES ('ace17877-a447-42cf-bedf-2d2c434faa61', 'ddc1d833fe5f8c14e7109c646ca26f36d66e5811859fddae38c68fca940fb0df', '2026-10-21 13:12:00.723164+00', '20261021160000_user_timezone_and_task_start_date', NULL, NULL, '2026-10-21 13:12:00.701765+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('1fbc5544-b04d-4c89-b829-ecfa28c9b458', '5e5a2b7e81c432fdc4df594fb4c4cd71d1e59ec296d8d363cbd009b54298ae31', '2026-10-21 13:31:10.664011+00', '20261021165000_task_start_date_default_now', NULL, NULL, '2026-10-21 13:31:10.626132+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('53323818-abe5-45fa-8631-4f52823c5d82', '6a0b0232d3bf10773255589ad4a176f1d66afb69e6dc8e4b170534f44a2a7e68', '2026-10-22 15:54:44.24779+00', '20261022190000_system_timezone', NULL, NULL, '2026-10-22 15:54:44.228708+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('447dbb17-139c-4db7-8f15-2dbfd19bfa19', 'bb254775d2ca7229faf684e10cb4539f10258180e038a5aa07143ed8aa7f6c8d', NULL, '20261112190000_nfs_folders', 'A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
+
+Migration name: 20261112190000_nfs_folders
+
+Database error code: 42601
+
+Database error:
+ERROR: INSERT has more target columns than expressions
+
+Position:
+[1m 11[0m UPDATE "file_tab_settings" SET "label" = ''Программы'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/SOFT'', "sort" = 1 WHERE "tab_key" = ''programs'';
+[1m 12[0m UPDATE "file_tab_settings" SET "label" = ''Драйвера'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/DRIVER'', "sort" = 2 WHERE "tab_key" = ''drivers'';
+[1m 13[0m UPDATE "file_tab_settings" SET "label" = ''Документы'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume2/BOOK'', "sort" = 3 WHERE "tab_key" = ''documents'';
+[1m 14[0m UPDATE "file_tab_settings" SET "label" = ''Игры'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/GAME'', "sort" = 4 WHERE "tab_key" = ''games'';
+[1m 15[0m
+[1m 16[1;31m -- Если строк ещё нет (настройки вкладок не сохранялись) — создаём[0m
+
+DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42601), message: "INSERT has more target columns than expressions", detail: None, hint: None, position: Some(Original(1239)), where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("analyze.c"), line: Some(1044), routine: Some("transformInsertRow") }
+
+   0: sql_schema_connector::apply_migration::apply_script
+           with migration_name="20261112190000_nfs_folders"
+             at schema-engine/connectors/sql-schema-connector/src/apply_migration.rs:106
+   1: schema_core::commands::apply_migrations::Applying migration
+           with migration_name="20261112190000_nfs_folders"
+             at schema-engine/core/src/commands/apply_migrations.rs:91
+   2: schema_core::state::ApplyMigrations
+             at schema-engine/core/src/state.rs:226', '2026-11-12 16:24:34.680283+00', '2026-11-12 16:21:16.94668+00', 0);
 INSERT INTO public._prisma_migrations VALUES ('3d320c8b-1213-4ffe-9a34-64d5a4a2b8fd', '577ca7db06faf1b5f8f39d05e88584646440f853310c7d83e7291612a750973a', '2026-10-22 20:45:38.722362+00', '20261022233000_vitrine_favorites', NULL, NULL, '2026-10-22 20:45:38.691938+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('71263f20-a128-4d70-82a6-587f382dc4bb', '45da77eb9d0cc5a05455417cf1e52c06c192727fb76fba719ed0b94ea4025252', '2026-10-23 21:52:43.414433+00', '20261024004000_ozon_modes_and_intervals', NULL, NULL, '2026-10-23 21:52:43.401178+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('f40cac5a-6d98-4adc-9214-8bdeb590acd8', '60741646c444b3be8ca7d2e508f6ea52acbd63ebd30318ef9c34f109e38f66fb', '2026-10-22 21:11:15.168837+00', '20261023000500_vitrine_favorite_share_link', NULL, NULL, '2026-10-22 21:11:15.158844+00', 1);
@@ -5745,157 +6692,133 @@ INSERT INTO public._prisma_migrations VALUES ('dbec5440-4cd0-4ca4-afa6-f4b29119a
 INSERT INTO public._prisma_migrations VALUES ('6dfb49b6-8052-4904-b422-e263be7ce89f', 'd8bfe1e1ac7e8ab904f24df7b61280656ea31ba83c41fff4d2ddfbf296e38bce', '2026-11-08 20:56:55.163631+00', '20261109010000_auth_events', NULL, NULL, '2026-11-08 20:56:55.13353+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('972f8618-bb28-44ec-ac2a-a11523af5355', '6d69615cfbf40a957c02b4846ff0a46bce1cf9e40526d2edd9e920ed75f35a70', '2026-11-08 23:22:25.04589+00', '20261109050000_tenant_task_numbering', NULL, NULL, '2026-11-08 23:22:24.875745+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('9f124072-5108-4620-a62b-3afe8f682417', '6be59fa9d6517b6bbd2edf61445078eec83ffd763ffbd535661f5d9e11fb9578', '2026-11-09 14:39:40.024844+00', '20261109120000_seo_yandex_metrika', NULL, NULL, '2026-11-09 14:39:40.01575+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8e7f3067-9bc3-41dd-beda-d0b59ae07149', '0bd440374358f9f8c658eb2d84ef3defd4001470786efab9392feb4258dacc9c', '2026-11-10 21:27:26.368138+00', '20261111002000_vk_wall_token2', NULL, NULL, '2026-11-10 21:27:26.362301+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('7c4b1040-4fec-4d9c-a94d-362584e12be5', '2d00e2c73a13186b03a79de88f61f0232b0ff834f48e165fdcfcffcf7ae96aad', '2026-11-09 22:02:24.902836+00', '20261110000000_add_wordpress_news_source', NULL, NULL, '2026-11-09 22:02:24.890336+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d93b9e04-2a78-4941-b7d2-b87506d46f7a', '6606499034afa052119d6d49a66a086e96089bf9257284be09b70eca0ec5ee39', '2026-11-21 12:14:12.518015+00', '20261121120000_products_pay_link_year', NULL, NULL, '2026-11-21 12:14:12.5+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('383c0851-b89b-4af2-a4b9-f9cd1e3d8ec6', '44aeebd83292e25619066ea338f9da6659bd8e86e823df26228d7ea723df6e10', '2026-11-10 01:00:34.892172+00', '20261110010000_rss_plugin', NULL, NULL, '2026-11-10 01:00:34.86456+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c5c107e2-d40e-4542-b278-5d926ba0d997', '0353aa0fd6e458caee08c41947d6cd3bfbcc31daab15130cb2c8ae5fe51cf8c8', '2026-11-10 18:32:36.357632+00', '20261110211500_news_vk_post', NULL, NULL, '2026-11-10 18:32:36.350152+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('827a85bd-2872-494f-b57e-9e187a7ef7c6', '3ef0052f3856f14476a0b59a8633f27fecee46ddf30114808edab97e72204e90', '2026-11-10 21:54:12.826194+00', 'mig2-check', NULL, NULL, '2026-11-10 21:54:12.8194+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c8cfc222-e3cf-4f8b-aba2-bf1e2667ebaa', '77243f3a17068011a154e21e32774ac6a93a7d16bd60d59d9be23aff58b49358', '2026-11-10 19:03:32.458887+00', '20261110223000_vk_wall_token', NULL, NULL, '2026-11-10 19:03:32.45188+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('2d4d36b0-d95f-4eda-b211-e40b2582501e', 'fb47fff47b07bee6d1c3bd652ce7ca5dfb0b8986942b2d5517040299bc76253e', '2026-11-10 19:18:47.971926+00', '20261110224000_vk_wall_token_drop', NULL, NULL, '2026-11-10 19:18:47.962497+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('eeb8e871-10f1-4d2a-ac1d-7985e7234ae1', '3ef0052f3856f14476a0b59a8633f27fecee46ddf30114808edab97e72204e90', '2026-11-10 22:06:14.852986+00', '20261111004500_vk_wall_codeflow', 'A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
 
---
--- Data for Name: _prisma_migrations; Type: TABLE DATA; Schema: public; Owner: -
---
+Migration name: 20261111004500_vk_wall_codeflow
 
-INSERT INTO public._prisma_migrations VALUES ('8f2b4c6d-9a3e-4e5b-c1d7-4a6b8e2f5c19', ' + SHA + ', '2026-11-25 05:40:00+00', '20261125054000_organization_requisites_stamp', NULL, NULL, '2026-11-25 05:40:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('6e3a1d9c-5b7f-4e2a-9c8d-1f4e6a0b3d52', 'iq9hNpW5MQRolRgguQBmj7JsuZ8COeqz8ihct+BWYWs=', '2026-11-25 08:30:00+00', '20261125083000_number_prefix_settings', NULL, NULL, '2026-11-25 08:30:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4c7d9e2a-8b1f-4d3c-b6a5-2e8f1c4d7b03', 'db2fbd74b356fe57b346c90b9b8311d2a304b897f1afa0b26e4b53cc5aa68882', '2026-11-25 01:00:00+00', '20261125010000_organization_requisites_director', NULL, NULL, '2026-11-25 01:00:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9a1f63c0-4e8b-4c7d-a1d2-3b5e7f9c0a41', '543b4bff62d4a7a415e6e8fedd05a30c484a8a024e80ffd036d0b03af2725a4f', '2026-11-24 12:00:00+00', '20261124120000_organization_requisites_tax', NULL, NULL, '2026-11-24 12:00:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7d2e9b4a-1c3f-4a8d-b2e5-6f0a1c3d5e78', 'c1b969021850c5476070a5b0e8f8b9a981cf5c02c545e7f7aa10eaf0f426bf98', '2026-11-24 08:30:00+00', '20261124083000_organization_requisites', NULL, NULL, '2026-11-24 08:30:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8f4c2a91-3b7d-4e5f-9c1a-2d8e6f0a4b55', 'f95e762bc00b1c661244bd81d2d3790e97ff0af341c31b5ba239151d126f3238', '2026-11-23 22:55:00+00', '20261123225500_comment_edited_at', NULL, NULL, '2026-11-23 22:55:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('eb84bacf-faa0-4234-93dd-982598337791', '703d301bbcc5d9916ebc89fd71d6cc30dd57fee9dbc313400ac1b44c5e51a46d', '2026-11-30 01:10:00+00', '20261130011000_chat_member_cleared_at', NULL, NULL, '2026-11-30 01:10:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5c8ffe2f-bca1-415b-ba5e-29ff5f5e70a8', 'f0dad8bfeb7e055ad325e51264134742c638387a8b2248dd9909b0c4462b3aa7', '2026-11-29 21:10:00+00', '20261129211000_chat_rooms', NULL, NULL, '2026-11-29 21:10:00+00', 1);
+Database error code: 42701
+
+Database error:
+ERROR: column "wall_app_id" of relation "vk_community_settings" already exists
+
+DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42701), message: "column \"wall_app_id\" of relation \"vk_community_settings\" already exists", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("tablecmds.c"), line: Some(7356), routine: Some("check_for_column_name_collision") }
+
+   0: sql_schema_connector::apply_migration::apply_script
+           with migration_name="20261111004500_vk_wall_codeflow"
+             at schema-engine/connectors/sql-schema-connector/src/apply_migration.rs:106
+   1: schema_core::commands::apply_migrations::Applying migration
+           with migration_name="20261111004500_vk_wall_codeflow"
+             at schema-engine/core/src/commands/apply_migrations.rs:91
+   2: schema_core::state::ApplyMigrations
+             at schema-engine/core/src/state.rs:226', NULL, '2026-11-10 22:01:21.398551+00', 0);
+INSERT INTO public._prisma_migrations VALUES ('daa59eec-ef27-4637-8a05-99e30f5007cc', '242ad66d9b0b28d01ff9669204830ae11b8fd5ee839dbf06acd77ad2e2fd3311', '2026-11-11 14:12:14.111306+00', '20261111100000_file_share_links', NULL, NULL, '2026-11-11 14:12:14.088308+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('cfefe973-66e5-4442-8b5d-65e2ceb834c8', 'bb254775d2ca7229faf684e10cb4539f10258180e038a5aa07143ed8aa7f6c8d', NULL, '20261112190000_nfs_folders', 'A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
+
+Migration name: 20261112190000_nfs_folders
+
+Database error code: 42601
+
+Database error:
+ERROR: INSERT has more target columns than expressions
+
+Position:
+[1m 11[0m UPDATE "file_tab_settings" SET "label" = ''Программы'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/SOFT'', "sort" = 1 WHERE "tab_key" = ''programs'';
+[1m 12[0m UPDATE "file_tab_settings" SET "label" = ''Драйвера'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/DRIVER'', "sort" = 2 WHERE "tab_key" = ''drivers'';
+[1m 13[0m UPDATE "file_tab_settings" SET "label" = ''Документы'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume2/BOOK'', "sort" = 3 WHERE "tab_key" = ''documents'';
+[1m 14[0m UPDATE "file_tab_settings" SET "label" = ''Игры'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/GAME'', "sort" = 4 WHERE "tab_key" = ''games'';
+[1m 15[0m
+[1m 16[1;31m -- Если строк ещё нет (настройки вкладок не сохранялись) — создаём[0m
+
+DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42601), message: "INSERT has more target columns than expressions", detail: None, hint: None, position: Some(Original(1239)), where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("analyze.c"), line: Some(1044), routine: Some("transformInsertRow") }
+
+   0: sql_schema_connector::apply_migration::apply_script
+           with migration_name="20261112190000_nfs_folders"
+             at schema-engine/connectors/sql-schema-connector/src/apply_migration.rs:106
+   1: schema_core::commands::apply_migrations::Applying migration
+           with migration_name="20261112190000_nfs_folders"
+             at schema-engine/core/src/commands/apply_migrations.rs:91
+   2: schema_core::state::ApplyMigrations
+             at schema-engine/core/src/state.rs:226', '2026-11-12 16:26:05.955198+00', '2026-11-12 16:24:43.313806+00', 0);
+INSERT INTO public._prisma_migrations VALUES ('05dacee0-d9ce-4456-946e-5cb0bb800278', '2019a4da10e22414f8c02ce966a7cae4e58761b59377977f0abafcf23826c753', '2026-11-12 16:26:42.604139+00', '20261112190000_nfs_folders', NULL, NULL, '2026-11-12 16:26:42.59137+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('544bf6ff-266f-4299-9b0a-3e72142d530d', 'f95e762bc00b1c661244bd81d2d3790e97ff0af341c31b5ba239151d126f3238', '2026-11-24 04:07:28.565899+00', '20261123225500_comment_edited_at', NULL, NULL, '2026-11-24 04:07:28.558083+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('706a242f-3ae7-4033-ae4a-17809fad2432', 'b80ed1fb32a61f783318447364bdd852385cbcd5d6b233c45f5c79131ca4ad27', '2026-11-12 20:02:12.420978+00', '20261112230500_nfs_folder_roles', NULL, NULL, '2026-11-12 20:02:12.414676+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a840d755-59e6-4303-acf1-1c16f7341f9d', '254b2b441de8944fff775760426ca7f351dd0d6d8af9e4a6c19e57a58a2c7bbc', '2026-11-14 22:30:08.835436+00', '20261115013000_user_phone_contact_link', NULL, NULL, '2026-11-14 22:30:08.81178+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('117efb9e-01f0-42bb-a75e-cb5ed453cb50', 'ede31ba7060bea0e03bf1ab0b08f821b763d3de9d7cef6e5e56289b69d377dbe', '2026-11-13 09:56:24.97441+00', '20261113130000_ad_blocks', NULL, NULL, '2026-11-13 09:56:24.958551+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bfa161b1-25b7-4583-b600-f13545c3bf52', 'd0cbbe5cf91bc97f9257e50d8caf83eb47daa36671d446efc02823a96fdd06fe', '2026-11-13 12:36:24.493516+00', '20261113160000_ad_block_images', NULL, NULL, '2026-11-13 12:36:24.487012+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3902e186-70ea-4130-b680-a8faece425eb', '6439cabce2bb42ead23bd5aa1ba3ea2d9d3bd1718f778ddb786cb42ddca39640', '2026-11-13 12:50:06.950664+00', '20261113170000_ad_block_interval', NULL, NULL, '2026-11-13 12:50:06.942969+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('2117ba8a-fba0-41d5-9cef-ac17ef94b7c9', 'af60e5fe38d9fc8c2fe69f9c8702c42042ca3afa51132cdff081f3b822185124', '2026-11-15 09:25:24.835479+00', '20261115130000_warehouse_contacts', NULL, NULL, '2026-11-15 09:25:24.828183+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6dfd50fc-951d-4f9b-96d0-cc6ac1726d6f', '141ef161748927769d734ac59a5cbac84feb91ad44af442ce98b2a78a12b50f7', '2026-11-13 13:08:24.621872+00', '20261113210000_ad_block_sticky', NULL, NULL, '2026-11-13 13:08:24.615181+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5ac091b1-65ff-47ab-92bb-cf5841cce9b8', '44ba8b0dd6ae3a048941aff7641fb0b379e4551619accceca2b12f5f591e8414', '2026-11-13 13:43:16.05033+00', '20261113163000_ad_block_type', NULL, NULL, '2026-11-13 13:43:16.04327+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b9da95fd-0864-4d1b-ad23-64e04bbbd555', 'b5423e6e9111f2bcef2e61ce4c0a68adce60dcbc86ac11ad76ef9d17db940ba4', '2026-11-25 02:54:44.604026+00', '20261125054000_organization_requisites_stamp', NULL, NULL, '2026-11-25 02:54:44.591887+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3bbb24c6-daf8-4a86-9187-cf60df7f2eb5', 'bd0432d37c1691d468bc590eaf4131248d18cda8d2f8f5240f9ec7cfbe1698bc', '2026-11-13 15:38:13.117961+00', '20261113184000_ad_block_head_script', NULL, NULL, '2026-11-13 15:38:13.112675+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('02c456da-3c66-4ff0-89d2-dcc26d2cae1a', '1b5540ba278dfbd537451f8e5d1545d726794e706d5cbfc349bf23129da5b4be', '2026-11-15 22:20:51.051359+00', '20261116013000_price_history_source', NULL, NULL, '2026-11-15 22:20:51.0433+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a2525e07-e030-4d15-ae49-d61e00f05c36', '5d5324fa3d810b15b03740d852b1722dda8af454e3fc91bc65b6b99c01ccef8d', '2026-11-13 19:12:05.667212+00', '20261114021000_yandex_metrika_settings', NULL, NULL, '2026-11-13 19:12:05.645111+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7a739139-9546-498a-98f0-79df11784051', '26d17a26ccde2b167aa9d1d4a0f4fb3820b075bd3b0f8c4aefac54ba7a9c4d57', '2026-11-14 14:36:31.608721+00', '20261114180000_menu_links', NULL, NULL, '2026-11-14 14:36:31.587325+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('84f0ef2d-62c1-4664-a6ef-32b0d61bceea', 'c1b969021850c5476070a5b0e8f8b9a981cf5c02c545e7f7aa10eaf0f426bf98', '2026-11-24 05:42:08.101849+00', '20261124083000_organization_requisites', NULL, NULL, '2026-11-24 05:42:08.083469+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('969de3c6-aad9-4909-98e5-53def52ecfe4', '47a008069bf89100ef705c2976d2974e568969a9244efe3cec69d521b4f0bbda', '2026-11-14 21:14:14.691307+00', '20261114235900_rss_google_news_keywords', NULL, NULL, '2026-11-14 21:14:14.683658+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('1a29ca2f-d38e-4789-b149-968ebccd1dd2', '0f8d090e668a9f0253b1e6595a6060f43c3ee7363e5018b408b06438c1a32019', '2026-11-16 18:26:35.605655+00', '20261116190000_role_is_employee', NULL, NULL, '2026-11-16 18:26:35.593422+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('47a76f43-3144-4924-a5f7-c5fb8fb29833', '3f577003654af35548527df1d84e4a05e01467bec399b1cd42f11a3450fbe33a', '2026-11-16 20:49:21.095164+00', '20261116234000_reminder_task_link', NULL, NULL, '2026-11-16 20:49:21.075919+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ec7af843-8f9f-4fc0-964c-49c59b395549', '34db821aaa210a95bc31c89162f4c1f9f9e646071c31f73c9c9f2d09386df6e9', '2026-11-17 19:13:02.170874+00', '20261117190000_news_view', NULL, NULL, '2026-11-17 19:13:02.136437+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bdaf2b86-808b-43c4-bd27-5774cd0c1dca', '6606499034afa052119d6d49a66a086e96089bf9257284be09b70eca0ec5ee39', '2026-11-21 12:14:25.734864+00', '20261121120000_products_pay_link_year', NULL, NULL, '2026-11-21 12:14:25.734864+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('798e63ae-e68c-4eac-bece-864b5ff85506', '543b4bff62d4a7a415e6e8fedd05a30c484a8a024e80ffd036d0b03af2725a4f', '2026-11-24 18:22:01.199301+00', '20261124120000_organization_requisites_tax', NULL, NULL, '2026-11-24 18:22:01.181392+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7ec891d3-3bd1-4e41-b1db-7564e67b6b0a', '8aaf613695b9310468951820b900668fb26cb99f0239eab3f2285cb7e056616b', '2026-11-25 04:37:36.310146+00', '20261125083000_number_prefix_settings', NULL, NULL, '2026-11-25 04:37:36.288465+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e744b7ad-c955-44a1-b30a-ff7433db12d3', 'db2fbd74b356fe57b346c90b9b8311d2a304b897f1afa0b26e4b53cc5aa68882', '2026-11-25 02:03:02.750978+00', '20261125010000_organization_requisites_director', NULL, NULL, '2026-11-25 02:03:02.737494+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8099d620-8313-4095-90f6-d4c72dc5f348', 'a61a10f8dc2a6b44b1bf432b3d71a9654d2b096d2470421bb23aaed0c1ddce84', '2026-11-28 13:20:52.879852+00', '20261128161500_push_subscription_user_agent', NULL, NULL, '2026-11-28 13:20:52.870446+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5dfa3fcf-fdc5-4e98-86eb-4371e7b947ea', 'b5a9b193826d812522f13ac1dcfa0779869dc7935596b6fb646a69288ae593ad', '2026-11-27 20:57:46.001292+00', '20261127234000_task_comment_read_states', NULL, NULL, '2026-11-27 20:57:45.969939+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('479d4164-a492-4c5f-b01d-47cc8c646fe8', 'f0dad8bfeb7e055ad325e51264134742c638387a8b2248dd9909b0c4462b3aa7', NULL, '20261129211000_chat_rooms', 'A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
+
+Migration name: 20261129211000_chat_rooms
+
+Database error code: 42703
+
+Database error:
+ERROR: column "created_at" does not exist
+
+DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42703), message: "column \"created_at\" does not exist", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("indexcmds.c"), line: Some(1907), routine: Some("ComputeIndexAttrs") }
+
+   0: sql_schema_connector::apply_migration::apply_script
+           with migration_name="20261129211000_chat_rooms"
+             at schema-engine/connectors/sql-schema-connector/src/apply_migration.rs:106
+   1: schema_core::commands::apply_migrations::Applying migration
+           with migration_name="20261129211000_chat_rooms"
+             at schema-engine/core/src/commands/apply_migrations.rs:91
+   2: schema_core::state::ApplyMigrations
+             at schema-engine/core/src/state.rs:226', '2026-11-29 18:58:48.157859+00', '2026-11-29 18:53:43.78852+00', 0);
+INSERT INTO public._prisma_migrations VALUES ('a713e7b5-60dd-4f04-90f8-be74a29c1bf6', 'c05975767ab2bcef2c46748945c05bbdace6ff35b73b546629fbe2d44145efdd', '2026-11-29 18:59:09.629977+00', '20261129211000_chat_rooms', NULL, NULL, '2026-11-29 18:59:09.567126+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a1b2c3d4-e5f6-7890-abcd-ef1234567890', '703d301bbcc5d9916ebc89fd71d6cc30dd57fee9dbc313400ac1b44c5e51a46d', '2026-11-29 22:12:30.331653+00', '20261130011000_chat_member_cleared_at', NULL, NULL, '2026-11-29 22:12:30.331653+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b2c3d4e5-f6a7-8901-bcde-f12345678901', '6d44fa390c0feb703adcb5f849da47f5b38bc94e404a4dbe75d428393ca808a5', '2026-11-29 22:27:14.409235+00', '20261130013000_chat_avatar', NULL, NULL, '2026-11-29 22:27:14.409235+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('64a6db1b-c918-4464-9015-19502da5eac3', 'cba839241dfc3e602004415e8c8105917d9a24c69b4fb92fc8ce6dbb570cfb36', '2026-12-01 21:23:07.546532+00', '20261202000000_call_conferences', NULL, NULL, '2026-12-01 21:23:07.510387+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('9bb4c9aa-3099-4dc7-89f2-247ac4d3b068', 'aa7fd2e93bc116c39285cb76448f280b31047f28d077dbce809004f2bd784791', '2026-12-05 16:58:32.220404+00', '20261205200000_product_division', NULL, NULL, '2026-12-05 16:58:32.210392+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3884a726-5f01-401b-b04c-c3ddf9b23509', 'fd735df77092e5f9fbabb09b38d1eef9139522328e7091f7800800bfc71821e3', '2026-12-02 15:09:09.152009+00', '20261202010000_forwarded_messages', NULL, NULL, '2026-12-02 15:09:09.14375+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c87982a5-162f-4bdf-abda-b7d000ef65fc', 'a3bea58687452ec66a3e60fbf54e5d813c1bae3843495f5b157b44b5df8438ea', '2026-12-02 16:38:16.420789+00', '20261203190000_role_is_default', NULL, NULL, '2026-12-02 16:38:16.409455+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b2539b94-79c6-4ad1-97ba-7546a36ad2dc', '908cb8b8f32ce67ba3aae7e9cb1a9209e0c6ebb7032419b053aeeba3d4454d30', '2026-12-07 19:32:53.142035+00', '20261207223000_avito_feed_token', NULL, NULL, '2026-12-07 19:32:53.127691+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c33b1500-3f3f-4eba-bb8e-a475500bd300', '0f75d53f7f5e06e27f5a7cab43a74f53a43c6cfa5ab54c87342efb97004dd1ec', '2026-12-02 18:19:29.690204+00', '20261202203000_call_chat_messages', NULL, NULL, '2026-12-02 18:19:29.678293+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bb30d3bf-05d2-4c51-8cd8-e1d2583ed707', 'ed80906edb848dabb6a53a2fed81f4ad93a08f65ecd13d7e387dbe61fd97d2c5', '2026-12-05 17:28:32.806964+00', '20261205210000_production_contour', NULL, NULL, '2026-12-05 17:28:32.796548+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f8ad3a5e-0cd4-45a9-b634-e2c90b22c893', '7062a087924a4b6f4a84d72f7dd8d1493eaef063353fabafa48631eff8871024', '2026-12-05 12:38:57.153375+00', '20261205120000_vk_peer_state', NULL, NULL, '2026-12-05 12:38:57.128688+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('300e85dd-0de0-412c-80a2-f8685d2e5a43', 'be64b182c371b807fa74e51f843f0c23cf1cec5b0dd1474b28f21a353ba7f940', '2026-12-05 14:12:36.521893+00', '20261205170000_user_custom_sounds', NULL, NULL, '2026-12-05 14:12:36.514714+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('512f81de-e7b6-4fc2-89c9-712dc7004e6c', 'fa034bc17546e73cde98ac45895e2b6ea146c9c61366ae82a8802ffa0bf610eb', '2026-12-05 14:57:43.959395+00', '20261205180000_project_sounds', NULL, NULL, '2026-12-05 14:57:43.942162+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a701cb4f-a3b0-42a2-a47a-6e31fe4653fd', 'b0529524ffce7a25dc07760430a55c1551781ef2ea4cc9d34f33ccdb1e56953f', '2026-12-05 18:40:00.881568+00', '20261205220000_own_production', NULL, NULL, '2026-12-05 18:40:00.873187+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5dabe3a3-5266-4bcc-bccd-9e564e74f4c5', '74cc09ef8b775426d50f2c61fdc926f1369e2093e7b823fe7a690a6c4ac7f265', '2026-12-05 19:29:41.257205+00', '20261205230000_product_analogs', NULL, NULL, '2026-12-05 19:29:41.235948+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b74d860f-2a03-4732-afb1-d5f821cb1ddb', '8d7d95458e43081f356ba4e279cd0f03bf5657f6825eac17046b57a16ac52f22', '2026-12-07 20:52:13.007245+00', '20261207235000_avito_user_token', NULL, NULL, '2026-12-07 20:52:13.001871+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b985da36-80c7-4f8d-acd3-d35ef12abcb6', '9dd7d9a224f9932c55e3de81c0a6afe24262c5d994dfdb0fb8154f0811e5f992', '2026-12-06 06:45:32.186021+00', '20261206090000_assembly_history', NULL, NULL, '2026-12-06 06:45:32.167584+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('737005be-4321-4dd2-933d-6eceff924005', '912375a7e6beef3f3eb52978afd83447202f89c47b58001081033ab1617d8ada', '2026-12-06 07:51:48.490216+00', '20261206110000_assembly_warehouse_to', NULL, NULL, '2026-12-06 07:51:48.473149+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('84433820-b9da-405a-8dad-e2f27e26dacd', '21ca4665ad2c486c97a00a393fbb4d4a907e03173a8810da317d7f29f9a860c1', '2026-12-08 16:21:22.039802+00', '20261208191000_drom_baza', NULL, NULL, '2026-12-08 16:21:22.014436+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8a9527c8-e153-48da-bd57-382f74db2c54', 'e0e61cb33aad4bc146153ec951289bcedeb8b9b7c20454a57e356c66990e7f12', '2026-12-07 18:23:25.826344+00', '20261207123000_avito_settings', NULL, NULL, '2026-12-07 18:23:25.765497+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('38327ccc-4d77-4c7b-a843-489b8ff25f7d', '96def4e017a4cb9c28e808123dc1cab834438eb794217ff0bb05e5b1b5b7cfa3', '2026-12-07 21:14:02.931105+00', '20261208000500_avito_messages', NULL, NULL, '2026-12-07 21:14:02.904335+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f3e70966-1c4d-49fb-b945-f22758778928', 'c46397679b78363b41b6bb2aaf092817b3331b6e41f6bb03795f58cfe2e3453a', '2026-12-08 02:24:57.021629+00', '20261208014500_yandex_market', NULL, NULL, '2026-12-08 02:24:57.001245+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5212f8a4-cd24-4d41-a168-09c77eac7492', '190257f4e060ff01f71d1e30b23ee106f0eac884323540cccc41278d75daa055', '2026-12-08 07:04:19.111496+00', '20261208095500_avito_messages_own_api', NULL, NULL, '2026-12-08 07:04:19.105035+00', 1);
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict UfYPcTOeflO81B1FQFISggHVBiIdPTl4BGInVKDaMfLpdlNfOvdQkPDRx7XIJkJ
+\unrestrict MBuL9glSbP6wRiUeLfTz9h4cNB8VB2Wbyk2OGyjchmnJc31tJdgeCe82S0r9D5F
 
-
-
--- ---------------------------------------------------------------------------
--- 20261129211000_chat_rooms: чаты (global/direct/group/support), участники, опросы
--- ---------------------------------------------------------------------------
-CREATE TABLE public.chats (
-    id text NOT NULL,
-    type text NOT NULL DEFAULT 'direct'::text,
-    title text,
-    "created_at" timestamp(3) without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_by_id text,
-    pinned_message_id text
-);
-
-CREATE TABLE public.chat_members (
-    id text NOT NULL,
-    chat_id text NOT NULL,
-    user_id text NOT NULL,
-    last_read_at timestamp(3) without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    muted_until timestamp(3) without time zone,
-    "joined_at" timestamp(3) without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE public.chat_polls (
-    id text NOT NULL,
-    message_id text NOT NULL,
-    question text NOT NULL,
-    multiple boolean NOT NULL DEFAULT false,
-    "created_at" timestamp(3) without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE public.chat_poll_options (
-    id text NOT NULL,
-    poll_id text NOT NULL,
-    text text NOT NULL
-);
-
-CREATE TABLE public.chat_poll_votes (
-    id text NOT NULL,
-    option_id text NOT NULL,
-    user_id text NOT NULL
-);
-
-ALTER TABLE public.chat_messages ADD COLUMN chat_id text;
-ALTER TABLE public.chat_messages ADD COLUMN edited_at timestamp(3) without time zone;
-ALTER TABLE public.chat_messages ADD COLUMN mentions text[] NOT NULL DEFAULT '{}'::text[];
-
-INSERT INTO public.chats (id, type, title, created_at) VALUES ('global-chat', 'global', 'Общий чат', CURRENT_TIMESTAMP);
-
-CREATE INDEX chats_type_idx ON public.chats USING btree (type);
-CREATE INDEX chat_members_user_id_idx ON public.chat_members USING btree (user_id);
-CREATE INDEX chat_messages_chat_id_created_at_idx ON public.chat_messages USING btree (chat_id, "createdAt");
-CREATE UNIQUE INDEX chats_pinned_message_id_key ON public.chats USING btree (pinned_message_id);
-CREATE UNIQUE INDEX chat_members_chat_id_user_id_key ON public.chat_members USING btree (chat_id, user_id);
-CREATE UNIQUE INDEX chat_polls_message_id_key ON public.chat_polls USING btree (message_id);
-CREATE UNIQUE INDEX chat_poll_votes_option_id_user_id_key ON public.chat_poll_votes USING btree (option_id, user_id);
-
-ALTER TABLE ONLY public.chats ADD CONSTRAINT chats_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY public.chat_members ADD CONSTRAINT chat_members_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY public.chat_polls ADD CONSTRAINT chat_polls_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY public.chat_poll_options ADD CONSTRAINT chat_poll_options_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY public.chat_poll_votes ADD CONSTRAINT chat_poll_votes_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY public.chat_messages ADD CONSTRAINT chat_messages_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE ONLY public.chat_members ADD CONSTRAINT chat_members_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE ONLY public.chat_members ADD CONSTRAINT chat_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE ONLY public.chat_polls ADD CONSTRAINT chat_polls_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.chat_messages(id) ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE ONLY public.chat_poll_options ADD CONSTRAINT chat_poll_options_poll_id_fkey FOREIGN KEY (poll_id) REFERENCES public.chat_polls(id) ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE ONLY public.chat_poll_votes ADD CONSTRAINT chat_poll_votes_option_id_fkey FOREIGN KEY (option_id) REFERENCES public.chat_poll_options(id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-ALTER TABLE public.chat_members ADD COLUMN cleared_at timestamp(3) without time zone;INSERT INTO public._prisma_migrations VALUES ('5dcf5a75-5ffb-4159-b5cb-558c9f2cdfb3', '6d44fa390c0feb703adcb5f849da47f5b38bc94e404a4dbe75d428393ca808a5', '2026-11-30 01:30:00+00', '20261130013000_chat_avatar', NULL, NULL, '2026-11-30 01:30:00+00', 1);
-
-
-ALTER TABLE public.chats ADD COLUMN avatar text;
-
-
--- Видеоконференции групповых чатов (миграция 20261202000000_call_conferences)
-CREATE TABLE public.call_conferences (
-    id text NOT NULL,
-    chat_id text NOT NULL,
-    host_id text NOT NULL,
-    type text NOT NULL DEFAULT 'video',
-    status text NOT NULL DEFAULT 'ringing',
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    started_at timestamp(3) without time zone,
-    ended_at timestamp(3) without time zone
-);
-CREATE TABLE public.call_conference_participants (
-    id text NOT NULL,
-    conference_id text NOT NULL,
-    user_id text NOT NULL,
-    status text NOT NULL DEFAULT 'invited',
-    joined_at timestamp(3) without time zone,
-    left_at timestamp(3) without time zone,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
-);
-CREATE INDEX call_conferences_chat_id_created_at_idx ON public.call_conferences USING btree (chat_id, created_at);
-CREATE INDEX call_conference_participants_user_id_idx ON public.call_conference_participants USING btree (user_id);
-CREATE UNIQUE INDEX call_conference_participants_conference_id_user_id_key ON public.call_conference_participants USING btree (conference_id, user_id);
-CREATE UNIQUE INDEX vk_peer_state_group_id_peer_id_key ON public.vk_peer_state USING btree (group_id, peer_id);
-ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE ONLY public.call_conferences ADD CONSTRAINT call_conferences_host_id_fkey FOREIGN KEY (host_id) REFERENCES public."users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_conference_id_fkey FOREIGN KEY (conference_id) REFERENCES public.call_conferences(id) ON UPDATE CASCADE ON DELETE CASCADE;
-ALTER TABLE ONLY public.call_conference_participants ADD CONSTRAINT call_conference_participants_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
-INSERT INTO public._prisma_migrations VALUES ('f55acff1-73fc-435f-97a3-18103987de3f', 'cba839241dfc3e602004415e8c8105917d9a24c69b4fb92fc8ce6dbb570cfb36', '2026-12-02 00:00:00+00', '20261202000000_call_conferences', NULL, NULL, '2026-12-02 00:00:00+00', 1);
-
--- Пересланные сообщения: автор оригинала (миграция 20261202010000_forwarded_messages)
-ALTER TABLE public.chat_messages ADD COLUMN forwarded_from_name text;
-INSERT INTO public._prisma_migrations VALUES ('3a7d9c1e-5b2f-4a8e-9c4d-1e6f0a2b8d45', 'fd735df77092e5f9fbabb09b38d1eef9139522328e7091f7800800bfc71821e3', '2026-12-02 01:00:00+00', '20261202010000_forwarded_messages', NULL, NULL, '2026-12-02 01:00:00+00', 1);
-
--- «Сотрудник»: пометка роли как сотрудник (миграция 20261116190000_role_is_employee)
-INSERT INTO public._prisma_migrations VALUES ('c4a8f2e1-7b3d-4e5a-9c6f-1a2b3d4e5f60', '0f8d090e668a9f0253b1e6595a6060f43c3ee7363e5018b408b06438c1a32019', '2026-11-16 19:00:00+00', '20261116190000_role_is_employee', NULL, NULL, '2026-11-16 19:00:00+00', 1);
-
--- «Роль по умолчанию»: роль при самостоятельной регистрации (миграция 20261203190000_role_is_default)
-INSERT INTO public._prisma_migrations VALUES ('d5b9e3f2-8c4e-4f6b-8d7a-2b3c4e5f6a71', 'a3bea58687452ec66a3e60fbf54e5d813c1bae3843495f5b157b44b5df8438ea', '2026-12-03 19:00:00+00', '20261203190000_role_is_default', NULL, NULL, '2026-12-03 19:00:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4730eab2-bf62-47a8-a2b7-a32ff99fef8b', '7062a087924a4b6f4a84d72f7dd8d1493eaef063353fabafa48631eff8871024', '2026-12-05 12:00:00.000000+00', '20261205120000_vk_peer_state', NULL, NULL, '2026-12-05 12:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9087199a-e5df-4f62-993f-398fd33c94bd', 'be64b182c371b807fa74e51f843f0c23cf1cec5b0dd1474b28f21a353ba7f940', '2026-12-05 17:00:00.000000+00', '20261205170000_user_custom_sounds', NULL, NULL, '2026-12-05 17:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9b2aebb1-6dd7-4b0d-a065-0ad3e662a458', 'fa034bc17546e73cde98ac45895e2b6ea146c9c61366ae82a8802ffa0bf610eb', '2026-12-05 18:00:00.000000+00', '20261205180000_project_sounds', NULL, NULL, '2026-12-05 18:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('43b2ff1e-363a-45c8-814e-f704730c0aaa', 'aa7fd2e93bc116c39285cb76448f280b31047f28d077dbce809004f2bd784791', '2026-12-05 20:00:00.000000+00', '20261205200000_product_division', NULL, NULL, '2026-12-05 20:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('49873117-a2fe-4eed-83a5-9737772b0690', 'ed80906edb848dabb6a53a2fed81f4ad93a08f65ecd13d7e387dbe61fd97d2c5', '2026-12-05 21:00:00.000000+00', '20261205210000_production_contour', NULL, NULL, '2026-12-05 21:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('42d9aff5-78a8-4c45-a6f2-b3ebfd8999a6', 'b0529524ffce7a25dc07760430a55c1551781ef2ea4cc9d34f33ccdb1e56953f', '2026-12-05 22:00:00.000000+00', '20261205220000_own_production', NULL, NULL, '2026-12-05 22:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('39bbb417-41d9-4602-8fba-2fc7f204e368', '74cc09ef8b775426d50f2c61fdc926f1369e2093e7b823fe7a690a6c4ac7f265', '2026-12-05 23:00:00.000000+00', '20261205230000_product_analogs', NULL, NULL, '2026-12-05 23:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b0e20ca1-99a2-4a47-957f-581a33707312', '9dd7d9a224f9932c55e3de81c0a6afe24262c5d994dfdb0fb8154f0811e5f992', '2026-12-06 09:00:00.000000+00', '20261206090000_assembly_history', NULL, NULL, '2026-12-06 09:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b24c2dee-ee0c-486f-9e00-d1c18790cc0d', '912375a7e6beef3f3eb52978afd83447202f89c47b58001081033ab1617d8ada', '2026-12-06 11:00:00.000000+00', '20261206110000_assembly_warehouse_to', NULL, NULL, '2026-12-06 11:00:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8c3f5a1d-2e7b-4c8a-9d1e-6b0a4f5c7d2e', 'e0e61cb33aad4bc146153ec951289bcedeb8b9b7c20454a57e356c66990e7f12', '2026-12-07 12:30:00.000000+00', '20261207123000_avito_settings', NULL, NULL, '2026-12-07 12:30:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7f2a9c3e-4d1b-4e8f-9a2c-5d6e7f8a9b0c', '908cb8b8f32ce67ba3aae7e9cb1a9209e0c6ebb7032419b053aeeba3d4454d30', '2026-12-07 22:30:00.000000+00', '20261207223000_avito_feed_token', NULL, NULL, '2026-12-07 22:30:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('70cd45a8-2744-4c45-91ae-0da3fe04e329', '190257f4e060ff01f71d1e30b23ee106f0eac884323540cccc41278d75daa055', '2026-12-08 09:55:00.000000+00', '20261208095500_avito_messages_own_api', NULL, NULL, '2026-12-08 09:55:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e', '96def4e017a4cb9c28e808123dc1cab834438eb794217ff0bb05e5b1b5b7cfa3', '2026-12-08 00:05:00.000000+00', '20261208000500_avito_messages', NULL, NULL, '2026-12-08 00:05:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3a4b5c6d-7e8f-4a0b-9c1d-2e3f4a5b6c7d', '8d7d95458e43081f356ba4e279cd0f03bf5657f6825eac17046b57a16ac52f22', '2026-12-07 23:50:00.000000+00', '20261207235000_avito_user_token', NULL, NULL, '2026-12-07 23:50:00.000000+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e', 'c46397679b78363b41b6bb2aaf092817b3331b6e41f6bb03795f58cfe2e3453a', '2026-12-07 22:45:00.000000+00', '20261208014500_yandex_market', NULL, NULL, '2026-12-07 22:45:00.000000+00', 1);
