@@ -314,9 +314,9 @@ async function syncTenant(t: TenantInfo): Promise<void> {
   }
 
   // --- Авито сообщения: опрос чатов (задача + обсуждение) ---
+  // Свои учётные данные: клиент включает плагин только после сохранения ключей и входа в Авито
   const avitoMsgSettings = await prisma.avitoMessagesSettings.findFirst();
-  const avitoSettingsRow = await prisma.avitoSettings.findFirst();
-  if (avitoMsgSettings?.isActive && avitoSettingsRow?.userAccessToken) {
+  if (avitoMsgSettings?.isActive && avitoMsgSettings?.clientId && avitoMsgSettings?.userAccessToken) {
     if (!bag.avitoChatsTimer) {
       bag.avitoChatsTimer = setInterval(async () => {
         try {

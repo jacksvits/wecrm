@@ -2892,11 +2892,18 @@ model AvitoSettings {
 // Настройки плагина «Авито сообщения»: активность и исполнитель по умолчанию
 // для задач из переписки с покупателями Авито.
 model AvitoMessagesSettings {
-  id                 String   @id @default(cuid())
-  isActive           Boolean  @default(false) @map("is_active")
-  defaultAssigneeId  String?  @map("default_assignee_id")
-  createdAt          DateTime @default(now()) @map("created_at")
-  updatedAt          DateTime @updatedAt @map("updated_at")
+  id                 String    @id @default(cuid())
+  isActive           Boolean   @default(false) @map("is_active")
+  defaultAssigneeId  String?   @map("default_assignee_id")
+  // собственные учётные данные приложения Авито для мессенджера (плагин «Авито» не используем)
+  clientId           String?   @map("client_id")
+  clientSecret       String?   @map("client_secret")
+  // пользовательский токен (OAuth authorization_code) — переписка требует именно его
+  userAccessToken    String?   @map("user_access_token")
+  userRefreshToken   String?   @map("user_refresh_token")
+  userTokenExpiresAt DateTime? @map("user_token_expires_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
   @@map("avito_messages_settings")
 }

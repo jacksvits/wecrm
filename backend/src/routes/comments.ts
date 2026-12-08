@@ -408,9 +408,8 @@ router.post('/:taskId/comments', authMiddleware, async (req: AuthRequest, res) =
     // Отправляем только если задача привязана к ВК и комментарий не внутренний
     if ((task as any).avitoChatId && !isInternal) {
       try {
-        const { sendAvitoMessage } = await import('../lib/avito-messenger.js');
-        const { getAvitoAccountId } = await import('../lib/avito.js');
-        await sendAvitoMessage(await getAvitoAccountId(), String((task as any).avitoChatId), content);
+        const { sendAvitoMessage, getAvitoMessagesAccountId } = await import('../lib/avito-messenger.js');
+        await sendAvitoMessage(await getAvitoMessagesAccountId(), String((task as any).avitoChatId), content);
       } catch (e: any) {
         console.error('[comments] Авито send error:', e.message);
       }

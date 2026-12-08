@@ -1,5 +1,6 @@
 // ===== Настройки плагина «Авито сообщения» =====
-// Активность опроса переписки и исполнитель по умолчанию для задач из Авито.
+// Активность опроса переписки, исполнитель по умолчанию и собственные учётные
+// данные приложения Авито (Client ID/Secret + вход пользователя по OAuth).
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 
@@ -11,7 +12,10 @@ const btnPrimary: React.CSSProperties = { padding: '8px 14px', borderRadius: 10,
 interface Data {
   isActive: boolean;
   defaultAssigneeId: string;
+  clientId: string;
+  hasClientSecret: boolean;
   hasUserToken: boolean;
+  oauthRedirect: string;
   tasksCount: number;
 }
 
@@ -23,6 +27,8 @@ export default function AvitoMessagesSettings() {
   const [data, setData] = useState<Data | null>(null);
   const [isActive, setIsActive] = useState(false);
   const [assigneeId, setAssigneeId] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
   const [users, setUsers] = useState<any[]>([]);
 
   useEffect(() => {
@@ -32,6 +38,7 @@ export default function AvitoMessagesSettings() {
         setData(d);
         setIsActive(!!d.isActive);
         setAssigneeId(d.defaultAssigneeId || '');
+        setClientId(d.clientId || '');
         try {
           const u: any = await ((api as any).users?.list ? (api as any).users.list() : Promise.resolve([]));
           setUsers(Array.isArray(u) ? u : (u?.users || []));
@@ -51,7 +58,12 @@ export default function AvitoMessagesSettings() {
     setError(null);
     setSuccess(null);
     try {
-      await (api as any).avitoMessagesSettings.save({ isActive, defaultAssigneeId: assigneeId || null });
+      await (api as any).avitoMessagesSettings.save({
+        isActive,
+        defaultAssigneeId: assigneeId || null,
+        clientId,
+        clientSecret,
+      });
       setSuccess('Сохранено');
     } catch (e: any) {
       setError(e.message || 'Ошибка сохранения');
@@ -75,13 +87,40 @@ export default function AvitoMessagesSettings() {
       {error && <div style={{ padding: '10px 12px', borderRadius: 10, background: '#fee2e2', color: '#b91c1c', fontSize: 14, marginBottom: 12 }}>{error}</div>}
       {success && <div style={{ padding: '10px 12px', borderRadius: 10, background: '#dcfce7', color: '#166534', fontSize: 14, marginBottom: 12 }}>{success}</div>}
 
-      {!data?.hasUserToken && (
-        <div style={{ padding: '10px 12px', borderRadius: 10, background: '#fef9c3', color: '#854d0e', fontSize: 13, marginBottom: 12 }}>
-          Вход в Авито не выполнен. Сначала откройте плагин «Авито» → «Подключить вход в Авито» —
-          мессенджер работает только с пользовательским токеном.
+      <div style={sectionTitle}>Подключение к Авито</div>
+      <div style={{ marginBottom: 10 }}>
+        <label style={fieldLabel}>Client ID</label>
+        <input style={inputStyle} value={clientId} onChange={e => setClientId(e.target.value)} placeholder="ID приложения из partner.avito.ru" />
+      </div>
+      <div style={{ marginBottom: 10 }}>
+        <label style={fieldLabel}>Client Secret</label>
+        <input style={inputStyle} type="password" value={clientSecret} onChange={e => setClientSecret(e.target.value)} placeholder={data?.hasClientSecret ? 'Сохранён — введите новый, чтобы заменить' : 'Секрет приложения из partner.avito.ru'} />
+        <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
+          Ключи приложения Авито для переписки. Можно использовать отдельное приложение — независимо от плагина «Авито» (выгрузка витрины).
+        </div>
+      </div>
+      <div style={{ marginBottom: 10, fontSize: 13, color: 'var(--text-muted)' }}>
+        Redirect URL для приложения в partner.avito.ru:
+        <code style={{ display: 'block', marginTop: 4, fontSize: 12 }}>{data?.oauthRedirect || `${window.location.origin}/api/avito-messages-settings/oauth/callback`}</code>
+        <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#fef9c3', color: '#854d0e', fontSize: 13 }}>
+          Если после нажатия «Подключить вход в Авито» Авито показывает «Что-то пошло не так» — приложение в partner.avito.ru
+          ещё не одобрено (статус «Ожидает подтверждения»). Вход заработает после модерации; повторять до одобрения бесполезно.
+        </div>
+      </div>
+      {data?.hasUserToken ? (
+        <div style={{ marginBottom: 14 }}>
+          <span style={{ color: '#166534', fontSize: 14 }}>✓ Вход в Авито выполнен</span>
+        </div>
+      ) : (
+        <div style={{ marginBottom: 14 }}>
+          <a href="/api/avito-messages-settings/oauth/start" style={{ ...btnPrimary, display: 'inline-block', textDecoration: 'none', opacity: clientId || data?.hasClientSecret ? 1 : 0.5, pointerEvents: clientId || data?.hasClientSecret ? 'auto' : 'none' }}>Подключить вход в Авито</a>
+          {!data?.hasClientSecret && !clientId && (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>Сначала сохраните Client ID и Client Secret.</div>
+          )}
         </div>
       )}
 
+      <div style={sectionTitle}>Правила обработки переписки</div>
       <div style={{ marginBottom: 14 }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
           <input type="checkbox" checked={isActive} onChange={e => setIsActive(e.target.checked)} disabled={saving} style={{ width: 16, height: 16 }} />

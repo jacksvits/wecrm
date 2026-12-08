@@ -1,17 +1,76 @@
 // ===== Плагин «Авито сообщения»: переписка с покупателями -> задачи с обсуждением =====
 // По образцу vk-community/processor.ts: новый диалог = задача, сообщения = комментарии.
+// Свои учётные данные (Client ID/Secret) и свой пользовательский токен OAuth —
+// независимо от плагина «Авито» (выгрузка витрины).
 // API: GET  /messenger/v1/accounts/{user_id}/chats — чаты аккаунта
 //      GET  /messenger/v1/accounts/{user_id}/chats/{chat_id}/messages — сообщения чата
 //      POST /messenger/v1/accounts/{user_id}/chats/{chat_id}/messages — отправка
-// Требует пользовательский токен (getAvitoUserToken из lib/avito.js).
+// Требует пользовательский токен (getAvitoMessagesUserToken).
 import { prisma } from './prisma.js';
-import { getAvitoUserToken, getAvitoAccountId } from './avito.js';
 import { getDefaultTaskAssigneeIds } from './task-defaults.js';
 
+const AVITO_TOKEN_URL = 'https://api.avito.ru/token';
 const AVITO_MSG_API = 'https://api.avito.ru/messenger/v1';
 
+// --- Пользовательский токен (OAuth authorization_code) — свои ключи плагина ---
+async function getAvitoMessagesUserToken(): Promise<string> {
+  const s = await prisma.avitoMessagesSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+  if (!s) throw new Error('«Авито сообщения» не настроены');
+  if (!s.clientId || !s.clientSecret) {
+    throw new Error('«Авито сообщения»: укажите Client ID и Client Secret (Настройки → Авито сообщения)');
+  }
+  if (!s.userAccessToken) {
+    throw new Error('Пользовательский доступ не подключён: откройте Настройки → Авито сообщения → «Подключить вход в Авито»');
+  }
+  if (s.userTokenExpiresAt && s.userTokenExpiresAt.getTime() > Date.now() + 60_000) {
+    return s.userAccessToken;
+  }
+  if (!s.userRefreshToken) {
+    throw new Error('Пользовательский токен Авито просрочен и нет refresh_token — подключите вход заново');
+  }
+  const res = await fetch(AVITO_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: s.userRefreshToken,
+      client_id: s.clientId,
+      client_secret: s.clientSecret,
+    }),
+  });
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok || !data?.access_token) {
+    throw new Error(`Авито refresh токена: HTTP ${res.status} ${(data && (data.error_description || data.error)) || ''}`.trim());
+  }
+  await prisma.avitoMessagesSettings.update({
+    where: { id: s.id },
+    data: {
+      userAccessToken: data.access_token,
+      ...(data.refresh_token ? { userRefreshToken: data.refresh_token } : {}),
+      userTokenExpiresAt: new Date(Date.now() + (Number(data.expires_in) || 86400) * 1000),
+    },
+  });
+  return data.access_token;
+}
+
+// id аккаунта Авито пользователя (кэш в памяти) — по пользовательскому токену
+let msgAccountIdCache: { id: string; expiresAt: number } | null = null;
+
+export async function getAvitoMessagesAccountId(): Promise<string> {
+  if (msgAccountIdCache && msgAccountIdCache.expiresAt > Date.now()) return msgAccountIdCache.id;
+  const token = await getAvitoMessagesUserToken();
+  const res = await fetch('https://api.avito.ru/core/v1/accounts/self', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data: any = await res.json().catch(() => null);
+  const id: string = String(data?.id || '');
+  if (!res.ok || !id) throw new Error(`Авито accounts/self (мессенджер): HTTP ${res.status}`);
+  msgAccountIdCache = { id, expiresAt: Date.now() + 24 * 3600 * 1000 };
+  return id;
+}
+
 async function avitoMsgApi(method: string, path: string, body?: any): Promise<any> {
-  const token = await getAvitoUserToken();
+  const token = await getAvitoMessagesUserToken();
   const res = await fetch(`${AVITO_MSG_API}${path}`, {
     method,
     headers: {
@@ -61,7 +120,7 @@ export async function pollAvitoMessages(): Promise<{ chats: number; messages: nu
   if (!settings?.isActive) return { chats: 0, messages: 0, tasks: 0, errors: [] };
 
   const summary = { chats: 0, messages: 0, tasks: 0, errors: [] as string[] };
-  const accountId = await getAvitoAccountId();
+  const accountId = await getAvitoMessagesAccountId();
   const chats = await getAvitoChats(accountId);
 
   const firstUser = await prisma.user.findFirst({ orderBy: { createdAt: 'asc' } });
