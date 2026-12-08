@@ -5,7 +5,6 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api/client';
 
 export default function DromBazaSettings() {
-  const { t } = useLang();
   const [packetId, setPacketId] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [apiKeyMasked, setApiKeyMasked] = useState('');
