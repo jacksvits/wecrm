@@ -102,6 +102,7 @@ import headerMenuLinksRoutes from './routes/header-menu-links.js';
 import securityRoutes from './routes/security.js';
 import publicFeedbackRoutes from './routes/public-feedback.js';
 import publicTaskStatusRoutes from './routes/public-task-status.js';
+import { startTranscriptionWorker } from './lib/transcribe.js';
 import platformRoutes from './routes/platform.js';
 import helpRoutes from './routes/help.js';
 import scheduleRoutes from './routes/schedule.js';
@@ -389,6 +390,7 @@ if (process.env.STANDBY_MODE === '1') {
   runTenantLoops();
 }
 
+startTranscriptionWorker();
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   console.log(`Uploads route mounted at /api/uploads`);

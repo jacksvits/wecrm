@@ -36,6 +36,7 @@ services:
       PORT: 4000
       NODE_ENV: production
       STANDBY_MODE: '1'
+      WHISPER_API_URL: http://wecrm-whisper:8000
       NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
       VK_CLIENT_ID: '54736647'
       VK_CLIENT_SECRET: ${VK_CLIENT_SECRET:?VK_CLIENT_SECRET is required}

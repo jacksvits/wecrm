@@ -1069,6 +1069,7 @@ model Call {
   isRecorded      Boolean  @default(false) @map("is_recorded")
   recordUrl       String?  @map("record_url")
   recordLocalPath String?  @map("record_local_path")
+  transcription     CallTranscription?
   recordDownloadedAt DateTime? @map("record_downloaded_at")
   callStart       DateTime @map("call_start")
   callEnd         DateTime? @map("call_end")
@@ -2954,4 +2955,17 @@ model YandexMarketSettings {
   updatedAt             DateTime  @updatedAt @map("updated_at")
 
   @@map("yandex_market_settings")
+}
+
+model CallTranscription {
+  id         String   @id @default(cuid())
+  callId     String   @unique @map("call_id")
+  text       String
+  highlights Json? // подсвеченные факты: суммы, даты, договорённости
+  model      String   @default("faster-whisper-small")
+  durationMs Int      @default(0) @map("duration_ms")
+  createdAt  DateTime @default(now()) @map("created_at")
+  call       Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@map("call_transcriptions")
 }
