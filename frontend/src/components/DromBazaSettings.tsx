@@ -3,7 +3,6 @@
 // (baza.drom.ru/good/packet/edit/<packetId>). Ключ в запрос уходит только как sha512.
 import React, { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import { useLang } from '../i18n';
 
 export default function DromBazaSettings() {
   const { t } = useLang();
@@ -40,7 +39,7 @@ export default function DromBazaSettings() {
     try {
       await api.dromBazaPlugin.save({ packetId, apiKey, isActive, autoSync, priceView });
       setApiKey('');
-      setMsg(t('common.saved') || 'Сохранено');
+      setMsg('Сохранено');
       await load();
     } catch (e: any) { setErr(e.message); }
     setSaving(false);
