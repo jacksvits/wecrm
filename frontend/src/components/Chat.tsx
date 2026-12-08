@@ -87,8 +87,8 @@ export function Chat() {
   // Модалка чата: вкладки «Пользователи» / «Файлы» (клик по картинке чата в шапке)
   const [chatFilesOpen, setChatFilesOpen] = useState(false);
   const [chatFilesTab, setChatFilesTab] = useState<'users' | 'files'>('users');
-  // Вкладка правой панели общего чата: встроенный Telegram Web
-  const [chatPanelTab, setChatPanelTab] = useState<'chat' | 'telegram'>('chat');
+  // Личный чат «Telegram Web» (только сотрудникам): веб-версия через прокси tg.welans.cc
+  const [tgChatOpen, setTgChatOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [chatFiles, setChatFiles] = useState<any[] | null>(null);
@@ -455,12 +455,25 @@ export function Chat() {
                 {search.trim() ? 'Ничего не найдено' : 'Чатов пока нет'}
               </div>
             )}
+            {meStaff && (
+              <div
+                onClick={() => { setTgChatOpen(true); if (isMobile) setMobileView('chat'); }}
+                title='Веб-версия Telegram (личный, только сотрудникам)'
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', cursor: 'pointer', background: tgChatOpen ? 'var(--bg-hover)' : 'transparent', borderBottom: '1px solid var(--border-color)' }}
+              >
+                <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#2AABEE', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, fontWeight: 700, flexShrink: 0 }}>TG</div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-primary)' }}>Telegram Web</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Веб-версия Telegram · личный</div>
+                </div>
+              </div>
+            )}
             {visibleChats.map(chat => {
               const active = chat.id === selectedId;
               const name = chatDisplayName(chat, user?.id, canSeeAllSupport);
               return (
                 <div key={chat.id}
-                  onClick={() => { setSelectedId(chat.id); if (isMobile) setMobileView('chat'); }}
+                  onClick={() => { setTgChatOpen(false); setSelectedId(chat.id); if (isMobile) setMobileView('chat'); }}
                   style={{
                     display: 'flex', gap: 12, alignItems: 'center', padding: '11px 12px',
                     borderRadius: 12, marginBottom: 2, cursor: 'pointer',
@@ -683,21 +696,9 @@ export function Chat() {
                   );
                 })()}
               </div>
-              <div style={{ display: 'flex', gap: 2, padding: '6px 10px 0', borderBottom: '1px solid var(--border-color)' }}>
-                {(['chat', 'telegram'] as const).map((t) => (
-                  <button key={t} onClick={() => setChatPanelTab(t)} style={{
-                    padding: '6px 14px', fontSize: 13, fontWeight: chatPanelTab === t ? 600 : 500,
-                    color: chatPanelTab === t ? 'var(--text-primary)' : 'var(--text-muted)',
-                    background: 'none', border: 'none', cursor: 'pointer',
-                    borderBottom: chatPanelTab === t ? '2px solid var(--accent-color)' : '2px solid transparent',
-                  }}>
-                    {t === 'chat' ? 'Чат' : 'Telegram'}
-                  </button>
-                ))}
-              </div>
-              {chatPanelTab === 'telegram' ? (
+              {tgChatOpen ? (
                 <iframe
-                  src='https://web.telegram.org/'
+                  src='https://tg.welans.cc/'
                   title='Telegram Web'
                   style={{ flex: 1, minHeight: 0, border: 'none', width: '100%', background: '#fff' }}
                   allow='clipboard-read; clipboard-write'
