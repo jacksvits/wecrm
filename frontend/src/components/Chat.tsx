@@ -87,6 +87,8 @@ export function Chat() {
   // Модалка чата: вкладки «Пользователи» / «Файлы» (клик по картинке чата в шапке)
   const [chatFilesOpen, setChatFilesOpen] = useState(false);
   const [chatFilesTab, setChatFilesTab] = useState<'users' | 'files'>('users');
+  // Вкладка правой панели общего чата: встроенный Telegram Web
+  const [chatPanelTab, setChatPanelTab] = useState<'chat' | 'telegram'>('chat');
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [chatFiles, setChatFiles] = useState<any[] | null>(null);
@@ -681,9 +683,30 @@ export function Chat() {
                   );
                 })()}
               </div>
+              <div style={{ display: 'flex', gap: 2, padding: '6px 10px 0', borderBottom: '1px solid var(--border-color)' }}>
+                {(['chat', 'telegram'] as const).map((t) => (
+                  <button key={t} onClick={() => setChatPanelTab(t)} style={{
+                    padding: '6px 14px', fontSize: 13, fontWeight: chatPanelTab === t ? 600 : 500,
+                    color: chatPanelTab === t ? 'var(--text-primary)' : 'var(--text-muted)',
+                    background: 'none', border: 'none', cursor: 'pointer',
+                    borderBottom: chatPanelTab === t ? '2px solid var(--accent-color)' : '2px solid transparent',
+                  }}>
+                    {t === 'chat' ? 'Чат' : 'Telegram'}
+                  </button>
+                ))}
+              </div>
+              {chatPanelTab === 'telegram' ? (
+                <iframe
+                  src='https://web.telegram.org/'
+                  title='Telegram Web'
+                  style={{ flex: 1, minHeight: 0, border: 'none', width: '100%', background: '#fff' }}
+                  allow='clipboard-read; clipboard-write'
+                />
+              ) : (
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} onTypingChange={handleTypingChange} />
               </div>
+              )}
             </>
           ) : (
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
