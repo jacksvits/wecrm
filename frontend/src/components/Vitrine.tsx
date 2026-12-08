@@ -1076,17 +1076,23 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                       title="Оформить подписку" onClick={(e) => { e.stopPropagation(); openSubscribe(p); }}>
                       Подписаться
                     </button>
-                  ) : (
+                  ) : (<>
                     <button type="button" className="vitrine-list-action btn-cart" disabled={p.kind !== 'service' && inStock <= 0}
-                      title="В корзину" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}
+                      title="В корзину" style={{ display: 'inline-flex', alignItems: 'center', padding: '6px 8px' }}
                       onClick={(e) => { e.stopPropagation(); addToCart(p); }}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
                         <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
                       </svg>
-                      В корзину
                     </button>
-                  )}
+                    <button type="button" className="vitrine-list-action btn-reserve" disabled={p.kind !== 'service' && inStock <= 0}
+                      title="В резерв" style={{ display: 'inline-flex', alignItems: 'center', padding: '6px 8px' }}
+                      onClick={(e) => { e.stopPropagation(); addToReserve(p); }}>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+                      </svg>
+                    </button>
+                  </>)}
                 </div>
               ))}
               </Fragment>
