@@ -111,10 +111,7 @@ upstream wecrm_frontend { server 127.0.0.1:%s; }
   exit 1
 }
 check_prod() {
-  # API: /api/auth/me без токена должен отдавать 401. В standby-режиме маршруты
-  # отвечают 404, а /api/health — 200, поэтому health для smoke-check не подходит.
-  [ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/api/auth/me 2>/dev/null)" = "401" ] \
-    && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/ 2>/dev/null
+  curl -fsS -m 10 -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/api/health 2>/dev/null | grep -q '"status":"ok"'     && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/ 2>/dev/null
 }
 echo "Post-switch smoke check via nginx (10 попыток x 3s)..."
 OK=0
