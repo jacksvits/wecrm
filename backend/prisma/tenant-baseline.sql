@@ -1271,6 +1271,9 @@ CREATE TABLE public.products (
     vk_item_id integer,
     sync_to_avito boolean DEFAULT false NOT NULL,
     avito_item_id text,
+    sync_to_yandex_market boolean DEFAULT false NOT NULL,
+    yandex_market_offer_id text,
+    yandex_market_synced_at timestamp(3) without time zone,
     onec_id text,
     onec_synced_at timestamp(3) without time zone,
     category_id text,
@@ -1901,6 +1904,8 @@ CREATE TABLE public.tasks (
     avito_chat_id text,
     avito_user_id text,
     avito_user_name text,
+    yandex_market_order_id text,
+    yandex_market_order_status text,
     budget double precision DEFAULT 0,
     price double precision DEFAULT 0,
     ticket_number integer NOT NULL,
@@ -2294,6 +2299,28 @@ CREATE TABLE public.avito_messages_settings (
     id text NOT NULL,
     is_active boolean DEFAULT false NOT NULL,
     default_assignee_id text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+CREATE TABLE public.yandex_market_settings (
+    id text NOT NULL,
+    access_token text NOT NULL,
+    campaign_id text,
+    is_active boolean DEFAULT true NOT NULL,
+    auto_sync boolean DEFAULT true NOT NULL,
+    prices_mode text DEFAULT 'to_ym'::text NOT NULL,
+    stocks_mode text DEFAULT 'to_ym'::text NOT NULL,
+    prices_interval_minutes integer DEFAULT 60 NOT NULL,
+    stocks_interval_minutes integer DEFAULT 60 NOT NULL,
+    orders_interval_minutes integer DEFAULT 15 NOT NULL,
+    import_orders boolean DEFAULT true NOT NULL,
+    default_assignee_id text,
+    last_sync_at timestamp(3) without time zone,
+    last_sync_result text,
+    last_orders_sync_at timestamp(3) without time zone,
+    last_orders_sync_result text,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
 );
@@ -4050,6 +4077,20 @@ CREATE UNIQUE INDEX comments_avito_message_id_key ON public.comments USING btree
 --
 
 CREATE UNIQUE INDEX avito_settings_feed_token_key ON public.avito_settings USING btree (feed_token);
+
+
+--
+-- Name: tasks_yandex_market_order_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX tasks_yandex_market_order_id_key ON public.tasks USING btree (yandex_market_order_id);
+
+
+--
+-- Name: products_yandex_market_offer_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX products_yandex_market_offer_id_key ON public.products USING btree (yandex_market_offer_id);
 
 
 --
@@ -5851,3 +5892,4 @@ INSERT INTO public._prisma_migrations VALUES ('8c3f5a1d-2e7b-4c8a-9d1e-6b0a4f5c7
 INSERT INTO public._prisma_migrations VALUES ('7f2a9c3e-4d1b-4e8f-9a2c-5d6e7f8a9b0c', '908cb8b8f32ce67ba3aae7e9cb1a9209e0c6ebb7032419b053aeeba3d4454d30', '2026-12-07 22:30:00.000000+00', '20261207223000_avito_feed_token', NULL, NULL, '2026-12-07 22:30:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e', '96def4e017a4cb9c28e808123dc1cab834438eb794217ff0bb05e5b1b5b7cfa3', '2026-12-08 00:05:00.000000+00', '20261208000500_avito_messages', NULL, NULL, '2026-12-08 00:05:00.000000+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('3a4b5c6d-7e8f-4a0b-9c1d-2e3f4a5b6c7d', '8d7d95458e43081f356ba4e279cd0f03bf5657f6825eac17046b57a16ac52f22', '2026-12-07 23:50:00.000000+00', '20261207235000_avito_user_token', NULL, NULL, '2026-12-07 23:50:00.000000+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e', 'c46397679b78363b41b6bb2aaf092817b3331b6e41f6bb03795f58cfe2e3453a', '2026-12-07 22:45:00.000000+00', '20261208014500_yandex_market', NULL, NULL, '2026-12-07 22:45:00.000000+00', 1);

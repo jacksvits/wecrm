@@ -541,6 +541,10 @@ model Task {
   avitoUserId     String?       @map("avito_user_id")
   avitoUserName   String?       @map("avito_user_name")
 
+  // «Яндекс Маркет»: заказ маркетплейса — задача, статус заказа — для комментариев
+  yandexMarketOrderId     String?  @unique @map("yandex_market_order_id")
+  yandexMarketOrderStatus String?  @map("yandex_market_order_status")
+
   // MAX integration fields
   maxChatId    String? @map("max_chat_id")
   maxUserId    String? @map("max_user_id")
@@ -1670,6 +1674,11 @@ model Product {
   syncToAvito   Boolean   @default(false) @map("sync_to_avito")
   // id объявления товара на Авито
   avitoItemId   String?   @unique @map("avito_item_id")
+  // «Яндекс Маркет»: выгружать позицию на Маркет (плагин «Яндекс Маркет»)
+  syncToYandexMarket   Boolean   @default(false) @map("sync_to_yandex_market")
+  // offerId (артикул) товара на Яндекс Маркете
+  yandexMarketOfferId  String?   @unique @map("yandex_market_offer_id")
+  yandexMarketSyncedAt DateTime? @map("yandex_market_synced_at")
   onecId      String?  @unique @map("onec_id")
   onecSyncedAt DateTime? @map("onec_synced_at")
   isActive    Boolean  @default(true) @map("is_active")
@@ -2890,4 +2899,32 @@ model AvitoMessagesSettings {
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   @@map("avito_messages_settings")
+}
+
+// Настройки плагина «Яндекс Маркет»: подключение по OAuth-токену (кабинет Маркета →
+// «Настройки» → «API ключи»), выбор магазина (кампании), режимы и расписание
+// синхронизации цен/остатков, импорт заказов (заказ = задача).
+model YandexMarketSettings {
+  id                    String    @id @default(cuid())
+  accessToken           String    @map("access_token")
+  campaignId            String?   @map("campaign_id")
+  isActive              Boolean   @default(true) @map("is_active")
+  autoSync              Boolean   @default(true) @map("auto_sync")
+  // «В Маркет» / «С Маркета»; остатки — только «В Маркет»
+  pricesMode            String    @default("to_ym") @map("prices_mode")
+  stocksMode            String    @default("to_ym") @map("stocks_mode")
+  pricesIntervalMinutes Int       @default(60) @map("prices_interval_minutes")
+  stocksIntervalMinutes Int       @default(60) @map("stocks_interval_minutes")
+  ordersIntervalMinutes Int       @default(15) @map("orders_interval_minutes")
+  // импорт заказов: новый заказ = задача, смена статуса = комментарий
+  importOrders          Boolean   @default(true) @map("import_orders")
+  defaultAssigneeId     String?   @map("default_assignee_id")
+  lastSyncAt            DateTime? @map("last_sync_at")
+  lastSyncResult        String?   @map("last_sync_result")
+  lastOrdersSyncAt      DateTime? @map("last_orders_sync_at")
+  lastOrdersSyncResult  String?   @map("last_orders_sync_result")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@map("yandex_market_settings")
 }

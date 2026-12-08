@@ -31,6 +31,7 @@ import OzonSellerSettings from "./OzonSellerSettings";
 import WbSellerSettings from "./WbSellerSettings";
 import AvitoSettings from "./AvitoSettings";
 import AvitoMessagesSettings from "./AvitoMessagesSettings";
+import YandexMarketSettings from "./YandexMarketSettings";
 import CdekSettings from "./CdekSettings";
 import { HikvisionSettings } from "./HikvisionSettings";
 import { TapoSettings } from "./TapoSettings";
@@ -64,7 +65,7 @@ class PluginErrorBoundary extends React.Component<{ children: React.ReactNode },
   }
 }
 
-type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages";
+type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages" | "yandexMarket";
 
 // Интеграции («плагины»): карточка с группой, заголовком и статусом активности
 const PLUGINS: { key: PluginKey; label: string; group: string; description: string; helpSlug: string }[] = [
@@ -94,6 +95,7 @@ const PLUGINS: { key: PluginKey; label: string; group: string; description: stri
   { key: "yandexMetrika", helpSlug: "int-yandex-metrika", label: "Яндекс Метрика", group: "Аналитика", description: "Статистика сайтов: визиты, источники трафика, аудитория — во вкладке «Рекламная статистика» страницы директора" },
   { key: "avito", helpSlug: "int-avito", label: "Авито", group: "Маркетплейсы", description: "Выгрузка товаров и услуг из витрины на Авито: объявления, цены, скрытие без остатков, импорт объявлений" },
   { key: "avitoMessages", helpSlug: "int-avito-messages", label: "Авито сообщения", group: "Коммуникации", description: "Переписка с покупателями Авито: новый диалог — задача, переписка — в обсуждении; ответы из обсуждения уходят в Авито" },
+  { key: "yandexMarket", helpSlug: "int-yandex-market", label: "Яндекс Маркет", group: "Маркетплейсы", description: "Синхронизация с Яндекс Маркетом через Partner API: цены и остатки товаров, импорт заказов как задач (новый заказ — задача, смена статуса — комментарий)" },
 ];
 
 function PluginIcon({ pluginKey }: { pluginKey: PluginKey }) {
@@ -124,6 +126,7 @@ function PluginIcon({ pluginKey }: { pluginKey: PluginKey }) {
     rss: "M4 19a1 1 0 100-2 1 1 0 000 2zM4 15a5 5 0 015 5M4 11a9 9 0 019 9M4 7a13 13 0 0113 13",
     avito: "M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 10.5h7M8.5 13.5h7",
     avitoMessages: "M4 5h16v11H8l-4 4V5z",
+    yandexMarket: "M12 2a10 10 0 100 20 10 10 0 000-20zM8 12h8M12 8v8",
   };
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -180,6 +183,8 @@ function renderPluginSettings(pluginKey: PluginKey) {
       return <AvitoSettings />;
     case "avitoMessages":
       return <AvitoMessagesSettings />;
+    case "yandexMarket":
+      return <YandexMarketSettings />;
     case "vpn":
       return <VpnSettings />;
     case "hikvision":
@@ -235,6 +240,7 @@ export function Settings() {
     yandexMetrika: false,
     avito: false,
     avitoMessages: false,
+    yandexMarket: false,
   });
   useEffect(() => {
     if (!helpSlug) return;

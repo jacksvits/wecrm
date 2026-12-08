@@ -1026,7 +1026,7 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, kind, syncToVk, syncToOzon, syncToWb, syncToAvito, onVitrine, isSubscription, categoryId, tags, division, ownProduction } = req.body;
+    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, kind, syncToVk, syncToOzon, syncToWb, syncToAvito, syncToYandexMarket, onVitrine, isSubscription, categoryId, tags, division, ownProduction } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
     const productKind = ['service', 'crm_subscription'].includes(kind) ? kind : 'product';
     // Категория из дерева 1С (группы/виды номенклатуры)
@@ -1077,6 +1077,8 @@ router.post('/', async (req, res) => {
         syncToWb: productKind === 'product' && !!syncToWb,
         // «Авито» актуально только для товаров, не для услуг
         syncToAvito: productKind === 'product' && !!syncToAvito,
+        // «Яндекс Маркет» актуально только для товаров, не для услуг
+        syncToYandexMarket: productKind === 'product' && !!syncToYandexMarket,
         onVitrine: !!onVitrine,
         // «Подписка» актуальна только для услуг
         isSubscription: productKind === 'service' && !!isSubscription,
@@ -1361,7 +1363,7 @@ router.get('/:id', async (req, res) => {
  */
 router.patch('/:id', async (req, res) => {
   try {
-    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, isActive, kind, syncToVk, syncToOzon, syncToWb, syncToAvito, onVitrine, isSubscription, categoryId, tags, ownProduction } = req.body;
+    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, isActive, kind, syncToVk, syncToOzon, syncToWb, syncToAvito, syncToYandexMarket, onVitrine, isSubscription, categoryId, tags, ownProduction } = req.body;
     const existing = await prisma.product.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Товар не найден' });
     const data: any = {};
@@ -1389,6 +1391,8 @@ router.patch('/:id', async (req, res) => {
     // «WB Seller» актуально только для товаров, не для услуг
     if (syncToWb !== undefined) data.syncToWb = (data.kind ?? existing.kind) === 'product' && !!syncToWb;
     if (syncToAvito !== undefined) data.syncToAvito = (data.kind ?? existing.kind) === 'product' && !!syncToAvito;
+    // «Яндекс Маркет» актуально только для товаров, не для услуг
+    if (syncToYandexMarket !== undefined) data.syncToYandexMarket = (data.kind ?? existing.kind) === 'product' && !!syncToYandexMarket;
     if (brand !== undefined) data.brand = brand?.trim() || null;
     if (tnved !== undefined) data.tnved = tnved?.trim() || null;
     for (const f of ['weight', 'width', 'height', 'depth'] as const) {
@@ -1417,6 +1421,7 @@ router.patch('/:id', async (req, res) => {
       data.syncToOzon = false;
       data.syncToWb = false;
       data.syncToAvito = false;
+      data.syncToYandexMarket = false;
       data.onVitrine = false;
       data.ownProduction = false;
     }
@@ -1467,14 +1472,14 @@ router.post('/bulk-delete', async (req, res) => {
 
 /**
  * POST /api/products/bulk-flags
- * Массовое переключение флага { ids: string[], flag: 'vitrine' | 'vk' | 'ozon' | 'wb' | 'avito' } —
+ * Массовое переключение флага { ids: string[], flag: 'vitrine' | 'vk' | 'ozon' | 'wb' | 'avito' | 'yandexmarket' } —
  * у каждого выбранного товара флаг инвертируется (стоял → снимается, не стоял → ставится).
  */
 router.post('/bulk-flags', async (req, res) => {
   try {
     const { ids, flag } = req.body;
     if (!Array.isArray(ids) || !ids.length) return res.status(400).json({ error: 'ids обязателен' });
-    const field = flag === 'vitrine' ? 'onVitrine' : flag === 'vk' ? 'syncToVk' : flag === 'ozon' ? 'syncToOzon' : flag === 'wb' ? 'syncToWb' : flag === 'avito' ? 'syncToAvito' : null;
+    const field = flag === 'vitrine' ? 'onVitrine' : flag === 'vk' ? 'syncToVk' : flag === 'ozon' ? 'syncToOzon' : flag === 'wb' ? 'syncToWb' : flag === 'avito' ? 'syncToAvito' : flag === 'yandexmarket' ? 'syncToYandexMarket' : null;
     if (!field) return res.status(400).json({ error: 'Некорректный флаг' });
     const existing = await prisma.product.findMany({ where: { id: { in: ids }, division: 'sale' }, select: { id: true, [field]: true } });
     const toSet = existing.filter((p: any) => !p[field]).map((p: any) => p.id);

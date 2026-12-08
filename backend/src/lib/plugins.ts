@@ -21,6 +21,7 @@ export const CRM_PLUGINS: { key: string; label: string }[] = [
   { key: 'diadoc', label: 'Контур.Диадок' },
   { key: 'ozon', label: 'OZON Seller' },
   { key: 'wb', label: 'WB Seller' },
+  { key: 'yandexMarket', label: 'Яндекс Маркет' },
   { key: 'hikvision', label: 'Камеры Hik-Connect' },
   { key: 'cdek', label: 'CDEK' },
   { key: 'tapo', label: 'Камеры Tapo' },

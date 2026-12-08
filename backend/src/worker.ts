@@ -12,6 +12,7 @@ import { syncProductsToOzon, syncPricesToOzon, syncPricesFromOzon, syncStocksToO
 import { importMarketItems, syncProductsToVk, syncPricesToVk, syncPricesFromVk, syncStocksToVk } from './lib/vk-market.js';
 import { syncProductsToAvito, syncPricesToAvito, syncPricesFromAvito, importAvitoItems } from './lib/avito.js';
 import { pollAvitoMessages } from './lib/avito-messenger.js';
+import { syncPricesToYm, syncPricesFromYm, syncStocksToYm, pollYandexMarketOrders } from './lib/yandex-market.js';
 import { syncProductsToWb, syncPricesToWb, syncPricesFromWb, syncStocksToWb, syncStocksFromWb, importWbProducts } from './lib/wb.js';
 import { listWorkerTenants, withTenant, TenantInfo } from './lib/tenant.js';
 import { runStatusAutoChange } from './lib/status-auto-change.js';
@@ -30,7 +31,7 @@ import { syncGoogleNews, isGoogleNewsSyncRunning } from './lib/google-news-sync.
  * глобальный `prisma` обращается к БД нужной организации.
  */
 
-type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; avitoProductsTimer?: NodeJS.Timeout; avitoPricesTimer?: NodeJS.Timeout; avitoStocksTimer?: NodeJS.Timeout; avitoChatsTimer?: NodeJS.Timeout; statusAutoTimer?: NodeJS.Timeout };
+type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; avitoProductsTimer?: NodeJS.Timeout; avitoPricesTimer?: NodeJS.Timeout; avitoStocksTimer?: NodeJS.Timeout; avitoChatsTimer?: NodeJS.Timeout; ymPricesTimer?: NodeJS.Timeout; ymStocksTimer?: NodeJS.Timeout; ymOrdersTimer?: NodeJS.Timeout; statusAutoTimer?: NodeJS.Timeout };
 
 /** Интервал проверки «Авто смены» статусов */
 const STATUS_AUTO_CHANGE_MS = 60_000;
@@ -62,6 +63,9 @@ function stopBag(key: string, bag: TimerBag) {
   if (bag.avitoPricesTimer) clearInterval(bag.avitoPricesTimer);
   if (bag.avitoStocksTimer) clearInterval(bag.avitoStocksTimer);
   if (bag.avitoChatsTimer) clearInterval(bag.avitoChatsTimer);
+  if (bag.ymPricesTimer) clearInterval(bag.ymPricesTimer);
+  if (bag.ymStocksTimer) clearInterval(bag.ymStocksTimer);
+  if (bag.ymOrdersTimer) clearInterval(bag.ymOrdersTimer);
   if (bag.statusAutoTimer) clearInterval(bag.statusAutoTimer);
   instances.delete(key);
   console.log(`[Worker] Воркеры остановлены для tenant ${key}`);
@@ -328,6 +332,40 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     }
   } else {
     if (bag.avitoChatsTimer) { clearInterval(bag.avitoChatsTimer); bag.avitoChatsTimer = undefined; }
+  }
+
+  // --- Яндекс Маркет: цены, остатки и импорт заказов по своим расписаниям ---
+  // Подключение по OAuth-токену из кабинета Маркета; новый заказ = задача,
+  // смена статуса = комментарий в обсуждении. Дедуп по Task.yandexMarketOrderId.
+  const ymSettings = await prisma.yandexMarketSettings.findFirst();
+  if (ymSettings?.isActive && ymSettings.autoSync) {
+    const runYmJob = (kind: string, job: () => Promise<unknown>) => async () => {
+      try {
+        const summary = await job();
+        console.log(`[Worker] YandexMarket ${kind} sync done (${key}):`, JSON.stringify(summary).slice(0, 250));
+      } catch (e: any) {
+        console.error(`[Worker] YandexMarket ${kind} sync error (${key}):`, e.message);
+      }
+    };
+    if (!bag.ymPricesTimer) {
+      bag.ymPricesTimer = setInterval(runYmJob('prices', () => ymSettings.pricesMode === 'from_ym' ? syncPricesFromYm() : syncPricesToYm()), Math.max(5, ymSettings.pricesIntervalMinutes || 60) * 60 * 1000);
+      console.log(`[Worker] YandexMarket prices sync scheduled every ${Math.max(5, ymSettings.pricesIntervalMinutes || 60)} min, mode=${ymSettings.pricesMode} (${key})`);
+    }
+    if (!bag.ymStocksTimer) {
+      bag.ymStocksTimer = setInterval(runYmJob('stocks', () => syncStocksToYm()), Math.max(5, ymSettings.stocksIntervalMinutes || 60) * 60 * 1000);
+      console.log(`[Worker] YandexMarket stocks sync scheduled every ${Math.max(5, ymSettings.stocksIntervalMinutes || 60)} min (${key})`);
+    }
+    if (ymSettings.importOrders && !bag.ymOrdersTimer) {
+      bag.ymOrdersTimer = setInterval(runYmJob('orders', () => pollYandexMarketOrders()), Math.max(1, ymSettings.ordersIntervalMinutes || 15) * 60 * 1000);
+      console.log(`[Worker] YandexMarket orders import scheduled every ${Math.max(1, ymSettings.ordersIntervalMinutes || 15)} min (${key})`);
+    } else if (!ymSettings.importOrders && bag.ymOrdersTimer) {
+      clearInterval(bag.ymOrdersTimer);
+      bag.ymOrdersTimer = undefined;
+    }
+  } else {
+    if (bag.ymPricesTimer) { clearInterval(bag.ymPricesTimer); bag.ymPricesTimer = undefined; }
+    if (bag.ymStocksTimer) { clearInterval(bag.ymStocksTimer); bag.ymStocksTimer = undefined; }
+    if (bag.ymOrdersTimer) { clearInterval(bag.ymOrdersTimer); bag.ymOrdersTimer = undefined; }
   }
 
   // --- WB Seller sync: три независимые задачи (товары, цены, остатки) по своим расписаниям ---
