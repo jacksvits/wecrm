@@ -242,7 +242,7 @@ return (
             <div style={{ fontSize: 16, fontWeight: 600, minWidth: 140, textAlign: 'center' }}>{MONTH_NAMES[month - 1]} {year}</div>
             <button style={ghostBtn} onClick={() => shiftMonth(1)}>›</button>
             <button style={{ ...ghostBtn, fontSize: 13 }} onClick={() => { const n = new Date(); setYear(n.getFullYear()); setMonth(n.getMonth() + 1); }}>Сегодня</button>
-            <button style={{ ...ghostBtn, fontSize: 13 }} onClick={() => setMode('brigades')}>По бригадам</button>
+            <button style={{ ...ghostBtn, fontSize: 13 }} onClick={() => setMode('brigades')}>По исполнителям</button>
             {loading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Загрузка...</span>}
           </div>
           <CalendarMonth year={year} month={month} onDayClick={openDay} compact={isMobile} renderDay={renderDay} />

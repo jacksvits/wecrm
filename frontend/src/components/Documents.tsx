@@ -176,7 +176,7 @@ export default function Documents() {
   const PAGE_SIZE = 50;
   const [grouping, setGrouping] = useState<'default' | 'month' | 'counterparty'>('default');
   // Вкладки страницы: документы 1C и витрина CRM (заказы/резервы с документами)
-  const [docTab, setDocTab] = useState<'onec' | 'vitrina'>('onec');
+  const [docTab, setDocTab] = useState<'onec' | 'orders' | 'reserves' | 'inventory' | 'ozon'>('onec');
   const [pageOffset, setPageOffset] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
@@ -268,7 +268,7 @@ export default function Documents() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid var(--border-color)' }}>
-          {([['onec', '1C'], ['vitrina', 'Витрина']] as const).map(([k, label]) => (
+          {([['onec', '1C'], ['orders', 'Заказы'], ['reserves', 'Резервы'], ['inventory', 'Инвентаризация'], ['ozon', 'Озон']] as const).map(([k, label]) => (
             <button key={k} onClick={() => setDocTab(k)} style={{
               padding: '8px 18px', fontSize: 14, fontWeight: docTab === k ? 600 : 500,
               color: docTab === k ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -444,101 +444,218 @@ export default function Documents() {
         </div>
       </div>
       </>)}
-      {docTab === 'vitrina' && <VitrinaTab />}
+      {docTab === 'orders' && <OrdersTab onBack={() => setDocTab('onec')} />}
+      {docTab === 'reserves' && <ReservesTab onBack={() => setDocTab('onec')} />}
+      {docTab === 'inventory' && <InventoryTab onBack={() => setDocTab('onec')} />}
+      {docTab === 'ozon' && <OzonTab onBack={() => setDocTab('onec')} />}
     </div>
   );
 }
 
+// Общая шапка вкладок: кнопка «Назад» (к документам 1C) + заголовок.
+function TabShell({ title, onBack, children }: { title: string; onBack: () => void; children?: any }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+        <button onClick={onBack} style={{ padding: '6px 14px', fontSize: 13, borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer' }}>← Назад</button>
+        <h2 style={{ fontSize: 16, margin: 0 }}>{title}</h2>
+      </div>
+      {children}
+    </div>
+  );
+}
 
-// Вкладка «Витрина»: заказы и резервы CRM с формированием документов (накладная/счёт/АВР/УПД/ПКО).
-function VitrinaTab() {
-  const [sales, setSales] = useState<any[]>([]);
-  const [reservations, setReservations] = useState<any[]>([]);
+const docBtn: any = { padding: '4px 8px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer' };
+const docTh: any = { padding: '8px 10px', textAlign: 'left', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' };
+const docTd: any = { padding: '8px 10px', fontSize: 13, borderBottom: '1px solid var(--border-color)' };
+const docSum = (items: any[]) => (items || []).reduce((a: number, it: any) => a + Number(it.sum ?? ((Number(it.qty) * Number(it.price)) || 0)), 0);
+const docDate = (x: string) => (x ? new Date(x).toLocaleDateString('ru-RU') : '—');
+
+// Заказы витрины (продажи CRM) с документами: накладная/АВР/УПД/ПКО
+function OrdersTab({ onBack }: { onBack: () => void }) {
+  const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  useEffect(() => {
+    (async () => {
+      try { const s: any = await api.sales.list(); setItems(Array.isArray(s) ? s : s?.items || []); }
+      catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
+      finally { setLoading(false); }
+    })();
+  }, []);
+  return (
+    <TabShell title="Заказы" onBack={onBack}>
+      {loading ? <div style={{ padding: 30, color: 'var(--text-muted)' }}>Загрузка...</div>
+        : err ? <div style={{ padding: 30, color: '#c0392b' }}>{err}</div>
+        : items.length === 0 ? <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Нет заказов</div>
+        : (
+        <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Сумма</th><th style={docTh}>Документы</th></tr></thead>
+          <tbody>
+            {items.map((s: any) => (
+              <tr key={s.id}>
+                <td style={docTd}>#{s.number}</td>
+                <td style={docTd}>{docDate(s.createdAt)}</td>
+                <td style={docTd}>{s.contact?.name || s.contactName || '—'}</td>
+                <td style={docTd}>{docSum(s.items).toFixed(2)} ₽</td>
+                <td style={{ ...docTd, whiteSpace: 'nowrap' }}>
+                  <button style={docBtn} onClick={() => api.sales.downloadPdf(s.id, Number(s.number))}>Накладная</button>{' '}
+                  <button style={docBtn} onClick={() => api.sales.aktPdf(s.id, String(s.number))}>АВР</button>{' '}
+                  <button style={docBtn} onClick={() => api.sales.updPdf(s.id, String(s.number))}>УПД</button>{' '}
+                  <button style={docBtn} onClick={() => api.sales.pkoPdf(s.id, String(s.number))}>ПКО</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      )}
+    </TabShell>
+  );
+}
 
+// Резервы склада с документами: счёт/АВР/УПД
+function ReservesTab({ onBack }: { onBack: () => void }) {
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    (async () => {
+      try { const r: any = await api.reservations.list(); setItems(Array.isArray(r) ? r : r?.items || []); }
+      catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
+      finally { setLoading(false); }
+    })();
+  }, []);
+  return (
+    <TabShell title="Резервы" onBack={onBack}>
+      {loading ? <div style={{ padding: 30, color: 'var(--text-muted)' }}>Загрузка...</div>
+        : err ? <div style={{ padding: 30, color: '#c0392b' }}>{err}</div>
+        : items.length === 0 ? <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Нет резервов</div>
+        : (
+        <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Сумма</th><th style={docTh}>Документы</th></tr></thead>
+          <tbody>
+            {items.map((r: any) => (
+              <tr key={r.id}>
+                <td style={docTd}>#{r.number}</td>
+                <td style={docTd}>{docDate(r.createdAt)}</td>
+                <td style={docTd}>{r.contact?.name || r.contactName || '—'}</td>
+                <td style={docTd}>{docSum(r.items).toFixed(2)} ₽</td>
+                <td style={{ ...docTd, whiteSpace: 'nowrap' }}>
+                  <button style={docBtn} onClick={() => api.reservations.downloadPdf(r.id, Number(r.number))}>Счёт</button>{' '}
+                  <button style={docBtn} onClick={() => api.reservations.aktPdf(r.id, String(r.number))}>АВР</button>{' '}
+                  <button style={docBtn} onClick={() => api.reservations.updPdf(r.id, String(r.number))}>УПД</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      )}
+    </TabShell>
+  );
+}
+
+// Инвентаризация: движения товаров за период (продажи/производство) — база для пересчёта
+function InventoryTab({ onBack }: { onBack: () => void }) {
+  const now = new Date();
+  const [from, setFrom] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`);
+  const [to, setTo] = useState(now.toISOString().slice(0, 10));
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+  const load = async () => {
+    setLoading(true); setErr('');
+    try { setData(await api.products.inventory(from, to)); }
+    catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void load(); }, []);
+  const items: any[] = data?.items || [];
+  return (
+    <TabShell title="Инвентаризация" onBack={onBack}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Период:</span>
+        <input type="date" value={from} onChange={e => setFrom(e.target.value)} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+        <span>—</span>
+        <input type="date" value={to} onChange={e => setTo(e.target.value)} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+        <button onClick={load} style={docBtn}>Показать</button>
+        {loading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Загрузка...</span>}
+      </div>
+      {err && <div style={{ padding: 20, color: '#c0392b' }}>{err}</div>}
+      {data?.totals && (
+        <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 }}>
+          Продано: <b>{data.totals.sale?.qty ?? 0}</b> шт на <b>{(data.totals.sale?.sum ?? 0).toFixed(2)} ₽</b>
+          {' · '}Производство: <b>{data.totals.production?.qty ?? 0}</b> шт на <b>{(data.totals.production?.sum ?? 0).toFixed(2)} ₽</b>
+        </div>
+      )}
+      {items.length > 0 && (
+        <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr><th style={docTh}>Товар</th><th style={docTh}>Артикул</th><th style={docTh}>Продано (шт)</th><th style={docTh}>Сумма продаж</th></tr></thead>
+          <tbody>
+            {items.map((it: any, i: number) => (
+              <tr key={it.productId || i}>
+                <td style={docTd}>{it.name || it.productName || it.title || '—'}</td>
+                <td style={docTd}>{it.article || it.sku || '—'}</td>
+                <td style={docTd}>{it.sale?.qty ?? it.qty ?? 0}</td>
+                <td style={docTd}>{Number(it.sale?.sum ?? it.sum ?? 0).toFixed(2)} ₽</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      )}
+    </TabShell>
+  );
+}
+
+const OZON_STATUS: Record<string, string> = {
+  awaiting_registration: 'Ожидает регистрации', awaiting_confirm: 'Ожидает подтверждения', assembling: 'Сборка',
+  awaiting_packaging: 'Ожидает упаковки', awaiting_delivering: 'Ожидает отгрузки', delivering: 'Едет к клиенту',
+  delivered: 'Доставлен', cancelled: 'Отменён',
+};
+
+// Заказы из кабинета OZON (только просмотр)
+function OzonTab({ onBack }: { onBack: () => void }) {
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   useEffect(() => {
     (async () => {
       try {
-        const [s, r] = await Promise.all([api.sales.list(), api.reservations.list()]);
-        setSales(Array.isArray(s) ? s : s?.items || []);
-        setReservations(Array.isArray(r) ? r : r?.items || []);
-      } catch (e: any) {
-        setErr(e.message || 'Ошибка загрузки');
-      } finally {
-        setLoading(false);
-      }
+        const d: any = await api.ozonPlugin.postings(90);
+        setItems(d?.postings || d?.items || (Array.isArray(d) ? d : []));
+      } catch (e: any) { setErr(e.message || 'Ошибка загрузки заказов OZON (проверьте ключи в настройках плагина)'); }
+      finally { setLoading(false); }
     })();
   }, []);
-
-  const sum = (items: any[]) => (items || []).reduce((a: number, it: any) => a + Number(it.sum ?? ((Number(it.qty) * Number(it.price)) || 0)), 0);
-  const btn: any = { padding: '4px 8px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer' };
-  const th: any = { padding: '8px 10px', textAlign: 'left', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' };
-  const td: any = { padding: '8px 10px', fontSize: 13, borderBottom: '1px solid var(--border-color)' };
-  const fmtDate = (d: string) => (d ? new Date(d).toLocaleDateString('ru-RU') : '—');
-
-  if (loading) return <div style={{ padding: 30, color: 'var(--text-muted)' }}>Загрузка...</div>;
-  if (err) return <div style={{ padding: 30, color: '#c0392b' }}>{err}</div>;
-
   return (
-    <div>
-      <h2 style={{ fontSize: 16, margin: '0 0 12px' }}>Заказы</h2>
-      {sales.length === 0 ? (
-        <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Нет заказов</div>
-      ) : (
-        <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 28 }}>
-          <thead><tr>
-            <th style={th}>№</th><th style={th}>Дата</th><th style={th}>Контрагент</th><th style={th}>Сумма</th><th style={th}>Документы</th>
-          </tr></thead>
-          <tbody>
-            {sales.map((s: any) => (
-              <tr key={s.id}>
-                <td style={td}>#{s.number}</td>
-                <td style={td}>{fmtDate(s.createdAt)}</td>
-                <td style={td}>{s.contact?.name || s.contactName || '—'}</td>
-                <td style={td}>{sum(s.items).toFixed(2)} ₽</td>
-                <td style={{ ...td, whiteSpace: 'nowrap' }}>
-                  <button style={btn} onClick={() => api.sales.downloadPdf(s.id, Number(s.number))}>Накладная</button>{' '}
-                  <button style={btn} onClick={() => api.sales.aktPdf(s.id, String(s.number))}>АВР</button>{' '}
-                  <button style={btn} onClick={() => api.sales.updPdf(s.id, String(s.number))}>УПД</button>{' '}
-                  <button style={btn} onClick={() => api.sales.pkoPdf(s.id, String(s.number))}>ПКО</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
-      )}
-
-      <h2 style={{ fontSize: 16, margin: '0 0 12px' }}>Резервы</h2>
-      {reservations.length === 0 ? (
-        <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Нет резервов</div>
-      ) : (
+    <TabShell title="Заказы OZON" onBack={onBack}>
+      {loading ? <div style={{ padding: 30, color: 'var(--text-muted)' }}>Загрузка...</div>
+        : err ? <div style={{ padding: 30, color: '#c0392b' }}>{err}</div>
+        : items.length === 0 ? <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Заказов за период нет</div>
+        : (
         <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr>
-            <th style={th}>№</th><th style={th}>Дата</th><th style={th}>Контрагент</th><th style={th}>Сумма</th><th style={th}>Документы</th>
-          </tr></thead>
+          <thead><tr><th style={docTh}>Отправление</th><th style={docTh}>Заказ</th><th style={docTh}>Дата</th><th style={docTh}>Статус</th><th style={docTh}>Товары</th><th style={docTh}>Сумма</th></tr></thead>
           <tbody>
-            {reservations.map((r: any) => (
-              <tr key={r.id}>
-                <td style={td}>#{r.number}</td>
-                <td style={td}>{fmtDate(r.createdAt)}</td>
-                <td style={td}>{r.contact?.name || r.contactName || '—'}</td>
-                <td style={td}>{sum(r.items).toFixed(2)} ₽</td>
-                <td style={{ ...td, whiteSpace: 'nowrap' }}>
-                  <button style={btn} onClick={() => api.reservations.downloadPdf(r.id, Number(r.number))}>Счёт</button>{' '}
-                  <button style={btn} onClick={() => api.reservations.aktPdf(r.id, String(r.number))}>АВР</button>{' '}
-                  <button style={btn} onClick={() => api.reservations.updPdf(r.id, String(r.number))}>УПД</button>
-                </td>
+            {items.map((p: any) => (
+              <tr key={p.posting_number}>
+                <td style={docTd}>{p.posting_number}</td>
+                <td style={docTd}>{p.order_number || '—'}</td>
+                <td style={docTd}>{docDate(p.created_at)}</td>
+                <td style={docTd}>{OZON_STATUS[p.status] || p.status}</td>
+                <td style={docTd}>{(p.products || []).map((x: any) => `${x.name}${x.quantity > 1 ? ` ×${x.quantity}` : ''}`).join('; ')}</td>
+                <td style={docTd}>{(p.products || []).reduce((a: number, x: any) => a + Number(x.price || 0) * Number(x.quantity || 0), 0).toFixed(2)} ₽</td>
               </tr>
             ))}
           </tbody>
         </table>
         </div>
       )}
-    </div>
+    </TabShell>
   );
 }
-
