@@ -78,7 +78,13 @@ for i in $(seq 1 90); do
   if [ "$i" = "90" ]; then echo "ERROR: $TARGET backend not healthy — traffic NOT switched, $ACTIVE работает"; exit 1; fi
   sleep 2
 done
-curl -fsS "http://127.0.0.1:$T_FE_PORT/" >/dev/null || { echo "ERROR: frontend $TARGET not responding — abort"; exit 1; }
+# Frontend стартует не мгновенно: entrypoint копирует dist в общий том fe-dist (до ~1 мин)
+echo "Waiting for $TARGET frontend..."
+for i in $(seq 1 60); do
+  if curl -fsS "http://127.0.0.1:$T_FE_PORT/" >/dev/null 2>&1; then echo "Frontend responding"; break; fi
+  if [ "$i" = "60" ]; then echo "ERROR: frontend $TARGET not responding — abort (traffic NOT switched)"; exit 1; fi
+  sleep 2
+done
 
 # --- 6. Переключение трафика: upstreams + graceful reload ---
 echo "Switching traffic to $TARGET..."
