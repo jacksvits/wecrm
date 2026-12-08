@@ -185,31 +185,41 @@ export function Notifications({ inRow = false }: { inRow?: boolean }) {
               Нет уведомлений
             </div>
           ) : (
-            items.map(n => (
-              <div
-                key={n.id}
-                onClick={() => {
-                  if (!n.readAt) markRead(n.id);
-                  if (n.url) window.location.href = n.url;
-                }}
-                style={{
-                  padding: '12px 18px',
-                  borderBottom: '1px solid var(--border-color)',
-                  cursor: 'pointer',
-                  background: n.readAt ? 'transparent' : 'var(--bg-hover)',
-                  transition: 'background 0.15s',
-                }}
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = n.readAt ? 'transparent' : 'var(--bg-hover)'; }}
-              >
-                <div style={{ fontWeight: n.readAt ? 400 : 600, fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.4 }}>{n.title}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.4 }}>{n.body}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>{new Date(n.createdAt).toLocaleString('ru')}</div>
-              </div>
-            ))
+            items.map(n => <NotificationRow key={n.id} n={n} markRead={markRead} />)
           )}
+          <button
+            onClick={() => { setOpen(false); window.location.href = '/notifications'; }}
+            style={{ display: 'block', width: '100%', padding: '12px 18px', background: 'var(--bg-card)', border: 'none', borderTop: '1px solid var(--border-color)', color: '#007AFF', fontSize: 13, fontWeight: 500, cursor: 'pointer', textAlign: 'center' }}
+          >
+            Все уведомления →
+          </button>
         </div>
       )}
     </>
+  );
+}
+
+// Строка уведомления: общая для выпадашки колокольчика и страницы-центра (/notifications).
+export function NotificationRow({ n, markRead }: { n: any; markRead: (id: string) => void }) {
+  return (
+    <div
+      onClick={() => {
+        if (!n.readAt) markRead(n.id);
+        if (n.url) window.location.href = n.url;
+      }}
+      style={{
+        padding: '12px 18px',
+        borderBottom: '1px solid var(--border-color)',
+        cursor: 'pointer',
+        background: n.readAt ? 'transparent' : 'var(--bg-hover)',
+        transition: 'background 0.15s',
+      }}
+      onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'; }}
+      onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = n.readAt ? 'transparent' : 'var(--bg-hover)'; }}
+    >
+      <div style={{ fontWeight: n.readAt ? 400 : 600, fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.4 }}>{n.title}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.4 }}>{n.body}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>{new Date(n.createdAt).toLocaleString('ru')}</div>
+    </div>
   );
 }
