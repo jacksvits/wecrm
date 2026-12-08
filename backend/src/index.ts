@@ -375,8 +375,15 @@ setupPushWs(server);
 setupCallsWs(server);
 
 // Фоновые циклы платформы: Telegram-поллер и планировщик напоминаний
-// работают отдельно для главной организации и каждого активного tenant'а
-runTenantLoops();
+// работают отдельно для главной организации и каждого активного tenant'а.
+// В режиме standby (blue-green деплой, STANDBY_MODE=1) циклы не запускаются:
+// standby-реплика обслуживает только healthcheck и не дублирует поллеры
+// и синхронизации активной пары (иначе дубли писем и гонки за offset).
+if (process.env.STANDBY_MODE === '1') {
+  console.log('[Standby] STANDBY_MODE=1 — фоновые циклы (Telegram-поллер, напоминания, tenant-синхронизации) не запускаются');
+} else {
+  runTenantLoops();
+}
 
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

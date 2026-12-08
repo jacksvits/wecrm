@@ -13,6 +13,11 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+    networks:
+      default: {}
+      shared:
+        aliases:
+          - db
 
   # Архив новостей старого сайта. Порт доступен только на localhost;
   # для удалённого подключения используется SSH-туннель.
@@ -35,6 +40,11 @@ services:
       retries: 20
       start_period: 30s
     restart: unless-stopped
+    networks:
+      default: {}
+      shared:
+        aliases:
+          - old-site-db
 
   backend:
     build: ./backend
@@ -57,6 +67,8 @@ services:
       VAPID_SUBJECT: mailto:admin@welans.cc
       PORT: 4000
       NODE_ENV: production
+      # Blue-green: 1 = standby-реплика (без фоновых циклов tenant-loop)
+      STANDBY_MODE: ${TARGET_STANDBY:-0}
       NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
       VK_CLIENT_ID: "54736647"
       VK_CLIENT_SECRET: ${VK_CLIENT_SECRET:?VK_CLIENT_SECRET is required}
@@ -166,6 +178,8 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?VAPID_PRIVATE_KEY is required}
       VAPID_SUBJECT: mailto:admin@welans.cc
       NODE_ENV: production
+      # Blue-green: 1 = standby-реплика (без фоновых циклов tenant-loop)
+      STANDBY_MODE: ${TARGET_STANDBY:-0}
       NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
       OLD_SITE_DB_HOST: old-site-db
       OLD_SITE_DB_PORT: "3306"
@@ -222,6 +236,11 @@ services:
     # в образе ENTRYPOINT=sing-box, поэтому обёртку запускаем через entrypoint
     entrypoint: ["/bin/sh", "/etc/sing-box/run.sh"]
     restart: unless-stopped
+    networks:
+      default: {}
+      shared:
+        aliases:
+          - vpn
     volumes:
       - ./vpn/sing-box:/etc/sing-box:ro
 
@@ -246,6 +265,11 @@ services:
     expose:
       - "8557"
     restart: unless-stopped
+    networks:
+      default: {}
+      shared:
+        aliases:
+          - hikvision
 
   # Сервис плагина «Камеры Tapo» (TP-Link): облако TP-Link (логин/пароль TP-Link
   # ID), сопоставление камер с LAN сервера по MAC (ARP) и RTSP-потоки -> fMP4
@@ -278,4 +302,12 @@ volumes:
   pgdata:
   fe-dist:
   old_site_mysql:
+
+# Общая сеть blue-green деплоя: сюда подключены db/old-site-db/vpn/hikvision
+# (aliases) и пары backend/frontend из docker-compose.green.yml.
+# Создаётся deploy.sh, если отсутствует: docker network create wecrm-shared
+networks:
+  shared:
+    name: wecrm-shared
+    external: true
 
