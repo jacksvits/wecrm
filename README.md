@@ -23,6 +23,8 @@
 - [Возможности](#возможности)
 - [Стек технологий](#стек-технологий)
 - [Архитектура](#архитектура)
+- [Деплой без простоя (blue-green)](#деплой-без-простоя-blue-green)
+- [Staging-окружение](#staging-окружение)
 - [Быстрый старт](#быстрый-старт)
 - [Модули](#модули)
   - [Дашборд](#-дашборд)
@@ -102,9 +104,10 @@
 - **HTTP Client:** Native fetch
 
 ### Инфраструктура
-- **Containerization:** Docker + Docker Compose
-- **Web Server:** Nginx (для фронтенда)
-- **File Storage:** NFSv4 (NAS/Synology) — физическое хранение вложений
+- **Containerization:** Docker + Docker Compose (blue-green: два изолированных окружения)
+- **Edge / TLS:** HAProxy (443, SNI, wildcard-сертификат) → хостовый Nginx
+- **Web Server:** Nginx (хостовый: upstreams, SSL, proxy) + контейнерный (фронтенд)
+- **File Storage:** NFSv4 (NAS/Synology) — физическое хранение вложений, бэкапы
 - **OS:** Ubuntu 24.04 LTS (рекомендуется)
 
 ---
@@ -112,35 +115,46 @@
 ## Архитектура
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         Клиент (браузер)                        │
-│              React 18 + Vite + TypeScript                       │
-└────────────────────────────┬────────────────────────────────────┘
+                        Клиент (браузер / PWA)
+              React 18 + Vite + TypeScript
                              │ HTTPS
 ┌────────────────────────────▼────────────────────────────────────┐
-│                         Nginx (порт 80)                         │
-│  • index.html (SPA)  • /uploads/ (static)  • /api/ (proxy)    │
+│   HAProxy :443 (SNI, TLS-терминация, HTTP/2)                   │
 └────────────────────────────┬────────────────────────────────────┘
-                             │
-        ┌────────────────────┼────────────────────┐
-        │                    │                    │
-┌───────▼────────┐  ┌───────▼────────┐  ┌──────▼──────────┐
-│   Frontend     │  │    Backend     │  │  Email Worker     │
-│   (Nginx)      │  │   (Express)    │  │   (IMAP)          │
-│   порт 80      │  │   порт 4000    │  │   (фоновый)       │
-└────────────────┘  └───────┬────────┘  └───────────────────┘
-                            │
-                    ┌───────▼────────┐
-                    │   PostgreSQL   │
-                    │    (порт       │
-                    │     5432)      │
-                    └───────┬────────┘
-                            │
-                    ┌───────▼────────┐
-                    │   NFSv4 NAS    │
-                    │ /volume2/NFS/  │
-                    │    wecrm/      │
-                    └────────────────┘
+                             │ proxy_protocol
+┌────────────────────────────▼────────────────────────────────────┐
+│   Хостовый Nginx :10443                                         │
+│   upstreams: wecrm_frontend / wecrm_backend                     │
+│   (файл /etc/nginx/conf.d/wecrm-upstreams.conf                  │
+│    перезаписывается deploy.sh — переключение пары = reload)     │
+└──────────┬───────────────────────────────────────┬─────────────┘
+           │ активная пара (blue или green)        │ dev.welans.cc
+   ┌───────▼────────┐                      ┌───────▼────────┐
+   │  frontend :80  │  /api/ → backend    │  staging-пара  │
+   │  (конт. Nginx) │                     │  :3010 / :4010 │
+   └───────┬────────┘                     └───────┬────────┘
+           │ docker-DNS «backend»                  │ своя БД
+   ┌───────▼────────┐                     ┌────────▼───────┐
+   │  backend :4000 │── prisma migrate ──▶│ PostgreSQL 16  │
+   │  Express + WS  │                     │  (тенанты:     │
+   └───────┬────────┘                     │  wecrm_t_*)    │
+           │                              └────────────────┘
+   docker-сеть wecrm-shared (aliases: db, old-site-db, vpn, hikvision)
+           │
+  ┌────────┼─────────────┬──────────────┬─────────────┐
+  ▼        ▼             ▼              ▼             ▼
+┌─────┐ ┌──────────┐ ┌────────┐ ┌────────────┐ ┌────────────┐
+│ db  │ │old-site- │ │  vpn   │ │ hikvision  │ │ email-     │
+│ PG16│ │db (MySQL)│ │sing-box│ │  плагин    │ │ worker     │
+└─────┘ └──────────┘ └────────┘ └────────────┘ └────────────┘
+           │
+   ┌───────▼────────┐
+   │   NFSv4 NAS    │ /volume2/NFS/wecrm — вложения, бэкапы БД
+   └────────────────┘
+
+Вторая (неактивная) пара backend+frontend поднимается в соседнем
+compose-проекте (blue: порты 3000/4000, green: 3002/4002) и ждёт
+переключения upstreams — деплой происходит без простоя.
 ```
 
 ---
@@ -186,6 +200,81 @@ docker compose exec backend npx prisma db seed
 | Email | Пароль | Роль |
 |-------|--------|------|
 | `admin@wecrm.local` | `admin123` | Администратор |
+
+---
+
+## Деплой без простоя (blue-green)
+
+Продакшен обновляется без остановки для пользователей: рядом с активной парой
+контейнеров поднимается вторая, миграции применяются заранее, трафик
+переключается перезаписью nginx-upstreams с graceful reload. SSE и WebSocket
+клиенты переподключаются автоматически.
+
+```bash
+./deploy.sh     # деплой без простоя (blue <-> green)
+./rollback.sh   # мгновенный откат на предыдущую пару
+cat .active-pair  # какая пара сейчас активна (blue|green)
+```
+
+**Что делает `deploy.sh` (по шагам):**
+
+1. Бэкап всех БД на NFS (`backup.sh`) + синхронизация вложений
+2. Проверка миграций на совместимость (expand-contract, см. ниже)
+3. Обновление кода из git (reset --hard origin/master)
+4. Сборка неактивной пары образов
+5. Standby-старт пары: миграции применяются, но фоновые циклы
+   (Telegram-поллер, напоминания, tenant-синхронизации) **выключены**
+   (`STANDBY_MODE=1`) — иначе две копии продублировали бы обработку
+6. Healthcheck бэкенда (`/api/health`) и фронтенда
+7. Переключение upstreams → graceful reload nginx (простоя нет)
+8. Активация пары (циклы включаются), grace-период 20 с
+9. Остановка старой пары — она сохраняется для мгновенного отката
+10. Обновление email-worker на образ новой пары
+
+**Правило миграций (expand-contract).** Миграции применяются до переключения,
+поэтому новая схема БД должна быть совместима ещё и со старой версией кода.
+`scripts/check-migrations.sh` блокирует деплой, если в новых миграциях есть
+`DROP` / `RENAME` / смена типа колонки / `TRUNCATE`. Правильная последовательность:
+релиз N — код, совместимый со старой и новой схемой + additive-миграции;
+релиз N+1 — удаление/переименование старого. Осознанный обход guard'а:
+`DEPLOY_FORCE=1 ./deploy.sh`.
+
+**Технические детали:**
+
+| Пара | Проект | Frontend | Backend | Образы |
+|------|--------|----------|---------|--------|
+| blue | `wecrm` (docker-compose.yml) | 127.0.0.1:3000 | 127.0.0.1:4000 | `wecrm-backend:latest`, `wecrm-frontend:multitenant` |
+| green | `wecrm-green` (docker-compose.green.yml) | 127.0.0.1:3002 | 127.0.0.1:4002 | `wecrm-backend:green`, `wecrm-frontend:green` |
+
+- Общая внешняя сеть `wecrm-shared`: сервисы БД, old-site-db, vpn и hikvision
+  подключены к ней с aliases — вторая пара резолвит их по именам без дублирования.
+- Файл `/etc/nginx/conf.d/wecrm-upstreams.conf` управляется **только**
+  deploy.sh / rollback.sh (репозиторная копия — `nginx/host/wecrm-upstreams.conf`).
+- Старый сценарий полного рестарта сохранён как `deploy-legacy.sh`
+  (всех хватает только при крайней необходимости — будет простой).
+
+---
+
+## Staging-окружение
+
+Отдельная копия CRM для проверки правок до продакшена:
+**https://dev.welans.cc** (basic auth), compose-проект `wecrm-staging`
+(`docker-compose.staging.yml`) — фронтенд `:3010`, бэкенд `:4010`, собственная
+база PostgreSQL, NFS-маунты read-only (staging не пишет в прод-данные),
+фоновые циклы выключены (`STANDBY_MODE=1`).
+
+БД staging наполняется восстановлением из свежего бэкапа прода:
+
+```bash
+docker compose -f docker-compose.staging.yml up -d --build
+docker exec wecrm-staging-db-1 psql -U crm -d wecrm   -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO crm;"
+zcat /mnt/nfs/wecrm-uploads/backup/download/wecrm_backup_*.sql.gz   | docker exec -i wecrm-staging-db-1 psql -U crm -d wecrm
+docker compose -f docker-compose.staging.yml up -d backend
+```
+
+> Цепочка миграций с нуля на пустой БД не воспроизводится (историческое
+> расхождение ранних миграций) — на продакшен это не влияет; новые тенанты
+> создаются через `backend/prisma/tenant-baseline.sql`.
 
 ---
 
@@ -585,6 +674,16 @@ docker compose exec backend npx prisma db seed
 # Резервное копирование
 /home/crm/wecrm/backup.sh
 
+# Деплой без простоя / откат (blue-green)
+./deploy.sh
+./rollback.sh
+
+# Staging (dev.welans.cc)
+docker compose -f docker-compose.staging.yml up -d --build
+
+# Проверка миграций (expand-contract guard)
+./scripts/check-migrations.sh
+
 # Остановка
 docker compose down
 
@@ -642,10 +741,21 @@ wecrm/
 │   ├── nginx.conf
 │   ├── Dockerfile
 │   └── package.json
-├── docker-compose.yml          # Docker Compose конфиг
-├── backup.sh                   # Скрипт резервного копирования
-├── deploy.sh                   # Скрипт деплоя
+├── docker-compose.yml          # Основной Compose конфиг (blue-пара + инфраструктура)
+├── docker-compose.green.yml    # Green-пара для blue-green деплоя
+├── docker-compose.staging.yml  # Staging-окружение (dev.welans.cc)
+├── nginx/host/                 # Репозиторные копии конфигов хостового Nginx
+├── backup.sh                   # Резервное копирование всех БД на NFS
+├── deploy.sh                   # Деплой без простоя (blue-green)
+├── rollback.sh                 # Мгновенный откат на предыдущую пару
+├── deploy-legacy.sh            # Старый сценарий деплоя (полный рестарт, с простоем)
 ├── fix-502.sh                  # Скрипт восстановления
+├── scripts/
+│   ├── check-migrations.sh     # Expand-contract guard для миграций
+│   ├── gen-tenant-baseline.sql.sh # Генерация baseline-схемы новых тенантов
+│   ├── docker-cleanup.sh       # Очистка Docker
+│   ├── disk-report.sh          # Отчёт по диску
+│   └── file-sizes.sh           # Крупнейшие файлы проекта
 └── README.md                   # Документация
 ```
 
