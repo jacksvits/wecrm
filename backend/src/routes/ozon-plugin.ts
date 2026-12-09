@@ -161,28 +161,58 @@ router.post('/postings/:postingNumber/ship', authMiddleware, async (req, res) =>
 });
 
 // Единый роут действий со статусом отправления — полная обработка заказа без Seller-кабинета.
-// v4-эндпоинты первыми, v2 — запасные: после миграции OZON часть v2-методов отдаёт 404.
-const OZON_ACTION_ENDPOINTS: Record<string, string[]> = {
-  ship: ['/v4/posting/fbs/ship', '/v2/posting/fbs/ship'],
-  confirm: ['/v4/posting/fbs/confirm', '/v2/posting/fbs/awaiting-confirm'],
-  assemble: ['/v4/posting/fbs/assemble', '/v2/posting/fbs/assembling'],
-  cancel: ['/v4/posting/fbs/cancel'],
-};
+// Схемы v4 (актуальные после миграции OZON) перебираются в порядке вероятности;
+// ответ OZON с деталями валидации пробрасывается в ошибку.
 router.post('/postings/:postingNumber/action', authMiddleware, async (req, res) => {
   try {
     const action = String(req.body?.action || '');
-    const candidates = OZON_ACTION_ENDPOINTS[action];
+    const pn = req.params.postingNumber;
+
+    if (action === 'ship') {
+      // v4 ship: нужны sku и количество товаров отправления — берём из свежего списка v4
+      const postings = await fetchOzonPostings(7);
+      const posting = postings.find((x: any) => x.posting_number === pn);
+      if (!posting) return res.status(404).json({ error: 'Отправление не найдено в OZON за последние 7 дней' });
+      const products = (posting.products || [])
+        .filter((x: any) => Number(x.sku) > 0)
+        .map((x: any) => ({ sku: Number(x.sku), quantity: Math.max(1, Number(x.quantity) || 1) }));
+      if (!products.length) return res.status(502).json({ error: 'OZON не вернул sku товаров отправления — перевод к отгрузке невозможен' });
+      // Варианты схемы FbsPostingShipV3Request (валидация OZON раскрыта пошагово: packages -> posting_number -> products)
+      const shipBodies = [
+        { posting_number: pn, packages: [{ products }] },
+        { posting_number: pn, packages: [{ items: products }] },
+        { packages: [{ posting_number: pn, products }] },
+        { packages: [{ posting_number: pn, items: products }] },
+      ];
+      let lastErr = '';
+      for (const body of shipBodies) {
+        try {
+          const r = await ozonApiJson('/v4/posting/fbs/ship', 'POST', body);
+          return res.json({ ok: r?.result !== false });
+        } catch (e: any) {
+          lastErr = e.message || String(e);
+          if (!/INVALID_ARGUMENT|invalid FbsPostingShip/i.test(lastErr)) break; // не схема — сразу отдать ошибку
+        }
+      }
+      return res.status(502).json({ error: lastErr || 'OZON не выполнил перевод к отгрузке' });
+    }
+
+    const ACTION_ENDPOINTS: Record<string, string[]> = {
+      confirm: ['/v4/posting/fbs/confirm', '/v2/posting/fbs/awaiting-confirm'],
+      assemble: ['/v4/posting/fbs/assemble', '/v2/posting/fbs/assembling'],
+      cancel: ['/v4/posting/fbs/cancel', '/v2/posting/fbs/cancel'],
+    };
+    const candidates = ACTION_ENDPOINTS[action];
     if (!candidates) return res.status(400).json({ error: 'Неизвестное действие' });
     let lastErr = '';
     for (const path of candidates) {
       try {
-        const r = await ozonApiJson(path, 'POST', { posting_number: req.params.postingNumber });
+        const r = await ozonApiJson(path, 'POST', { posting_number: pn });
         return res.json({ ok: r?.result !== false });
       } catch (e: any) {
         lastErr = e.message || String(e);
       }
     }
-    // Все кандидаты отклонены — отдаём последний ответ OZON (в нём код и причина, а не голый 404)
     res.status(502).json({ error: lastErr || 'OZON не выполнил действие' });
   } catch (e: any) {
     res.status(502).json({ error: e.message || 'Не удалось выполнить действие' });
@@ -197,39 +227,68 @@ router.get('/postings/:postingNumber/label', authMiddleware, async (req, res) =>
     res.setHeader('Content-Disposition', `inline; filename="label-${pn}.pdf"`);
     res.send(buffer);
   };
+  const diagnostics: string[] = [];
   try {
-    // 1. Синхронная печать этикетки (v4 — актуальный flow, v2 — запасной для старых кабинетов)
-    let lastErr = '';
-    for (const path of ['/v4/posting/fbs/package-label', '/v2/posting/fbs/package-label']) {
+    // 1. Задача генерации этикетки v3 (актуальный flow после миграции OZON 2026).
+    //    Ответ без обёртки: {tasks:[{task_id, task_type}]} — парсим все известные формы.
+    const created = await ozonApiJson('/v3/posting/fbs/package-label/create', 'POST', { posting_numbers: [pn] });
+    const taskId = created?.result?.task_id ?? created?.result?.taskId
+      ?? created?.tasks?.[0]?.task_id ?? created?.tasks?.[0]?.taskId
+      ?? created?.task_id ?? null;
+    if (taskId) {
+      // Кандидаты эндпоинта статуса задачи (схема get менялась между версиями API)
+      const getCandidates: ((id: string) => [string, 'GET' | 'POST', any])[] = [
+        (id: string) => [`/v3/posting/fbs/package-label/get?task_id=${id}`, 'GET', null],
+        (id: string) => [`/v3/posting/fbs/package-label/get?task_ids=${id}`, 'GET', null],
+        (id: string) => [`/v3/posting/fbs/package-label/get`, 'POST', { task_id: Number(id) || id }],
+        (id: string) => [`/v3/posting/fbs/package-label/tasks?task_id=${id}`, 'GET', null],
+        (id: string) => [`/v4/posting/fbs/package-label/get?task_id=${id}`, 'GET', null],
+        (id: string) => [`/v2/posting/fbs/package-label/get?task_id=${id}`, 'GET', null],
+      ];
+      for (let round = 0; round < 8; round++) {
+        if (round > 0) await new Promise(x => setTimeout(x, 1500));
+        for (const build of getCandidates) {
+          const [path, method, body] = build(String(taskId));
+          try {
+            if (method === 'GET') {
+              const g = await ozonApiRawFull(path, 'GET');
+              diagnostics.push(`${method} ${path} -> ${g.status} ${g.text.slice(0, 120)}`);
+              const gj = JSON.parse(g.text);
+              const gr = gj?.result ?? gj?.tasks?.[0] ?? gj ?? {};
+              const fileUrl = gr?.file_url ?? gr?.fileUrl ?? gr?.url ?? null;
+              const st = gr?.status ?? null;
+              if (g.status === 200 && fileUrl) {
+                const dl = await ozonApiRawFull(fileUrl, 'GET');
+                if (dl.status === 200 && dl.buffer.length > 100) return sendPdf(dl.buffer);
+              }
+              if (st === 'failed') diagnostics.push('OZON: задание на этикетку завершилось со статусом failed');
+            }
+          } catch (e: any) {
+            const msg = String(e.message || e).slice(0, 120);
+            if (!diagnostics.some(d => d.startsWith(`${method} ${path}`))) diagnostics.push(`${method} ${path} -> ${msg}`);
+          }
+        }
+      }
+    } else {
+      diagnostics.push('create не вернул task_id: ' + JSON.stringify(created).slice(0, 200));
+    }
+
+    // 2. Синхронная печать (старые кабинеты): прямой PDF
+    for (const path of ['/v2/posting/fbs/package-label']) {
       try {
         const r1 = await ozonApiRawFull(path, 'POST', { posting_numbers: [pn] });
+        diagnostics.push(`${path} -> ${r1.status} ${r1.text.slice(0, 120)}`);
         if (r1.status === 200 && r1.contentType.includes('application/pdf') && r1.buffer.length > 100) return sendPdf(r1.buffer);
-        lastErr = `OZON API ${r1.status}: ${r1.text.slice(0, 200)}`;
       } catch (e: any) {
-        lastErr = e.message || String(e);
+        diagnostics.push(`${path} -> ${String(e.message || e).slice(0, 120)}`);
       }
     }
 
-    // 2. Задача генерации этикеток v3 (актуальный flow после миграции OZON 2026)
-    const created = await ozonApiJson('/v3/posting/fbs/package-label/create', 'POST', { posting_numbers: [pn] });
-    const taskId = created?.result?.task_id ?? created?.result?.taskId;
-    if (taskId) {
-      for (let i = 0; i < 8; i++) {
-        await new Promise(x => setTimeout(x, 1500));
-        const g = await ozonApiJson(`/v3/posting/fbs/package-label/get?task_id=${taskId}`, 'GET');
-        const gr = g?.result;
-        if (gr?.status === 'success' && gr?.file_url) {
-          const dl = await ozonApiRawFull(gr.file_url, 'GET');
-          if (dl.status === 200 && dl.buffer.length > 100) return sendPdf(dl.buffer);
-        }
-        if (gr?.status === 'failed') break;
-      }
-    }
-
-    // 3. Понятная ошибка: после миграции OZON этикетка доступна после перевода в «Ожидает отгрузки»
+    // 3. Понятная ошибка с диагностикой (task_id + ответы всех попыток)
     res.status(502).json({
-      error: 'OZON не выдал этикетку. Этикетка доступна для отправлений в статусе «Ожидает отгрузки» — соберите заказ и переведите его к отгрузке, затем повторите.'
-        + (lastErr ? ` Ответ OZON: ${lastErr}` : ''),
+      error: 'OZON не выдал этикетку. Этикетка доступна для отправлений «Собирается» / «Ожидает отгрузки» — соберите заказ и переведите его к отгрузке, затем повторите.'
+        + (taskId ? ` Task ID: ${taskId}.` : '')
+        + ' Попытки: ' + diagnostics.slice(0, 8).join(' | '),
     });
   } catch (e: any) {
     res.status(502).json({ error: e.message || 'Не удалось получить наклейку из OZON' });
