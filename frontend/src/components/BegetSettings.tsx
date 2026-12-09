@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { PasswordField } from './PasswordField';
 
 // === Плагин Beget (хостинг): настройки доступа + данные аккаунта ===
 export default function BegetSettings() {
@@ -170,8 +171,8 @@ export default function BegetSettings() {
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={labelStyle}>Пароль</label>
-          <input
-            type="password"
+          <PasswordField
+            
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             style={inputStyle}

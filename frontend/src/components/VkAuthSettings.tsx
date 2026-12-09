@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { PasswordField } from './PasswordField';
 
 interface VkAuthSettingsData {
   id?: string;
@@ -76,9 +77,9 @@ export function VkAuthSettings() {
         placeholder="Например: 54736647 (пусто — взять из настроек сервера)"
       />
       <label style={labelStyle}>Client Secret (Secure key) приложения VK ID</label>
-      <input
+      <PasswordField
         style={inputStyle}
-        type="password"
+        
         value={form.clientSecret}
         onChange={(e) => setForm({ ...form, clientSecret: e.target.value })}
         placeholder={form.hasSecret ? "Сохранён — введите новый, чтобы заменить" : "Введите защищённый ключ приложения"}

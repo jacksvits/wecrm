@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PasswordField } from './PasswordField';
 
 // Настройки плагина «Камеры Tapo» (TP-Link). Используются и на странице
 // интеграций (Settings.tsx), и на странице камер (TapoCameras.tsx).
@@ -154,9 +155,9 @@ export function TapoSettings({ onSaved }: { onSaved?: (s: TapoSettingsData) => v
         </label>
         <label style={{ fontSize: 13, color: "var(--text-muted)" }}>
           Пароль
-          <input
+          <PasswordField
             style={{ ...inputStyle, marginTop: 4 }}
-            type="password"
+            
             value={settings.password}
             onChange={(e) => setSettings({ ...settings, password: e.target.value })}
             placeholder="пароль аккаунта TP-Link"

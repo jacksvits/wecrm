@@ -12,6 +12,13 @@ function getToken() {
   return localStorage.getItem('token');
 }
 
+// Реестр каналов: SSE ведётся по ОБЪЕДИНЕНИЮ всех подписок —
+// иначе последний подписчик вытесняет каналы остальных (задачи/почта не обновлялись вживую).
+const channelRegistry = new Map<string, number>();
+function currentUnionChannels(): string[] {
+  return Array.from(channelRegistry.keys());
+}
+
 function connect(channels: string[]) {
   const token = getToken();
   if (!token) return null;
@@ -57,7 +64,7 @@ function connect(channels: string[]) {
     globalEs = null;
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(() => {
-      connect(channels);
+      connect(currentUnionChannels());
     }, reconnectDelay);
     // Экспоненциальный рост задержки: 5с -> 10с -> 20с -> 40с -> 60с
     reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
@@ -76,13 +83,23 @@ export function useRealtime(channels: string[], onMessage: (data: any) => void) 
   }, []);
 
   useEffect(() => {
+    for (const ch of channels) channelRegistry.set(ch, (channelRegistry.get(ch) || 0) + 1);
     listeners.add(wrappedCallback);
-    const es = connect(channels);
+    const es = connect(currentUnionChannels());
     return () => {
+      for (const ch of channels) {
+        const n = (channelRegistry.get(ch) || 1) - 1;
+        if (n <= 0) channelRegistry.delete(ch); else channelRegistry.set(ch, n);
+      }
       listeners.delete(wrappedCallback);
       if (listeners.size === 0 && es) {
         es.close();
         globalEs = null;
+      } else if (globalEs) {
+        // состав подписок изменился — переподключаемся с объединением оставшихся
+        globalEs.close();
+        globalEs = null;
+        connect(currentUnionChannels());
       }
     };
   }, [channels.join(','), wrappedCallback]);

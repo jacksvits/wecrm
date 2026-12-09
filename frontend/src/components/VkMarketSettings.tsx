@@ -194,9 +194,9 @@ export function VkMarketSettings() {
           placeholder="Например: 123456789"
         />
         <label style={{ ...labelStyle, marginTop: 12 }}>Токен маркета (пользовательский, scope=market)</label>
-        <input
+        <PasswordField
           style={inputStyle}
-          type="password"
+          
           value={form.marketToken}
           onChange={(e) => setForm({ ...form, marketToken: e.target.value })}
           placeholder={settings?.hasMarketToken ? 'Сохранён — введите новый, чтобы заменить' : 'Для импорта/синхронизации товаров'}
@@ -210,9 +210,9 @@ export function VkMarketSettings() {
           placeholder="ID standalone-приложения ВК"
         />
         <label style={{ ...labelStyle, marginTop: 12 }}>Приложение маркета: Secure key</label>
-        <input
+        <PasswordField
           style={inputStyle}
-          type="password"
+          
           value={form.marketAppSecret}
           onChange={(e) => setForm({ ...form, marketAppSecret: e.target.value })}
           placeholder={settings?.hasMarketApp ? 'Сохранён — введите новый, чтобы заменить' : 'Защищённый ключ приложения'}

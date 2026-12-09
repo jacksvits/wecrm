@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { User } from "../types";
+import { PasswordField } from './PasswordField';
 interface TelegramSettingsData {
   id?: string;
   isActive: boolean;
@@ -270,8 +271,8 @@ export function TelegramSettings() {
           >
             Bot Token
           </label>{" "}
-          <input
-            type="password"
+          <PasswordField
+            
             placeholder={settings?.hasToken ? "•••••••• (уже сохранён)" : "Введите Bot Token"}
             value={form.botToken}
             onChange={(e) => setForm({ ...form, botToken: e.target.value })}

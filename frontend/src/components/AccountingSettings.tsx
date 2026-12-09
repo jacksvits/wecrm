@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { AccountingRule, Contact } from '../types';
 import { DOC_TYPE_LABELS, DIRECTION_LABELS, inputStyle, btnPrimary, btnSecondary, btnSmall } from './accounting/shared';
+import { PasswordField } from './PasswordField';
 
 // Настройки модуля «Бухгалтерия по почте»: второй IMAP-ящик + правила классификации
 export function AccountingSettings() {
@@ -217,7 +218,7 @@ export function AccountingSettings() {
           </label>
           <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             Пароль
-            <input type="password" value={form.imapPass} onChange={(e) => setForm({ ...form, imapPass: e.target.value })} required={!hasSettings} style={{ ...inputStyle, marginTop: 4 }} />
+            <PasswordField  value={form.imapPass} onChange={(e) => setForm({ ...form, imapPass: e.target.value })} required={!hasSettings} style={{ ...inputStyle, marginTop: 4 }} />
           </label>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>

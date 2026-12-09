@@ -574,9 +574,9 @@ export function UserList() {
                 }}
               />{" "}
               {!editingId && (
-                <input
+                <PasswordField
                   placeholder="Пароль (мин. 6 символов)"
-                  type="password"
+                  
                   value={form.password}
                   onChange={(e) =>
                     setForm({ ...form, password: e.target.value })
@@ -981,9 +981,9 @@ export function UserList() {
               style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
               {" "}
-              <input
+              <PasswordField
                 placeholder="Новый пароль (мин. 6 символов)"
-                type="password"
+                
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 required
@@ -994,9 +994,9 @@ export function UserList() {
                   fontSize: 14,
                 }}
               />{" "}
-              <input
+              <PasswordField
                 placeholder="Подтверждение пароля"
-                type="password"
+                
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required

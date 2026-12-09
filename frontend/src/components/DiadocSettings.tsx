@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { PasswordField } from './PasswordField';
 
 // === Плагин «Контур.Диадок»: ЭДО — получение, отправка и подписание документов ===
 type DocTab = 'inbound' | 'outbound' | 'requireSignature';
@@ -220,8 +221,8 @@ export default function DiadocSettings() {
         </div>
         <div style={{ flex: 1 }}>
           <label style={labelStyle}>Пароль</label>
-          <input
-            type="password"
+          <PasswordField
+            
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             style={inputStyle}

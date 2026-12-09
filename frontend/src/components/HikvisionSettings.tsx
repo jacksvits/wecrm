@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PasswordField } from './PasswordField';
 
 // Настройки плагина «Камеры Hik-Connect». Используются и на странице
 // интеграций (Settings.tsx), и на странице камер (HikvisionCameras.tsx).
@@ -140,9 +141,9 @@ export function HikvisionSettings({ onSaved }: { onSaved?: (s: HikvisionSettings
         </label>
         <label style={{ fontSize: 13, color: "var(--text-muted)" }}>
           Пароль
-          <input
+          <PasswordField
             style={{ ...inputStyle, marginTop: 4 }}
-            type="password"
+            
             value={settings.password}
             onChange={(e) => setSettings({ ...settings, password: e.target.value })}
             placeholder={settings.password === "••••••" ? "сохранён (не менять)" : "пароль"}

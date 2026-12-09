@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { PasswordField } from './PasswordField';
 
 // === Плагин «OZON Seller»: подключение и синхронизация каталога товаров с маркетплейсом OZON ===
 
@@ -219,8 +220,8 @@ export default function OzonSellerSettings() {
         <label style={labelStyle}>
           API-ключ {settings?.apiKeySet && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(установлен — оставьте пустым, чтобы не менять)</span>}
         </label>
-        <input
-          type="password"
+        <PasswordField
+          
           value={form.apiKey}
           onChange={e => setForm({ ...form, apiKey: e.target.value })}
           placeholder={settings?.apiKeySet ? '••••••••' : 'API-ключ из кабинета OZON Seller'}

@@ -127,17 +127,17 @@ export function VkCommunitySettings() {
         placeholder="Например: 123456789"
       />
       <label style={labelStyle}>Токен сообщества (access_token)</label>
-      <input
+      <PasswordField
         style={inputStyle}
-        type="password"
+        
         value={form.accessToken}
         onChange={(e) => setForm({ ...form, accessToken: e.target.value })}
         placeholder={form.hasToken ? "Сохранён — введите новый, чтобы заменить" : "Введите токен"}
       />
       <label style={labelStyle}>Токен публикации на стене (пользовательский vk1.a)</label>
-      <input
+      <PasswordField
         style={inputStyle}
-        type="password"
+        
         value={form.wallAccessToken}
         onChange={(e) => setForm({ ...form, wallAccessToken: e.target.value })}
         placeholder={form.hasWallToken ? "Сохранён — введите новый, чтобы заменить" : "Вставьте access_token"}
@@ -156,9 +156,9 @@ export function VkCommunitySettings() {
         placeholder={form.hasWallAppId ? "Сохранён — введите новый, чтобы заменить" : "ID приложения vk.com/dev"}
       />
       <label style={labelStyle}>Secure key приложения</label>
-      <input
+      <PasswordField
         style={inputStyle}
-        type="password"
+        
         value={form.wallAppSecret}
         onChange={(e) => setForm({ ...form, wallAppSecret: e.target.value })}
         placeholder={form.hasWallAppSecret ? "Сохранён — введите новый, чтобы заменить" : "Защищённый ключ приложения"}

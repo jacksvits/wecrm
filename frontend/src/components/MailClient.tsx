@@ -2069,14 +2069,14 @@ export function MailClient() {
                 <input style={inputStyle} placeholder='IMAP-сервер *' value={accountForm.imapHost} onChange={e => setForm({ imapHost: e.target.value })} />
                 <input style={inputStyle} type='number' placeholder='Порт' value={accountForm.imapPort} onChange={e => setForm({ imapPort: parseInt(e.target.value) || 993 })} />
                 <input style={inputStyle} placeholder='Логин IMAP *' value={accountForm.imapUser} onChange={e => setForm({ imapUser: e.target.value })} />
-                <input style={inputStyle} type='password' placeholder={editingAccount?.hasImapPassword ? 'Пароль IMAP (указан)' : 'Пароль IMAP *'} value={accountForm.imapPass} onChange={e => setForm({ imapPass: e.target.value })} />
+                <PasswordField style={inputStyle}  placeholder={editingAccount?.hasImapPassword ? 'Пароль IMAP (указан)' : 'Пароль IMAP *'} value={accountForm.imapPass} onChange={e => setForm({ imapPass: e.target.value })} />
               </div>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)' }}>Исходящая почта (SMTP)</div>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
                 <input style={inputStyle} placeholder='SMTP-сервер *' value={accountForm.smtpHost} onChange={e => setForm({ smtpHost: e.target.value })} />
                 <input style={inputStyle} type='number' placeholder='Порт' value={accountForm.smtpPort} onChange={e => setForm({ smtpPort: parseInt(e.target.value) || 465 })} />
                 <input style={inputStyle} placeholder='Логин SMTP *' value={accountForm.smtpUser} onChange={e => setForm({ smtpUser: e.target.value })} />
-                <input style={inputStyle} type='password' placeholder={editingAccount?.hasSmtpPassword ? 'Пароль SMTP (указан)' : 'Пароль SMTP *'} value={accountForm.smtpPass} onChange={e => setForm({ smtpPass: e.target.value })} />
+                <PasswordField style={inputStyle}  placeholder={editingAccount?.hasSmtpPassword ? 'Пароль SMTP (указан)' : 'Пароль SMTP *'} value={accountForm.smtpPass} onChange={e => setForm({ smtpPass: e.target.value })} />
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                 <input type='checkbox' checked={accountForm.secure} onChange={e => setForm({ secure: e.target.checked })} />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { User } from "../types";
+import { PasswordField } from './PasswordField';
 interface MaxSettingsData {
   id?: string;
   isActive: boolean;
@@ -256,8 +257,8 @@ export function MaxSettings() {
           >
             API Token
           </label>{" "}
-          <input
-            type="password"
+          <PasswordField
+            
             placeholder={settings?.hasToken ? "•••••••• (уже сохранён)" : "Введите API токен"}
             value={form.apiToken}
             onChange={(e) => setForm({ ...form, apiToken: e.target.value })}

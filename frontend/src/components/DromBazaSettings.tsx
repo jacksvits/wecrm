@@ -3,6 +3,7 @@
 // (baza.drom.ru/good/packet/edit/<packetId>). Ключ в запрос уходит только как sha512.
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { PasswordField } from './PasswordField';
 
 export default function DromBazaSettings() {
   const [packetId, setPacketId] = useState('');
@@ -94,8 +95,8 @@ export default function DromBazaSettings() {
       {/* API-ключ */}
       <div style={{ marginBottom: 20 }}>
         <label style={labelStyle}>API-ключ</label>
-        <input
-          type="password"
+        <PasswordField
+          
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
           style={inputStyle}

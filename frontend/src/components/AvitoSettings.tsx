@@ -4,6 +4,7 @@
 // авто-синхронизации, импорт/экспорт.
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { PasswordField } from './PasswordField';
 
 interface AvitoSettingsData {
   hasClientSecret: boolean;
@@ -264,7 +265,7 @@ export default function AvitoSettings() {
       </div>
       <div style={{ marginBottom: 10 }}>
         <label style={fieldLabel}>Client Secret</label>
-        <input style={inputStyle} type="password" value={form.clientSecret} onChange={e => setForm({ ...form, clientSecret: e.target.value })} placeholder={data?.hasClientSecret ? 'Сохранён — введите новый, чтобы заменить' : 'Секрет приложения из partner.avito.ru'} />
+        <PasswordField style={inputStyle}  value={form.clientSecret} onChange={e => setForm({ ...form, clientSecret: e.target.value })} placeholder={data?.hasClientSecret ? 'Сохранён — введите новый, чтобы заменить' : 'Секрет приложения из partner.avito.ru'} />
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button style={btnPrimary} onClick={() => save({})} disabled={saving}>{saving ? 'Сохранение…' : 'Сохранить'}</button>

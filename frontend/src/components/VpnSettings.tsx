@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { PasswordField } from './PasswordField';
 interface VpnSettingsData {
   id?: string;
   isActive: boolean;
@@ -142,8 +143,8 @@ export function VpnSettings() {
           >
             Ссылка подписки VPN (vless)
           </label>{" "}
-          <input
-            type="password"
+          <PasswordField
+            
             placeholder={
               settings?.hasSubscriptionUrl
                 ? "•••••••• (уже сохранена)"

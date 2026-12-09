@@ -4,6 +4,7 @@ import { CameraStreamImage } from "./CameraStreamImage";
 import { HiddenCamerasModal, useHiddenCameras } from "./HiddenCameras";
 import { usePip } from "../pip";
 import { api } from "../api/client";
+import { PasswordField } from './PasswordField';
 
 // Вкладка «Локальные» страницы «Видеорегистратор»: локальные RTSP-камеры,
 // ранее — вкладка «Камеры» страницы «Директор». Сетка потоков (обновление
@@ -215,8 +216,8 @@ export function LocalCameras() {
               </div>
               <div>
                 <label style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 4, display: "block" }}>Пароль</label>
-                <input
-                  type="password"
+                <PasswordField
+                  
                   value={cameraDraft.password || ""}
                   onChange={(e) => setCameraDraft((d: any) => ({ ...d, password: e.target.value }))}
                   style={{

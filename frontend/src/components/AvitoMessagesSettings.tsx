@@ -3,6 +3,7 @@
 // данные приложения Авито (Client ID/Secret + вход пользователя по OAuth).
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { PasswordField } from './PasswordField';
 
 const fieldLabel: React.CSSProperties = { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4, display: 'block' };
 const sectionTitle: React.CSSProperties = { fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: '1px solid var(--border-color)', paddingBottom: 4, margin: '18px 0 10px' };
@@ -94,7 +95,7 @@ export default function AvitoMessagesSettings() {
       </div>
       <div style={{ marginBottom: 10 }}>
         <label style={fieldLabel}>Client Secret</label>
-        <input style={inputStyle} type="password" value={clientSecret} onChange={e => setClientSecret(e.target.value)} placeholder={data?.hasClientSecret ? 'Сохранён — введите новый, чтобы заменить' : 'Секрет приложения из partner.avito.ru'} />
+        <PasswordField style={inputStyle}  value={clientSecret} onChange={e => setClientSecret(e.target.value)} placeholder={data?.hasClientSecret ? 'Сохранён — введите новый, чтобы заменить' : 'Секрет приложения из partner.avito.ru'} />
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
           Ключи приложения Авито для переписки. Можно использовать отдельное приложение — независимо от плагина «Авито» (выгрузка витрины).
         </div>

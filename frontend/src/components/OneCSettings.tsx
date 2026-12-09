@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { PasswordField } from './PasswordField';
 
 // === Плагин «1С УТ 8.3»: подключение и двусторонняя синхронизация номенклатуры и контрагентов ===
 // Пообъектные опции: вкл/выкл + направление (pull — с 1С в проект, push — с проекта в 1С, both — двусторонняя)
@@ -190,8 +191,8 @@ export default function OneCSettings() {
         </div>
         <div style={{ flex: 1, minWidth: 200 }}>
           <label style={labelStyle}>Пароль</label>
-          <input
-            type="password"
+          <PasswordField
+            
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             style={inputStyle}

@@ -73,8 +73,8 @@ export function YandexSettings() {
           >
             API-ключ Яндекс.Карт
           </label>{" "}
-          <input
-            type="password"
+          <PasswordField
+            
             placeholder={savedKey ? "•••••••• (уже сохранён)" : "Введите API-ключ"}
             value={form.apiKey}
             onChange={(e) => setForm({ ...form, apiKey: e.target.value })}

@@ -3,6 +3,7 @@
 // выбор магазина (кампании), режимы и расписание синхронизации, импорт заказов.
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { PasswordField } from './PasswordField';
 
 interface YmData {
   hasToken: boolean;
@@ -218,7 +219,7 @@ export default function YandexMarketSettings() {
       <div style={sectionTitle}>Подключение</div>
       <div style={{ marginBottom: 10 }}>
         <label style={fieldLabel}>OAuth-токен</label>
-        <input style={inputStyle} type="password" value={form.accessToken} onChange={e => setForm({ ...form, accessToken: e.target.value })}
+        <PasswordField style={inputStyle}  value={form.accessToken} onChange={e => setForm({ ...form, accessToken: e.target.value })}
           placeholder={data?.hasToken ? 'Сохранён — введите новый, чтобы заменить' : 'OAuth-токен из кабинета Маркета'} />
       </div>
       <div style={{ marginBottom: 10 }}>

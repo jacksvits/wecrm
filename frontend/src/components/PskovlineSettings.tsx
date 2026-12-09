@@ -156,8 +156,8 @@ export default function PskovlineSettings() {
           </div>
           <div>
             <label style={labelStyle}>Пароль</label>
-            <input
-              type="password"
+            <PasswordField
+              
               value={acc.password}
               onChange={(e) => updateAccount(idx, { password: e.target.value })}
               style={inputStyle}

@@ -72,8 +72,8 @@ export function DgisSettings() {
           >
             API-ключ 2GIS
           </label>{" "}
-          <input
-            type="password"
+          <PasswordField
+            
             placeholder={savedKey ? "•••••••• (уже сохранён)" : "Введите API-ключ"}
             value={form.apiKey}
             onChange={(e) => setForm({ ...form, apiKey: e.target.value })}

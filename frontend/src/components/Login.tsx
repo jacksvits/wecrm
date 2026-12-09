@@ -4,6 +4,7 @@ import { useBrandLogo } from '../lib/branding';
 import { LoginSlide } from '../types'
 import { safeHtml } from '../lib/safeHtml';
 import { CookieConsent } from './CookieConsent';
+import { PasswordField } from './PasswordField';
 
 const API_URL = ''
 
@@ -564,9 +565,9 @@ export function Login() {
             </div>
             <div className="login-field">
               <label htmlFor="auth-password">Пароль</label>
-              <input
+              <PasswordField
                 id="auth-password"
-                type="password"
+                
                 placeholder="••••••••"
                 value={password}
                 onChange={e => setPassword(e.target.value)}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { PasswordField } from './PasswordField';
 
 /**
  * Настройки плагина «Яндекс Метрика» (Настройки → Интеграции).
@@ -117,8 +118,8 @@ export function YandexMetrikaSettings() {
           <label style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 6, display: "block" }}>
             OAuth-токен
           </label>
-          <input
-            type="password"
+          <PasswordField
+            
             placeholder={savedToken ? "•••••••• (уже сохранён)" : "Введите токен"}
             value={token}
             onChange={(e) => setToken(e.target.value)}

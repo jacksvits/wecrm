@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { PasswordField } from './PasswordField';
 
 function StatusBadge({ isActive }: { isActive: boolean }) {
   return (
@@ -180,7 +181,7 @@ export default function CdekSettings() {
       <input value={form.account} onChange={e => setForm({ ...form, account: e.target.value })} style={inputStyle} placeholder="Тестовый стенд (общие ключи): wqGwiQx0gg8mLtiEKsUinjVSICCjtTEP. Боевой — ваш Account из личного кабинета СДЭК (lk.cdek.ru → Интеграция)" />
 
       <label style={labelStyle}>Secure password (секретный ключ)</label>
-      <input type="password" value={form.securePassword} onChange={e => setForm({ ...form, securePassword: e.target.value })} style={inputStyle} placeholder="Оставьте пустым, чтобы не менять сохранённый ключ" />
+      <PasswordField  value={form.securePassword} onChange={e => setForm({ ...form, securePassword: e.target.value })} style={inputStyle} placeholder="Оставьте пустым, чтобы не менять сохранённый ключ" />
 
       <label style={labelStyle}>Город отправителя (код населённого пункта СДЭК)</label>
       <input value={form.senderCityCode} onChange={e => setForm({ ...form, senderCityCode: e.target.value.replace(/\D/g, '') })} style={inputStyle} placeholder="Например: 270 (Москва)" inputMode="numeric" />

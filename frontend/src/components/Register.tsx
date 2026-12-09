@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useBrandLogo } from '../lib/branding'
+import { PasswordField } from './PasswordField';
 
 /**
  * Публичная регистрация организации на платформе (только главный домен).
@@ -162,7 +163,7 @@ export function Register() {
                   )}
                   <div>
                     <label style={labelStyle}>Пароль администратора</label>
-                    <input style={inputStyle} type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} required minLength={8} maxLength={100} placeholder='Минимум 8 символов' autoComplete="new-password" />
+                    <PasswordField style={inputStyle}  value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} required minLength={8} maxLength={100} placeholder='Минимум 8 символов' autoComplete="new-password" />
                   </div>
                   {error && <div className="login-error">{error}</div>}
                   <button type="submit" className="login-btn-primary" disabled={loading || !slugValid} style={{ width: '100%', padding: '13px', fontSize: 15, border: 'none', cursor: 'pointer' }}>

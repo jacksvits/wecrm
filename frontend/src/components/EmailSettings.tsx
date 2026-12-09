@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { api } from "../api/client";
 import { EmailSettings as EmailSettingsType, User } from "../types";
+import { PasswordField } from './PasswordField';
 export function EmailSettings() {
   const [settings, setSettings] = useState<EmailSettingsType | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -225,8 +226,8 @@ export function EmailSettings() {
           <label style={labelStyle}>
             Пароль {settings?.hasPassword && "(оставьте пустым, чтобы не менять)"}
           </label>{" "}
-          <input
-            type="password"
+          <PasswordField
+            
             placeholder="••••••••"
             value={form.imapPass}
             onChange={(e) => setForm({ ...form, imapPass: e.target.value })}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { PasswordField } from './PasswordField';
 
 function StatusBadge({ isActive }: { isActive: boolean }) {
   return (
@@ -173,8 +174,8 @@ export default function WbSellerSettings() {
 
       <label style={labelStyle}>API-ключ WB</label>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <input
-          type="password"
+        <PasswordField
+          
           value={form.apiKey}
           onChange={e => setForm({ ...form, apiKey: e.target.value })}
           placeholder={stats?.apiKeySet ? '•••••••• (установлен)' : 'Ключ из раздела «Настройки → API» кабинета WB'}
