@@ -150,12 +150,42 @@ router.post('/import', authMiddleware, async (req: AuthRequest, res) => {
 });
 
 // POST /api/ozon-plugin/postings/:postingNumber/ship — «Передать к отгрузке» (аналог кнопки в Seller-кабинете)
+// Оставлен для совместимости; новый интерфейс использует единый роут /action ниже
 router.post('/postings/:postingNumber/ship', authMiddleware, async (req, res) => {
   try {
     const r = await ozonApiJson('/v2/posting/fbs/ship', 'POST', { posting_number: req.params.postingNumber });
     res.json({ ok: r?.result !== false });
   } catch (e: any) {
     res.status(502).json({ error: e.message || 'Не удалось перевести отправление к отгрузке' });
+  }
+});
+
+// Единый роут действий со статусом отправления — полная обработка заказа без Seller-кабинета.
+// v4-эндпоинты первыми, v2 — запасные: после миграции OZON часть v2-методов отдаёт 404.
+const OZON_ACTION_ENDPOINTS: Record<string, string[]> = {
+  ship: ['/v4/posting/fbs/ship', '/v2/posting/fbs/ship'],
+  confirm: ['/v4/posting/fbs/confirm', '/v2/posting/fbs/awaiting-confirm'],
+  assemble: ['/v4/posting/fbs/assemble', '/v2/posting/fbs/assembling'],
+  cancel: ['/v4/posting/fbs/cancel'],
+};
+router.post('/postings/:postingNumber/action', authMiddleware, async (req, res) => {
+  try {
+    const action = String(req.body?.action || '');
+    const candidates = OZON_ACTION_ENDPOINTS[action];
+    if (!candidates) return res.status(400).json({ error: 'Неизвестное действие' });
+    let lastErr = '';
+    for (const path of candidates) {
+      try {
+        const r = await ozonApiJson(path, 'POST', { posting_number: req.params.postingNumber });
+        return res.json({ ok: r?.result !== false });
+      } catch (e: any) {
+        lastErr = e.message || String(e);
+      }
+    }
+    // Все кандидаты отклонены — отдаём последний ответ OZON (в нём код и причина, а не голый 404)
+    res.status(502).json({ error: lastErr || 'OZON не выполнил действие' });
+  } catch (e: any) {
+    res.status(502).json({ error: e.message || 'Не удалось выполнить действие' });
   }
 });
 
@@ -168,9 +198,17 @@ router.get('/postings/:postingNumber/label', authMiddleware, async (req, res) =>
     res.send(buffer);
   };
   try {
-    // 1. Синхронная печать этикетки (прямой PDF для подходящих статусов)
-    const r1 = await ozonApiRawFull('/v2/posting/fbs/package-label', 'POST', { posting_numbers: [pn] });
-    if (r1.status === 200 && r1.contentType.includes('application/pdf') && r1.buffer.length > 100) return sendPdf(r1.buffer);
+    // 1. Синхронная печать этикетки (v4 — актуальный flow, v2 — запасной для старых кабинетов)
+    let lastErr = '';
+    for (const path of ['/v4/posting/fbs/package-label', '/v2/posting/fbs/package-label']) {
+      try {
+        const r1 = await ozonApiRawFull(path, 'POST', { posting_numbers: [pn] });
+        if (r1.status === 200 && r1.contentType.includes('application/pdf') && r1.buffer.length > 100) return sendPdf(r1.buffer);
+        lastErr = `OZON API ${r1.status}: ${r1.text.slice(0, 200)}`;
+      } catch (e: any) {
+        lastErr = e.message || String(e);
+      }
+    }
 
     // 2. Задача генерации этикеток v3 (актуальный flow после миграции OZON 2026)
     const created = await ozonApiJson('/v3/posting/fbs/package-label/create', 'POST', { posting_numbers: [pn] });
@@ -189,11 +227,17 @@ router.get('/postings/:postingNumber/label', authMiddleware, async (req, res) =>
     }
 
     // 3. Понятная ошибка: после миграции OZON этикетка доступна после перевода в «Ожидает отгрузки»
-    res.status(502).json({ error: 'OZON не выдал этикетку. После обновления OZON этикетка доступна для отправлений в статусе «Ожидает отгрузки» — соберите заказ и переведите его к отгрузке, затем повторите.' });
+    res.status(502).json({
+      error: 'OZON не выдал этикетку. Этикетка доступна для отправлений в статусе «Ожидает отгрузки» — соберите заказ и переведите его к отгрузке, затем повторите.'
+        + (lastErr ? ` Ответ OZON: ${lastErr}` : ''),
+    });
   } catch (e: any) {
     res.status(502).json({ error: e.message || 'Не удалось получить наклейку из OZON' });
   }
 });
+
+// v4 API возвращает «awaiting_deliver», канонический код статуса в проекте — awaiting_delivering
+const normalizeOzonStatus = (s: string) => (s === 'awaiting_deliver' ? 'awaiting_delivering' : s);
 
 // GET /api/ozon-plugin/postings — заказы из кабинета OZON за период + агрегированные резервы по новым заказам
 // (только просмотр: на складской учёт не влияет)
@@ -206,7 +250,7 @@ router.get('/postings', authMiddleware, async (req, res) => {
     const result = postings.map((p: any) => ({
       posting_number: p.posting_number,
       order_number: p.order_number ?? null,
-      status: p.status,
+      status: normalizeOzonStatus(p.status),
       substatus: p.substatus ?? null,
       created_at: p.created_at ?? p.in_process_at ?? null,
       shipment_date: p.shipment_date ?? null,

@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 
 // Статусы отправлений OZON → русские подписи
+// v4 API возвращает «awaiting_deliver» (старый код awaiting_delivering оставлен для совместимости)
 const STATUS_LABELS: Record<string, string> = {
   awaiting_registration: 'Ожидает регистрации',
   awaiting_confirm: 'Ожидает подтверждения',
   assembling: 'В сборке',
   awaiting_packaging: 'Собирается',
+  awaiting_deliver: 'Ожидает отгрузки',
   awaiting_delivering: 'Ожидает отгрузки',
   delivering: 'Доставляется',
   delivered: 'Доставлен',
@@ -16,7 +18,35 @@ const STATUS_LABELS: Record<string, string> = {
   shipped: 'Отгружен',
   pending: 'В обработке',
 };
-const RESERVE_STATUSES = new Set(['awaiting_registration', 'awaiting_confirm', 'assembling', 'awaiting_packaging', 'awaiting_delivering']);
+
+// Действия, доступные из каждого статуса — полная обработка заказа без Seller-кабинета
+type OzonAction = 'confirm' | 'assemble' | 'ship' | 'label' | 'cancel';
+const STATUS_ACTIONS: Record<string, OzonAction[]> = {
+  awaiting_registration: ['confirm', 'cancel'],
+  awaiting_confirm: ['assemble', 'cancel'],
+  assembling: ['assemble', 'cancel'],
+  awaiting_packaging: ['ship', 'label', 'cancel'],
+  awaiting_deliver: ['label'],
+  awaiting_delivering: ['label'],
+  pending: ['cancel'],
+  delivering: [],
+  delivered: [],
+  cancelled: [],
+  not_accepted: [],
+  delayed: [],
+  shipped: [],
+};
+const ACTION_META: Record<OzonAction, { label: string; title: string; danger?: boolean }> = {
+  confirm: { label: 'Подтвердить', title: 'Подтвердить заказ в OZON' },
+  assemble: { label: 'Собрать', title: 'Перевести отправление в «Собирается»' },
+  ship: { label: 'К отгрузке', title: 'Передать к отгрузке — после этого доступна печать наклейки' },
+  label: { label: 'Наклейка', title: 'Распечатать наклейку OZON (PDF)' },
+  cancel: { label: 'Отменить', title: 'Отменить отправление в OZON', danger: true },
+};
+const ACTION_CONFIRM: Partial<Record<OzonAction, (pn: string) => string>> = {
+  ship: pn => `Перевести отправление ${pn} к отгрузке? После этого можно распечатать наклейку.`,
+  cancel: pn => `Отменить отправление ${pn} в OZON?`,
+};
 
 function statusStyle(status: string): React.CSSProperties {
   if (status === 'delivered') return { background: '#dcfce7', color: '#16a34a' };
@@ -34,36 +64,26 @@ export default function OzonOrdersPanel() {
   const [data, setData] = useState<{ postings: any[]; reserves: any[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [labelBusy, setLabelBusy] = useState('');
-  const [shipBusy, setShipBusy] = useState('');
+  const [actionBusy, setActionBusy] = useState('');
 
-  // «Передать к отгрузке» — статус «Ожидает отгрузки» (далее доступна печать этикетки)
-  const shipOrder = async (postingNumber: string) => {
-    setShipBusy(postingNumber);
+  // Действие со статусом отправления: печать наклейки или переход статуса через OZON API
+  const runAction = async (postingNumber: string, action: OzonAction) => {
+    setActionBusy(postingNumber + ':' + action);
     setError('');
     try {
-      await api.ozonPlugin.ship(postingNumber);
-      load();
+      if (action === 'label') {
+        const blob = await api.ozonPlugin.label(postingNumber);
+        const url = URL.createObjectURL(blob);
+        window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else {
+        await api.ozonPlugin.action(postingNumber, action);
+        load();
+      }
     } catch (e: any) {
-      setError(e.message || 'Не удалось перевести отправление к отгрузке');
+      setError(e.message || 'Действие не выполнено');
     } finally {
-      setShipBusy('');
-    }
-  };
-
-  // Печать PDF-наклейки OZON по отправлению — без входа в Seller-кабинет
-  const printLabel = async (postingNumber: string) => {
-    setLabelBusy(postingNumber);
-    setError('');
-    try {
-      const blob = await api.ozonPlugin.label(postingNumber);
-      const url = URL.createObjectURL(blob);
-      window.open(url, '_blank');
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (e: any) {
-      setError(e.message || 'Не удалось получить наклейку. Этикетка доступна для отправлений «Собирается» / «Ожидает отгрузки».');
-    } finally {
-      setLabelBusy('');
+      setActionBusy('');
     }
   };
 
@@ -88,6 +108,8 @@ export default function OzonOrdersPanel() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
         <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Заказы OZON</h3>
         <select value={days} onChange={e => setDays(Number(e.target.value))} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 13 }}>
+          <option value={1}>1 день</option>
+          <option value={3}>3 дня</option>
           <option value={7}>7 дней</option>
           <option value={14}>14 дней</option>
           <option value={30}>30 дней</option>
@@ -144,22 +166,34 @@ export default function OzonOrdersPanel() {
                       </td>
                       <td style={tdStyle}>{sum ? sum.toLocaleString('ru-RU') + ' ₽' : '—'}</td>
                       <td style={tdStyle}>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button
-                            onClick={() => { if (confirm(`Перевести отправление ${p.posting_number} в статус «Ожидает отгрузки»? После этого можно распечатать наклейку.`)) shipOrder(p.posting_number); }}
-                            disabled={shipBusy === p.posting_number || labelBusy === p.posting_number}
-                            title="Передать к отгрузке (аналог кнопки в OZON Seller)"
-                            style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: '#eef4ff', color: '#007AFF', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                            {shipBusy === p.posting_number ? '…' : 'К отгрузке'}
-                          </button>
-                          <button
-                            onClick={() => printLabel(p.posting_number)}
-                            disabled={labelBusy === p.posting_number || shipBusy === p.posting_number}
-                            title="Распечатать наклейку OZON (PDF)"
-                            style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                            {labelBusy === p.posting_number ? '…' : 'Наклейка'}
-                          </button>
-                        </div>
+                        {(() => {
+                          const actions = STATUS_ACTIONS[p.status] || [];
+                          if (!actions.length) return null;
+                          return (
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {actions.map(a => {
+                                const meta = ACTION_META[a];
+                                const confirmText = ACTION_CONFIRM[a]?.(p.posting_number);
+                                const busyKey = p.posting_number + ':' + a;
+                                return (
+                                  <button
+                                    key={a}
+                                    onClick={() => { if (!confirmText || confirm(confirmText)) runAction(p.posting_number, a); }}
+                                    disabled={!!actionBusy}
+                                    title={meta.title}
+                                    style={{
+                                      padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)',
+                                      background: meta.danger ? '#fee2e2' : a === 'ship' ? '#eef4ff' : 'var(--bg-card)',
+                                      color: meta.danger ? '#dc2626' : a === 'ship' ? '#007AFF' : undefined,
+                                      fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap',
+                                    }}>
+                                    {actionBusy === busyKey ? '…' : meta.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );

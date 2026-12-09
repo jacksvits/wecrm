@@ -168,6 +168,9 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     label: (postingNumber: string): Promise<Blob> => fetchBlob(`/api/ozon-plugin/postings/${encodeURIComponent(postingNumber)}/label`),
     // «Передать к отгрузке» — перевод сборки в статус «Ожидает отгрузки»
     ship: (postingNumber: string): Promise<{ ok: boolean }> => fetchApi(`/api/ozon-plugin/postings/${encodeURIComponent(postingNumber)}/ship`, { method: 'POST' }),
+    // Действие со статусом отправления: confirm | assemble | ship | cancel (единый роут, v4→v2 fallback на бэке)
+    action: (postingNumber: string, action: string): Promise<{ ok: boolean }> =>
+      fetchApi(`/api/ozon-plugin/postings/${encodeURIComponent(postingNumber)}/action`, { method: 'POST', body: JSON.stringify({ action }) }),
   },
   cdekPlugin: {
     get: (): Promise<any> => fetchApi('/api/cdek-plugin'),
