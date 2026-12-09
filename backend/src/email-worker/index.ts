@@ -336,9 +336,20 @@ export class EmailWorker {
             ? normalizeEmailDescriptionHtml(htmlSource, (cid) => inlineImagePaths.get(cid) || null)
             : normalizeEmailDescription(parsed.text, htmlSource);
 
+          // Якорь задачи в календаре — реальное время письма (Date из заголовка),
+          // а не момент обработки воркером (иначе в дневной шкале задача
+          // висит на фантомном слоте «время создания → +30 мин»). Битая дата
+          // или сильно в будущем — fallback на now() (дефолт схемы).
+          const receivedAt = (() => {
+            const d = parsed.date ? new Date(parsed.date) : null;
+            if (d && !isNaN(d.getTime()) && d.getTime() <= Date.now() + 60 * 60 * 1000) return d;
+            return new Date();
+          })();
+
           const task = await prisma.task.create({
             data: {
               title: cleanTitle,
+              startDate: receivedAt,
               description,
               priority,
               status: filterStatus || 'open',
