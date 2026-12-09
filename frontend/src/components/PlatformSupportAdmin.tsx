@@ -82,10 +82,10 @@ export function PlatformSupportAdmin() {
         }
       `}</style>
       {/* Список организаций */}
-      <aside className='spa-orgs' style={{
+      <aside className='spa-orgs no-scrollbar' style={{
         width: 260, flexShrink: 0, borderRight: '1px solid var(--border-color)',
         background: 'var(--bg-sidebar)', overflowY: 'auto', padding: '0 4px',
-      }} className='no-scrollbar'>
+      }}>
         <div style={{ fontSize: 16, fontWeight: 700, padding: '10px 8px 8px', color: 'var(--text-primary)' }}>
           Организации
         </div>
