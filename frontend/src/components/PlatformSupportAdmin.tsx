@@ -88,11 +88,11 @@ export function PlatformSupportAdmin() {
             {/* Логотип организации; без логотипа — первая буква названия */}
             {t.logoPath ? (
               <img src={`${t.url}${t.logoPath}`} alt='' onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'cover', flexShrink: 0, background: 'var(--bg-hover)' }} />
+                style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'contain', flexShrink: 0, background: '#fff', padding: 2, border: '1px solid var(--border-color)' }} />
             ) : (
               <span style={{
                 width: 30, height: 30, borderRadius: '50%', flexShrink: 0, background: 'var(--accent)',
-                color: '#fff', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                color: '#111', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}>{(t.name || t.slug || '?')[0].toUpperCase()}</span>
             )}
             <span style={{ flex: 1, minWidth: 0 }}>
