@@ -68,6 +68,11 @@ export function PlatformSupportAdmin() {
     return () => clearTimeout(t);
   }, [notice]);
 
+  // Текущий tenant: логотип из брендинга + базовый URL для картинок
+  const currentTenant = tenants.find(t => t.slug === slug);
+  const tenantLogo = currentTenant?.logoPath || null;
+  const tenantBaseUrl = currentTenant?.url || '';
+
   return (
     <div
       className={`spa-root ${active ? 'spa-m-room' : slug ? 'spa-m-threads' : 'spa-m-orgs'}`}
@@ -75,10 +80,10 @@ export function PlatformSupportAdmin() {
       {/* Мобильная адаптация: одна колонка за раз */}
       <style>{`
         @media (max-width: 768px) {
-          .spa-root > aside.spa-orgs, .spa-root > section.spa-threads, .spa-root > section.spa-room { width: 100% !important; flex: none !important; border-right: none !important; }
-          .spa-root.spa-m-orgs > section.spa-threads, .spa-root.spa-m-orgs > section.spa-room,
+          .spa-root > aside.spa-orgs, .spa-root > aside.spa-threads, .spa-root > section.spa-room { width: 100% !important; flex: none !important; border-right: none !important; }
+          .spa-root.spa-m-orgs > aside.spa-threads, .spa-root.spa-m-orgs > section.spa-room,
           .spa-root.spa-m-threads > aside.spa-orgs, .spa-root.spa-m-threads > section.spa-room,
-          .spa-root.spa-m-room > aside.spa-orgs, .spa-root.spa-m-room > section.spa-threads { display: none !important; }
+          .spa-root.spa-m-room > aside.spa-orgs, .spa-root.spa-m-room > aside.spa-threads { display: none !important; }
         }
       `}</style>
       {/* Список организаций */}
@@ -167,7 +172,12 @@ export function PlatformSupportAdmin() {
             <button type='button' onClick={() => setActive(null)} title='К обращениям'
               style={{ float: 'left', margin: '0 8px 0 0', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 14, padding: '2px 4px' }}>←</button>
           )}
-          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {/* Логотип организации-тенанта (из настроек брендинга) */}
+            {tenantLogo && (
+              <img src={`${tenantBaseUrl}${tenantLogo}`} alt='' onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'contain', background: '#fff', padding: 2, border: '1px solid var(--border-color)', flexShrink: 0 }} />
+            )}
             {active ? (active.user?.name || 'Пользователь') : (tenantName || 'Выберите обращение')}
           </div>
           {active && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{tenantName} · {active.user?.email || ''}</div>}

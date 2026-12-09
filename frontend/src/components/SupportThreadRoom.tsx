@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '../api/client';
 import { LinkifyText } from './LinkifyText';
+import { EmojiPicker } from './EmojiPicker';
 import { VideoNotePlayer } from './GlobalChat';
 import type { ChatMessage } from '../types';
 
@@ -53,6 +54,7 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
   const [reminderFor, setReminderFor] = useState<ChatMessage | null>(null);
   const [reminderAt, setReminderAt] = useState('');
   const [recording, setRecording] = useState(false);
+  const [showEmoji, setShowEmoji] = useState(false);
   const [recordingSec, setRecordingSec] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -481,6 +483,15 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
             <input type='file' multiple style={{ display: 'none' }}
               onChange={e => { handleFiles(e.target.files); e.target.value = ''; }} />
           </label>
+          <div style={{ position: 'relative', flexShrink: 0 }}>
+            <button type='button' title='Эмодзи' onClick={() => setShowEmoji(v => !v)}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 18, padding: '0 4px', lineHeight: 1 }}>🙂</button>
+            {showEmoji && (
+              <div style={{ position: 'absolute', bottom: 36, left: 0, zIndex: 60 }}>
+                <EmojiPicker onEmoji={t => { setText(v => v + t); setShowEmoji(false); }} />
+              </div>
+            )}
+          </div>
           <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
             style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 4px', color: recording ? '#ff3b30' : 'var(--text-muted)' }}>
             {recording ? `⏺ ${recordingSec}с` : '🎤'}
