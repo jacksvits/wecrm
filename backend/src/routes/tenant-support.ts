@@ -217,6 +217,7 @@ router.post('/', authMiddleware, requireTenant, async (req: AuthRequest, res) =>
           title: 'Новый запрос от организации',
           body: `«${t.name}» (${t.slug}): ${parsed.data.subject}`,
           type: 'system',
+          url: '/support',
         },
       });
     }
@@ -268,6 +269,13 @@ router.post('/:id/reply', authMiddleware, requireTenant, async (req: AuthRequest
   });
   await linkAttachments(parsed.data.attachmentIds, ticket.id, message.id);
   await db.tenantTicket.update({ where: { id: ticket.id }, data: { status: 'open' } });
+  // Уведомляем админов платформы о новом сообщении (колокольчик/звук владельца)
+  try {
+    const platformAdmins = await platformPrisma.user.findMany({ where: { role: { name: 'admin' } }, select: { id: true } });
+    for (const admin of platformAdmins) {
+      await platformPrisma.notification.create({ data: { userId: admin.id, title: `Поддержка: сообщение от «${t.name}»`, body: String(parsed.data.body || '').slice(0, 200), type: 'system', url: '/support' } });
+    }
+  } catch (e: any) { console.error('[tenant-support] reply notify:', e.message); }
   // Ответ организации → обсуждение связанной задачи (тикет переоткрыт → задача тоже)
   try {
     await addTicketMessageToTask(ticket.id, message);
