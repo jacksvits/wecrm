@@ -2900,6 +2900,8 @@ model AvitoSettings {
   lastSyncAt              DateTime? @map("last_sync_at")
   lastSyncResult          String?   @map("last_sync_result")
   feedToken               String?   @unique @map("feed_token") // секрет публичного URL XML-фида для Автозагрузки
+  feedCategory            String?   @map("feed_category") // <Category> Авито для всех объявлений фида
+  feedCity                String?   @map("feed_city")     // <Address> — город в объявлениях фида
   // пользовательский токен (OAuth authorization_code) — отчёты Автозагрузки, чат
   userAccessToken         String?   @map("user_access_token")
   userRefreshToken        String?   @map("user_refresh_token")

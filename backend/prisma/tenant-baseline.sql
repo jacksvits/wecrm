@@ -6432,6 +6432,10 @@ ALTER TABLE ONLY public.web_calls
 ALTER TABLE ONLY public.web_calls
     ADD CONSTRAINT web_calls_caller_id_fkey FOREIGN KEY (caller_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
+INSERT INTO public._prisma_migrations VALUES ('69455f48-e1c5-4a40-988f-b01644f57569', '579a0e61344ae93f3e3c3cde9a237364c008af57fc00550d48c381db680bf598', '2026-12-09 12:36:01.471660+00', '20261209153500_avito_feed_category_address', NULL, NULL, '2026-12-09 12:36:01.471660+00', 1);
+-- Авито Автозагрузка: обязательные <Category> и <Address> в XML-фиде v3
+ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_category" TEXT;
+ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_city" TEXT;
 
 --
 -- PostgreSQL database dump complete
@@ -6815,6 +6819,10 @@ INSERT INTO public._prisma_migrations VALUES ('38327ccc-4d77-4c7b-a843-489b8ff25
 INSERT INTO public._prisma_migrations VALUES ('f3e70966-1c4d-49fb-b945-f22758778928', 'c46397679b78363b41b6bb2aaf092817b3331b6e41f6bb03795f58cfe2e3453a', '2026-12-08 02:24:57.021629+00', '20261208014500_yandex_market', NULL, NULL, '2026-12-08 02:24:57.001245+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('5212f8a4-cd24-4d41-a168-09c77eac7492', '190257f4e060ff01f71d1e30b23ee106f0eac884323540cccc41278d75daa055', '2026-12-08 07:04:19.111496+00', '20261208095500_avito_messages_own_api', NULL, NULL, '2026-12-08 07:04:19.105035+00', 1);
 
+INSERT INTO public._prisma_migrations VALUES ('69455f48-e1c5-4a40-988f-b01644f57569', '579a0e61344ae93f3e3c3cde9a237364c008af57fc00550d48c381db680bf598', '2026-12-09 12:36:01.471660+00', '20261209153500_avito_feed_category_address', NULL, NULL, '2026-12-09 12:36:01.471660+00', 1);
+-- Авито Автозагрузка: обязательные <Category> и <Address> в XML-фиде v3
+ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_category" TEXT;
+ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_city" TEXT;
 
 --
 -- PostgreSQL database dump complete

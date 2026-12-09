@@ -132,6 +132,8 @@ const settingsSchema = z.object({
   productsIntervalMinutes: z.number().int().min(5).max(1440).optional(),
   pricesIntervalMinutes: z.number().int().min(5).max(1440).optional(),
   stocksIntervalMinutes: z.number().int().min(5).max(1440).optional(),
+  feedCategory: z.string().max(200).optional(),
+  feedCity: z.string().max(200).optional(),
 });
 
 // GET /api/avito-settings — текущие настройки (без секрета: только флаг его наличия)
@@ -157,6 +159,8 @@ router.get('/', async (req, res) => {
       productsMode: settings?.productsMode || 'to_avito',
       pricesMode: settings?.pricesMode || 'to_avito',
       stocksMode: settings?.stocksMode || 'to_avito',
+      feedCategory: settings?.feedCategory || '',
+      feedCity: settings?.feedCity || '',
       productsIntervalMinutes: settings?.productsIntervalMinutes || 60,
       pricesIntervalMinutes: settings?.pricesIntervalMinutes || 60,
       stocksIntervalMinutes: settings?.stocksIntervalMinutes || 60,
@@ -193,6 +197,8 @@ router.post('/', adminOnly, async (req, res) => {
     if (parsed.data.productsIntervalMinutes !== undefined) data.productsIntervalMinutes = parsed.data.productsIntervalMinutes;
     if (parsed.data.pricesIntervalMinutes !== undefined) data.pricesIntervalMinutes = parsed.data.pricesIntervalMinutes;
     if (parsed.data.stocksIntervalMinutes !== undefined) data.stocksIntervalMinutes = parsed.data.stocksIntervalMinutes;
+    if (parsed.data.feedCategory !== undefined) data.feedCategory = parsed.data.feedCategory || null;
+    if (parsed.data.feedCity !== undefined) data.feedCity = parsed.data.feedCity || null;
     if (!Object.keys(data).length) return res.status(400).json({ error: 'Нечего сохранять' });
     let settings = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
     settings = settings

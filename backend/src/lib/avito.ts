@@ -123,8 +123,9 @@ export async function getAvitoFeedUrl(origin: string): Promise<string | null> {
  * XML-фид Автозагрузки (формат v3) по всем позициям с отметкой «Авито».
  * Статус объявления: «Активно» / «Снято с публикации» (нулевой складской остаток).
  * Id объявления = артикул позиции (стабилен между выгрузками).
- * Категорию/адрес Авито подставит при первой публикации из кабинета —
- * при необходимости их можно добавить сюда по образцу позиций из Автозагрузки.
+ * Категория/состояние/адрес — из настроек плагина (feedCategory/feedCity):
+ * <Category> и <Address> обязательны для Автозагрузки, без них валидатор
+ * Авито отклоняет объявление («Категория: не задана»). Товары новые — <Condition>Новый</Condition>.
  */
 export async function buildAvitoFeed(): Promise<string> {
   const products = await prisma.product.findMany({
@@ -135,6 +136,10 @@ export async function buildAvitoFeed(): Promise<string> {
     },
     orderBy: { article: 'asc' },
   });
+
+  const settings = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
+  const feedCategory = xmlEscape((settings?.feedCategory || '').trim());
+  const feedCity = xmlEscape((settings?.feedCity || '').trim());
 
   const ads: string[] = [];
   for (const product of products) {
@@ -151,7 +156,7 @@ export async function buildAvitoFeed(): Promise<string> {
       .join('\n');
     ads.push(`    <Ad status="${adStatus}">
       <Id>${xmlEscape(product.article ?? '')}</Id>
-      <Title>${title}</Title>
+${feedCategory ? `      <Category>${feedCategory}</Category>\n      <Condition>Новый</Condition>\n` : ''}${feedCity ? `      <Address>${feedCity}</Address>\n` : ''}      <Title>${title}</Title>
       <Description>${description}</Description>
 ${price != null && price > 0 ? `      <Price currency="RUB">${Math.round(price)}</Price>\n` : ''}${images ? `      <Images>\n${images}\n      </Images>\n` : ''}    </Ad>`);
   }

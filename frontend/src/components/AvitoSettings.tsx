@@ -22,6 +22,8 @@ interface AvitoSettingsData {
   productsFlagged: number;
   productsSynced: number;
   feedUrl: string;
+  feedCategory: string;
+  feedCity: string;
   hasUserToken: boolean;
   account: { id: number; name: string; email: string; phone?: string } | null;
 }
@@ -68,6 +70,8 @@ export default function AvitoSettings() {
     productsIntervalMinutes: number;
     pricesIntervalMinutes: number;
     stocksIntervalMinutes: number;
+    feedCategory: string;
+    feedCity: string;
   }>({
     clientId: '',
     clientSecret: '',
@@ -79,6 +83,8 @@ export default function AvitoSettings() {
     productsIntervalMinutes: 60,
     pricesIntervalMinutes: 60,
     stocksIntervalMinutes: 60,
+    feedCategory: '',
+    feedCity: '',
   });
   const [data, setData] = useState<AvitoSettingsData | null>(null);
   const [reportText, setReportText] = useState<string>('');
@@ -100,6 +106,8 @@ export default function AvitoSettings() {
           productsIntervalMinutes: d.productsIntervalMinutes || 60,
           pricesIntervalMinutes: d.pricesIntervalMinutes || 60,
           stocksIntervalMinutes: d.stocksIntervalMinutes || 60,
+          feedCategory: d.feedCategory || '',
+          feedCity: d.feedCity || '',
         });
       } catch (e: any) {
         setError(e.message || 'Ошибка загрузки настроек');
@@ -126,6 +134,8 @@ export default function AvitoSettings() {
         productsIntervalMinutes: next.productsIntervalMinutes,
         pricesIntervalMinutes: next.pricesIntervalMinutes,
         stocksIntervalMinutes: next.stocksIntervalMinutes,
+        feedCategory: next.feedCategory,
+        feedCity: next.feedCity,
       });
       setSuccess('Сохранено');
       const d: any = await api.avitoSettings.get();
@@ -338,6 +348,24 @@ export default function AvitoSettings() {
           Ссылка появится после первого сохранения настроек (если пусто — нажмите «Сохранить» ещё раз).
         </div>
       )}
+
+      <div style={sectionTitle}>Параметры объявлений фида</div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <div style={{ flex: '1 1 260px' }}>
+          <label style={fieldLabel}>Категория Авито</label>
+          <input style={inputStyle} value={form.feedCategory} placeholder="Для дома и дачи"
+            onChange={e => setForm({ ...form, feedCategory: e.target.value })} />
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+            Обязательна для Автозагрузки. Точное название — по <a href="https://autoload.avito.ru/format/" target="_blank" rel="noreferrer">справочнику категорий</a>; можно указывать подкатегорию.
+          </div>
+        </div>
+        <div style={{ flex: '1 1 180px' }}>
+          <label style={fieldLabel}>Город (адрес)</label>
+          <input style={inputStyle} value={form.feedCity} placeholder="Псков"
+            onChange={e => setForm({ ...form, feedCity: e.target.value })} />
+        </div>
+        <button style={btnGhost} onClick={() => save({})} disabled={saving}>Применить</button>
+      </div>
 
       <div style={sectionTitle}>Действия</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
