@@ -236,37 +236,25 @@ router.get('/postings/:postingNumber/label', authMiddleware, async (req, res) =>
       ?? created?.tasks?.[0]?.task_id ?? created?.tasks?.[0]?.taskId
       ?? created?.task_id ?? null;
     if (taskId) {
-      // Кандидаты эндпоинта статуса задачи (схема get менялась между версиями API)
-      const getCandidates: ((id: string) => [string, 'GET' | 'POST', any])[] = [
-        (id: string) => [`/v3/posting/fbs/package-label/get?task_id=${id}`, 'GET', null],
-        (id: string) => [`/v3/posting/fbs/package-label/get?task_ids=${id}`, 'GET', null],
-        (id: string) => [`/v3/posting/fbs/package-label/get`, 'POST', { task_id: Number(id) || id }],
-        (id: string) => [`/v3/posting/fbs/package-label/tasks?task_id=${id}`, 'GET', null],
-        (id: string) => [`/v4/posting/fbs/package-label/get?task_id=${id}`, 'GET', null],
-        (id: string) => [`/v2/posting/fbs/package-label/get?task_id=${id}`, 'GET', null],
-      ];
-      for (let round = 0; round < 8; round++) {
+      // Статус и файл задачи: POST /v2/posting/fbs/package-label/get {task_id}
+      // (подтверждено прямыми тестами Seller API; ответ без обёртки: {file_url, status:{code}})
+      for (let round = 0; round < 10; round++) {
         if (round > 0) await new Promise(x => setTimeout(x, 1500));
-        for (const build of getCandidates) {
-          const [path, method, body] = build(String(taskId));
-          try {
-            if (method === 'GET') {
-              const g = await ozonApiRawFull(path, 'GET');
-              diagnostics.push(`${method} ${path} -> ${g.status} ${g.text.slice(0, 120)}`);
-              const gj = JSON.parse(g.text);
-              const gr = gj?.result ?? gj?.tasks?.[0] ?? gj ?? {};
-              const fileUrl = gr?.file_url ?? gr?.fileUrl ?? gr?.url ?? null;
-              const st = gr?.status ?? null;
-              if (g.status === 200 && fileUrl) {
-                const dl = await ozonApiRawFull(fileUrl, 'GET');
-                if (dl.status === 200 && dl.buffer.length > 100) return sendPdf(dl.buffer);
-              }
-              if (st === 'failed') diagnostics.push('OZON: задание на этикетку завершилось со статусом failed');
-            }
-          } catch (e: any) {
-            const msg = String(e.message || e).slice(0, 120);
-            if (!diagnostics.some(d => d.startsWith(`${method} ${path}`))) diagnostics.push(`${method} ${path} -> ${msg}`);
+        try {
+          const g = await ozonApiJson('/v2/posting/fbs/package-label/get', 'POST', { task_id: taskId });
+          const fileUrl = g?.file_url ?? g?.result?.file_url ?? null;
+          const code = g?.status?.code ?? g?.result?.status?.code ?? null;
+          if (fileUrl) {
+            const dl = await ozonApiRawFull(fileUrl, 'GET');
+            if (dl.status === 200 && dl.buffer.length > 100) return sendPdf(dl.buffer);
+            diagnostics.push(`download ${dl.status}: ${dl.text.slice(0, 100)}`);
           }
+          if (code && code !== 'completed' && code !== 'success' && code !== 'processing' && code !== 'pending') {
+            diagnostics.push('OZON status: ' + JSON.stringify(g?.status ?? g).slice(0, 150));
+            break;
+          }
+        } catch (e: any) {
+          diagnostics.push('get: ' + String(e.message || e).slice(0, 120));
         }
       }
     } else {
