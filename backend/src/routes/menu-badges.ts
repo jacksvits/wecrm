@@ -134,7 +134,7 @@ router.get('/', async (req: AuthRequest, res) => {
     // поддержка отдельным счётчиком для пилюли «Поддержка организаций»
     // почта — отдельно: IMAP может отвечать долго, не блокируем остальные счётчики
     const mailUnread = await countMailUnread(req.user!.id) ;
-    const data = { tasks, reminders, mailUnread, chat, support } ;
+    const data = { tasks, reminders, mailUnread, chat, support: support + await prisma.notification.count({ where: { userId: req.user!.id, readAt: null, url: '/support' } }) } ;
     badgesCache.set(cacheKey, { data, expiry: Date.now() + CACHE_TTL_MS }) ;
     res.json(data) ;
   } catch (err: any) {
