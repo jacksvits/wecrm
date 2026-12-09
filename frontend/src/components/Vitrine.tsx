@@ -1076,7 +1076,10 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                       title="Оформить подписку" onClick={(e) => { e.stopPropagation(); openSubscribe(p); }}>
                       Подписаться
                     </button>
-                  ) : (<>
+                  ) : (
+                    // Обе кнопки — в ОДНОЙ ячейке грида (строка = 4 колонки),
+                    // иначе вторая кнопка переносится на новую строку
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, justifySelf: 'end' }}>
                     {/* «В резерв» — зелёная кнопка-иконка тем же .btn-reserve, что на карточках; стоит между ценой и «В корзину» */}
                     <button type="button" className="vitrine-list-action btn-reserve" disabled={p.kind !== 'service' && inStock <= 0}
                       title="В резерв" style={{ display: 'inline-flex', alignItems: 'center', padding: '6px 8px' }}
@@ -1093,7 +1096,8 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                         <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
                       </svg>
                     </button>
-                  </>)}
+                    </span>
+                  )}
                 </div>
               ))}
               </Fragment>
