@@ -155,6 +155,13 @@ export class EmailWorker {
 
   private async processInbox() {
     const client = this.createClient();
+    // ImapFlow шлёт 'error' (Socket timeout и пр.) как eventEmitter — без
+    // обработчика это unhandled 'error' и падение ВСЕГО процесса бэкендa:
+    // умирали SSE, звонки, пуши (restart-цикл в docker). Глотаем: тик и так
+    // поймает разрыв через исключения connect/search/fetch ниже.
+    client.on('error', (err: Error) => {
+      console.error('[EmailWorker] IMAP client error (ignored):', err?.message);
+    });
     await client.connect();
     const lock = await client.getMailboxLock('INBOX');
 

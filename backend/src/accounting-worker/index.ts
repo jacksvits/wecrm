@@ -136,6 +136,12 @@ export class AccountingWorker {
 
   private async processInbox() {
     const client = this.createClient();
+    // Как в email-worker: ImapFlow шлёт 'error' (Socket timeout) как
+    // eventEmitter — без обработчика падает весь процесс бэкенда (SSE,
+    // звонки, пуши). Глотаем: разрыв поймается исключениями ниже.
+    client.on('error', (err: Error) => {
+      console.error('[AccountingWorker] IMAP client error (ignored):', err?.message);
+    });
 
     try {
       await client.connect();

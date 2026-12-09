@@ -92,14 +92,22 @@ export function useRealtime(channels: string[], onMessage: (data: any) => void) 
         if (n <= 0) channelRegistry.delete(ch); else channelRegistry.set(ch, n);
       }
       listeners.delete(wrappedCallback);
-      if (listeners.size === 0 && es) {
-        es.close();
-        globalEs = null;
+      if (listeners.size === 0) {
+        // подписчиков не осталось — закрываем соединение совсем
+        if (es) es.close();
+        if (globalEs) { globalEs.close(); globalEs = null; }
+        globalChannels = '';
       } else if (globalEs) {
-        // состав подписок изменился — переподключаемся с объединением оставшихся
-        globalEs.close();
-        globalEs = null;
-        connect(currentUnionChannels());
+        // Переподключаемся ТОЛЬКО если объединение каналов реально изменилось —
+        // иначе каждое монтирование/размонтирование компонента рвёт живое
+        // SSE-соединение (churn в логах: subscribed → disconnected каждую
+        // навигацию) и пилюли/события теряются на время реконнекта.
+        const nextKey = currentUnionChannels().join(',');
+        if (nextKey !== globalChannels) {
+          globalEs.close();
+          globalEs = null;
+          connect(currentUnionChannels());
+        }
       }
     };
   }, [channels.join(','), wrappedCallback]);
