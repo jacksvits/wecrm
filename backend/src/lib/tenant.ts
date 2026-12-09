@@ -88,7 +88,11 @@ export function tenantDbUrl(dbName: string): string {
   // postgresql://user:pass@host:5432/dbname?schema=public
   const m = base.match(/^(postgresql(?:ql)?:\/\/[^/]+)\/([^/?]+)(\?.*)?$/);
   if (!m) throw new Error(`DATABASE_URL имеет неожиданный формат`);
-  return `${m[1]}/${dbName}${m[3] || '?schema=public'}`;
+  const qs = m[3] || '?schema=public';
+  // connection_limit: без капа каждый tenant-клиент держит дефолтный пул (≈2×CPU),
+  // суммарно пулы перекрывают max_connections Postgres (было: FATAL too many clients).
+  const sep = qs.includes('connection_limit') ? '' : '&connection_limit=5';
+  return `${m[1]}/${dbName}${qs}${sep}`;
 }
 
 /** Кэш PrismaClient'ов по имени БД (один клиент на tenant) */
