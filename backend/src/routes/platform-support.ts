@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { currentTenant } from '../lib/tenant.js';
+import { currentTenant, getTenantPrisma } from '../lib/tenant.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { broadcast } from '../lib/events.js';
 import { sendPushToUser } from '../lib/push.js';
@@ -95,12 +95,47 @@ async function callTenant(slug: string, path: string, init?: RequestInit) {
 // Список организаций платформы (первой — основной инстанс)
 router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
   const tenants = await prisma.tenant.findMany({
-    select: { slug: true, name: true, status: true },
+    select: { id: true, slug: true, name: true, status: true, dbName: true },
     orderBy: { name: 'asc' },
   });
+  // По каждому tenant'у: число пользователей (без системных обработчиков),
+  // логотип из брендинга и число открытых обращений (непрочитанных) в поддержку.
+  // Недоступный tenant не должен ломать весь список — поля null/0.
+  const enrich = async (t: { id: string; slug: string; dbName?: string | null }) => {
+    let usersCount = 0;
+    let logoPath: string | null = null;
+    try {
+      const tPrisma = getTenantPrisma(t.dbName || t.slug);
+      const [cnt, branding] = await Promise.all([
+        tPrisma.user.count({ where: { role: { is: { isSystemHandler: false } } } }),
+        tPrisma.branding.findFirst({ select: { logoPath: true } }),
+      ]);
+      usersCount = cnt;
+      logoPath = branding?.logoPath || null;
+    } catch (e) {
+      console.warn(`[PlatformSupport] tenant ${t.slug} недоступен:`, (e as Error).message);
+    }
+    let unread = 0;
+    try {
+      unread = await prisma.tenantTicket.count({ where: { tenantId: t.id, status: 'open' } });
+    } catch { /* модель/таблица недоступна — пилюля просто 0 */ }
+    return { usersCount, logoPath, unread };
+  };
+  const mainInfo = await (async () => {
+    let usersCount = 0;
+    try {
+      usersCount = await prisma.user.count({ where: { role: { is: { isSystemHandler: false } } } });
+    } catch { /* ignore */ }
+    let unread = 0;
+    try {
+      unread = await prisma.tenantTicket.count({ where: { tenantId: 'main', status: 'open' } });
+    } catch { /* ignore */ }
+    return { usersCount, logoPath: null, unread };
+  })();
+  const rest = await Promise.all(tenants.map(async t => ({ ...t, url: tenantUrl(t.slug), ...(await enrich(t)) })));
   res.json([
-    { slug: 'main', name: 'WeLANS (основной)', status: 'active', url: tenantUrl('main') },
-    ...tenants.map(t => ({ ...t, url: tenantUrl(t.slug) })),
+    { slug: 'main', name: 'WeLANS (основной)', status: 'active', url: tenantUrl('main'), ...mainInfo },
+    ...rest,
   ]);
 });
 

@@ -1,9 +1,14 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../api/client';
 import { SupportThreadRoom } from './SupportThreadRoom';
+import { useRealtime } from '../hooks/useRealtime';
+import { useRealtime } from '../hooks/useRealtime';
 import type { ChatMessage } from '../types';
 
-interface TenantInfo { slug: string; name: string; status: string; url: string }
+interface TenantInfo {
+  slug: string; name: string; status: string; url: string;
+  logoPath?: string | null; usersCount?: number; unread?: number;
+}
 interface SupportThread {
   chatId: string;
   user: { id: string; name: string; email?: string } | null;
@@ -47,6 +52,9 @@ export function PlatformSupportAdmin() {
 
   useEffect(() => { loadTenants(); }, [loadTenants]);
 
+  // Обращения и пилюли обновляются по realtime-событиям чата
+  useRealtime(['chat'], () => { load(); loadTenants(); });
+
   useEffect(() => {
     if (!slug) return;
     loadThreads(slug);
@@ -65,22 +73,47 @@ export function PlatformSupportAdmin() {
     <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
       {/* Список организаций */}
       <aside style={{
-        width: 240, flexShrink: 0, borderRight: '1px solid var(--border-color)',
-        background: 'var(--bg-sidebar)', overflowY: 'auto', padding: 8,
+        width: 260, flexShrink: 0, borderRight: '1px solid var(--border-color)',
+        background: 'var(--bg-sidebar)', overflowY: 'auto', padding: '0 4px',
       }} className='no-scrollbar'>
-        <div style={{ fontSize: 16, fontWeight: 700, padding: '10px 10px 12px', color: 'var(--text-primary)' }}>
+        <div style={{ fontSize: 16, fontWeight: 700, padding: '10px 8px 8px', color: 'var(--text-primary)' }}>
           Организации
         </div>
         {tenants.map(t => (
           <div key={t.slug} onClick={() => { setSlug(t.slug); setActive(null); }}
             style={{
-              padding: '9px 12px', borderRadius: 10, cursor: 'pointer', marginBottom: 2,
+              padding: '7px 8px', borderRadius: 10, cursor: 'pointer', marginBottom: 2,
+              display: 'flex', alignItems: 'center', gap: 8,
               background: t.slug === slug ? 'var(--bg-hover)' : 'transparent',
             }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {t.name || t.slug}
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t.slug}.welans.cc</div>
+            {/* Логотип организации; без логотипа — первая буква названия */}
+            {t.logoPath ? (
+              <img src={`${t.url}${t.logoPath}`} alt='' onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'cover', flexShrink: 0, background: 'var(--bg-hover)' }} />
+            ) : (
+              <span style={{
+                width: 30, height: 30, borderRadius: '50%', flexShrink: 0, background: 'var(--accent)',
+                color: '#fff', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>{(t.name || t.slug || '?')[0].toUpperCase()}</span>
+            )}
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'flex', alignItems: 'baseline', gap: 4, minWidth: 0 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {t.name || t.slug}
+                </span>
+                {/* Число пользователей (без системных обработчиков) */}
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>({t.usersCount ?? 0})</span>
+              </span>
+              <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{t.slug}.welans.cc</span>
+            </span>
+            {/* Пилюля непрочитанных обращений */}
+            {!!t.unread && (
+              <span style={{
+                minWidth: 20, height: 20, padding: '0 6px', borderRadius: 10, background: 'var(--accent)',
+                color: '#fff', fontSize: 11, fontWeight: 700, flexShrink: 0,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>{t.unread}</span>
+            )}
           </div>
         ))}
       </aside>
@@ -88,9 +121,9 @@ export function PlatformSupportAdmin() {
       {/* Список обращений */}
       <aside style={{
         width: 300, flexShrink: 0, borderRight: '1px solid var(--border-color)',
-        background: 'var(--bg-sidebar)', overflowY: 'auto', padding: 8,
+        background: 'var(--bg-sidebar)', overflowY: 'auto', padding: '0 4px',
       }} className='no-scrollbar'>
-        <div style={{ fontSize: 14, fontWeight: 700, padding: '10px 10px 12px', color: 'var(--text-primary)' }}>
+        <div style={{ fontSize: 14, fontWeight: 700, padding: '10px 8px 8px', color: 'var(--text-primary)' }}>
           Обращения в поддержку
         </div>
         {threads.length === 0 && (
@@ -116,7 +149,7 @@ export function PlatformSupportAdmin() {
       </aside>
 
       {/* Переписка — полноценный чат */}
-      <section style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <section style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 0 }}>
         <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', flexShrink: 0 }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
             {active ? (active.user?.name || 'Пользователь') : (tenantName || 'Выберите обращение')}
