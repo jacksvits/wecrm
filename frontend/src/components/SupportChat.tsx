@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { Task, FileAttachment } from '../types';
 import { Avatar } from './Avatar';
 import { FileUpload, AttachmentList } from './FileUpload';
+import { EmojiPicker } from './EmojiPicker';
 import { safeHtml } from '../lib/safeHtml';
 
 const stripHtml = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -28,6 +29,43 @@ export function SupportChat() {
   const [tickets, setTickets] = useState<Task[]>([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  // Голосовые сообщения и эмодзи — паритет с композером личного чата
+  const [recording, setRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordTimerRef = useRef<number | null>(null);
+
+  const toggleRecording = async () => {
+    if (recording) { mediaRecorderRef.current?.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = e => chunks.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        setRecording(false);
+        if (recordTimerRef.current) { clearInterval(recordTimerRef.current); recordTimerRef.current = null; }
+        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        if (blob.size < 200) return; // случайный тап — игнор
+        setVoiceBusy(true);
+        try {
+          const file = new File([blob], `Голосовое сообщение (${new Date().toLocaleString('ru')}).webm`, { type: blob.type });
+          const uploaded = await api.uploads.upload(file, 'comment', 'pending', 'file');
+          setPendingAttachments(prev => [...prev, uploaded]);
+          if (!text.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').trim()) setText('🎤 Голосовое сообщение');
+        } catch { /* тихо */ }
+        setVoiceBusy(false);
+      };
+      mediaRecorderRef.current = rec;
+      rec.start();
+      setRecording(true);
+      setRecordingSec(0);
+      recordTimerRef.current = window.setInterval(() => setRecordingSec(s => s + 1), 1000);
+    } catch { /* нет доступа к микрофону */ }
+  };
   const [loading, setLoading] = useState(true);
   const [pendingAttachments, setPendingAttachments] = useState<FileAttachment[]>([]);
   const [isDark, setIsDark] = useState(false);
@@ -201,7 +239,15 @@ export function SupportChat() {
 
   // ── Чат ──
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }} className='support-chat-root'>
+      {/* Мобильная адаптация — как у глобального чата */}
+      <style>{`
+        @media (max-width: 640px) {
+          .support-chat-root { padding: 0 !important; }
+          .support-chat-root .msg-bubble { max-width: 85% !important; }
+          .support-chat-root .composer { gap: 6px !important; padding: 8px !important; flex-wrap: wrap; }
+        }
+      `}</style>
       {/* Шапка чата */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px',
@@ -388,6 +434,26 @@ export function SupportChat() {
             minWidth: 0,
           }}
         />
+        {/* Эмодзи */}
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          <button type="button" onClick={() => setShowEmoji(v => !v)} title="Эмодзи"
+            style={{ width: 40, height: 40, borderRadius: '50%', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 20, lineHeight: 1 }}>🙂</button>
+          {showEmoji && (
+            <div style={{ position: 'absolute', bottom: 48, right: 0, zIndex: 50 }}>
+              <EmojiPicker onEmoji={t => { setText(v => v + t); setShowEmoji(false); }} />
+            </div>
+          )}
+        </div>
+        {/* Голосовое сообщение */}
+        <button type="button" onClick={toggleRecording} disabled={voiceBusy}
+          title={recording ? 'Остановить запись' : 'Голосовое сообщение'}
+          style={{
+            width: 40, height: 40, borderRadius: '50%', border: 'none', flexShrink: 0, cursor: 'pointer',
+            background: recording ? '#ef4444' : 'transparent',
+            color: recording ? '#fff' : 'var(--text-muted)', fontSize: 18, lineHeight: 1,
+          }}>
+          {recording ? `⏹ ${recordingSec}` : '🎤'}
+        </button>
         <button
           onClick={handleSend}
           disabled={sending || (!stripHtml(text) && pendingAttachments.length === 0)}
