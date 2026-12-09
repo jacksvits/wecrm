@@ -69,9 +69,20 @@ export function PlatformSupportAdmin() {
   }, [notice]);
 
   return (
-    <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
+    <div
+      className={`spa-root ${active ? 'spa-m-room' : slug ? 'spa-m-threads' : 'spa-m-orgs'}`}
+      style={{ display: 'flex', height: '100%', minHeight: 0 }}>
+      {/* Мобильная адаптация: одна колонка за раз */}
+      <style>{`
+        @media (max-width: 768px) {
+          .spa-root > aside.spa-orgs, .spa-root > section.spa-threads, .spa-root > section.spa-room { width: 100% !important; flex: none !important; border-right: none !important; }
+          .spa-root.spa-m-orgs > section.spa-threads, .spa-root.spa-m-orgs > section.spa-room,
+          .spa-root.spa-m-threads > aside.spa-orgs, .spa-root.spa-m-threads > section.spa-room,
+          .spa-root.spa-m-room > aside.spa-orgs, .spa-root.spa-m-room > section.spa-threads { display: none !important; }
+        }
+      `}</style>
       {/* Список организаций */}
-      <aside style={{
+      <aside className='spa-orgs' style={{
         width: 260, flexShrink: 0, borderRight: '1px solid var(--border-color)',
         background: 'var(--bg-sidebar)', overflowY: 'auto', padding: '0 4px',
       }} className='no-scrollbar'>
@@ -118,11 +129,13 @@ export function PlatformSupportAdmin() {
       </aside>
 
       {/* Список обращений */}
-      <aside style={{
+      <aside className='spa-threads' style={{
         width: 300, flexShrink: 0, borderRight: '1px solid var(--border-color)',
         background: 'var(--bg-sidebar)', overflowY: 'auto', padding: '0 4px',
-      }} className='no-scrollbar'>
-        <div style={{ fontSize: 14, fontWeight: 700, padding: '10px 8px 8px', color: 'var(--text-primary)' }}>
+      }}>
+        <div style={{ fontSize: 14, fontWeight: 700, padding: '10px 8px 8px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button type='button' onClick={() => setSlug(null)} title='К организациям'
+            style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 14, padding: '0 4px' }}>←</button>
           Обращения в поддержку
         </div>
         {threads.length === 0 && (
@@ -148,8 +161,12 @@ export function PlatformSupportAdmin() {
       </aside>
 
       {/* Переписка — полноценный чат */}
-      <section style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 0 }}>
+      <section className='spa-room' style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 0 }}>
         <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', flexShrink: 0 }}>
+          {active && (
+            <button type='button' onClick={() => setActive(null)} title='К обращениям'
+              style={{ float: 'left', margin: '0 8px 0 0', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 14, padding: '2px 4px' }}>←</button>
+          )}
           <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
             {active ? (active.user?.name || 'Пользователь') : (tenantName || 'Выберите обращение')}
           </div>
