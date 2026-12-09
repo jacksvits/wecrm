@@ -52,7 +52,7 @@ export function PlatformSupportAdmin() {
   useEffect(() => { loadTenants(); }, [loadTenants]);
 
   // Обращения и пилюли обновляются по realtime-событиям чата
-  useRealtime(['chat'], () => { loadThreads(); loadTenants(); });
+  useRealtime(['chat'], () => { loadThreads(slug); loadTenants(slug); })
 
   useEffect(() => {
     if (!slug) return;
