@@ -24,6 +24,7 @@ interface AvitoSettingsData {
   feedUrl: string;
   feedCategory: string;
   feedCity: string;
+  feedGoodsType: string;
   hasUserToken: boolean;
   account: { id: number; name: string; email: string; phone?: string } | null;
 }
@@ -72,6 +73,7 @@ export default function AvitoSettings() {
     stocksIntervalMinutes: number;
     feedCategory: string;
     feedCity: string;
+    feedGoodsType: string;
   }>({
     clientId: '',
     clientSecret: '',
@@ -85,6 +87,7 @@ export default function AvitoSettings() {
     stocksIntervalMinutes: 60,
     feedCategory: '',
     feedCity: '',
+    feedGoodsType: '',
   });
   const [data, setData] = useState<AvitoSettingsData | null>(null);
   const [reportText, setReportText] = useState<string>('');
@@ -108,6 +111,7 @@ export default function AvitoSettings() {
           stocksIntervalMinutes: d.stocksIntervalMinutes || 60,
           feedCategory: d.feedCategory || '',
           feedCity: d.feedCity || '',
+          feedGoodsType: d.feedGoodsType || '',
         });
       } catch (e: any) {
         setError(e.message || 'Ошибка загрузки настроек');
@@ -136,6 +140,7 @@ export default function AvitoSettings() {
         stocksIntervalMinutes: next.stocksIntervalMinutes,
         feedCategory: next.feedCategory,
         feedCity: next.feedCity,
+        feedGoodsType: next.feedGoodsType,
       });
       setSuccess('Сохранено');
       const d: any = await api.avitoSettings.get();
@@ -363,6 +368,14 @@ export default function AvitoSettings() {
           <label style={fieldLabel}>Город (адрес)</label>
           <input style={inputStyle} value={form.feedCity} placeholder="Псков"
             onChange={e => setForm({ ...form, feedCity: e.target.value })} />
+        </div>
+        <div style={{ flex: '1 1 220px' }}>
+          <label style={fieldLabel}>Вид товара (GoodsType)</label>
+          <input style={inputStyle} value={form.feedGoodsType} placeholder="Инструменты"
+            onChange={e => setForm({ ...form, feedGoodsType: e.target.value })} />
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+            Обязателен для товарных категорий. Значение — из справочника Авито для выбранной категории.
+          </div>
         </div>
         <button style={btnGhost} onClick={() => save({})} disabled={saving}>Применить</button>
       </div>

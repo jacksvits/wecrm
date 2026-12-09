@@ -6436,6 +6436,9 @@ INSERT INTO public._prisma_migrations VALUES ('69455f48-e1c5-4a40-988f-b01644f57
 -- Авито Автозагрузка: обязательные <Category> и <Address> в XML-фиде v3
 ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_category" TEXT;
 ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_city" TEXT;
+INSERT INTO public._prisma_migrations VALUES ('fc461196-f745-4ab4-90de-17f69bc29912', '3ec45d4739da867f832392afba98137940400f3a98be4b892e283071c22b876b', '2026-12-09 17:24:03.503650+00', '20261209202500_avito_feed_goods_type', NULL, NULL, '2026-12-09 17:24:03.503650+00', 1);
+-- Авито Автозагрузка: GoodsType (вид товара) для товарных категорий фида
+ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_goods_type" TEXT;
 
 --
 -- PostgreSQL database dump complete
@@ -6823,6 +6826,9 @@ INSERT INTO public._prisma_migrations VALUES ('69455f48-e1c5-4a40-988f-b01644f57
 -- Авито Автозагрузка: обязательные <Category> и <Address> в XML-фиде v3
 ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_category" TEXT;
 ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_city" TEXT;
+INSERT INTO public._prisma_migrations VALUES ('fc461196-f745-4ab4-90de-17f69bc29912', '3ec45d4739da867f832392afba98137940400f3a98be4b892e283071c22b876b', '2026-12-09 17:24:03.503650+00', '20261209202500_avito_feed_goods_type', NULL, NULL, '2026-12-09 17:24:03.503650+00', 1);
+-- Авито Автозагрузка: GoodsType (вид товара) для товарных категорий фида
+ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_goods_type" TEXT;
 
 --
 -- PostgreSQL database dump complete

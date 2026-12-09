@@ -140,6 +140,7 @@ export async function buildAvitoFeed(): Promise<string> {
   const settings = await prisma.avitoSettings.findFirst({ orderBy: { createdAt: 'asc' } });
   const feedCategory = xmlEscape((settings?.feedCategory || '').trim());
   const feedCity = xmlEscape((settings?.feedCity || '').trim());
+  const feedGoodsType = xmlEscape((settings?.feedGoodsType || '').trim());
 
   const ads: string[] = [];
   for (const product of products) {
@@ -156,7 +157,7 @@ export async function buildAvitoFeed(): Promise<string> {
       .join('\n');
     ads.push(`    <Ad status="${adStatus}">
       <Id>${xmlEscape(product.article ?? '')}</Id>
-${feedCategory ? `      <Category>${feedCategory}</Category>\n      <Condition>Новый</Condition>\n` : ''}${feedCity ? `      <Address>${feedCity}</Address>\n` : ''}      <Title>${title}</Title>
+${feedCategory ? `      <Category>${feedCategory}</Category>\n      <GoodsType>${feedGoodsType}</GoodsType>\n      <Condition>Новое</Condition>\n      <AdType>Товар приобретен на продажу</AdType>\n` : ''}${feedCity ? `      <Address>${feedCity}</Address>\n` : ''}      <Title>${title}</Title>
       <Description>${description}</Description>
 ${price != null && price > 0 ? `      <Price currency="RUB">${Math.round(price)}</Price>\n` : ''}${images ? `      <Images>\n${images}\n      </Images>\n` : ''}    </Ad>`);
   }
