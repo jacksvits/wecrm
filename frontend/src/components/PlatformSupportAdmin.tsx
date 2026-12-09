@@ -129,7 +129,7 @@ export function PlatformSupportAdmin() {
       </aside>
 
       {/* Список обращений */}
-      <aside className='spa-threads' style={{
+      <aside className='spa-threads no-scrollbar' style={{
         width: 300, flexShrink: 0, borderRight: '1px solid var(--border-color)',
         background: 'var(--bg-sidebar)', overflowY: 'auto', padding: '0 4px',
       }}>
