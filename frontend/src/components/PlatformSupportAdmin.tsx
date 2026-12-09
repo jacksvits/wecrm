@@ -2,7 +2,6 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../api/client';
 import { SupportThreadRoom } from './SupportThreadRoom';
 import { useRealtime } from '../hooks/useRealtime';
-import { useRealtime } from '../hooks/useRealtime';
 import type { ChatMessage } from '../types';
 
 interface TenantInfo {
@@ -53,7 +52,7 @@ export function PlatformSupportAdmin() {
   useEffect(() => { loadTenants(); }, [loadTenants]);
 
   // Обращения и пилюли обновляются по realtime-событиям чата
-  useRealtime(['chat'], () => { load(); loadTenants(); });
+  useRealtime(['chat'], () => { loadThreads(); loadTenants(); });
 
   useEffect(() => {
     if (!slug) return;
