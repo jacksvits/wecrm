@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../hooks/useNotifications';
 
 // Десктопный колокольчик уведомлений (выпадающая панель в боковом меню).
@@ -7,6 +8,7 @@ import { useNotifications } from '../hooks/useNotifications';
 // общем с мобильной версией (slide-up панель в Layout.tsx).
 export function Notifications({ inRow = false }: { inRow?: boolean }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { items, unreadCount, markRead, markAllRead, deleteAll } = useNotifications();
   const [open, setOpen] = useState(false);
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
@@ -188,7 +190,7 @@ export function Notifications({ inRow = false }: { inRow?: boolean }) {
             items.map(n => <NotificationRow key={n.id} n={n} markRead={markRead} />)
           )}
           <button
-            onClick={() => { setOpen(false); window.location.href = '/notifications'; }}
+            onClick={() => { setOpen(false); navigate('/notifications'); }}
             style={{ display: 'block', width: '100%', padding: '12px 18px', background: 'var(--bg-card)', border: 'none', borderTop: '1px solid var(--border-color)', color: '#007AFF', fontSize: 13, fontWeight: 500, cursor: 'pointer', textAlign: 'center' }}
           >
             Все уведомления →
