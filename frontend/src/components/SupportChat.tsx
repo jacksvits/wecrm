@@ -13,6 +13,13 @@ const stripHtml = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp
 // Страница «Тех. поддержка»: персональный чат пользователя с поддержкой (в стиле общего чата).
 // Первое сообщение создаёт задачу-обращение; вся переписка дублируется в обсуждение задачи.
 // Для staff (admin/developer) — список обращений всех пользователей.
+
+// Иконки композера — как в глобальном чате (акцентный цвет)
+const svgIcon = (path: React.ReactNode) => (
+  <svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>{path}</svg>
+);
+const IconSmile = () => svgIcon(<><circle cx='12' cy='12' r='10'/><path d='M8 14s1.5 2 4 2 4-2 4-2'/><line x1='9' y1='9' x2='9.01' y2='9'/><line x1='15' y1='9' x2='15.01' y2='9'/></>);
+const IconMic = () => svgIcon(<><path d='M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z'/><path d='M19 10v2a7 7 0 0 1-14 0v-2'/><line x1='12' y1='19' x2='12' y2='23'/><line x1='8' y1='23' x2='16' y2='23'/></>);
 export function SupportChat() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -437,7 +444,7 @@ export function SupportChat() {
         {/* Эмодзи */}
         <div style={{ position: 'relative', flexShrink: 0 }}>
           <button type="button" onClick={() => setShowEmoji(v => !v)} title="Эмодзи"
-            style={{ width: 40, height: 40, borderRadius: '50%', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 20, lineHeight: 1 }}>🙂</button>
+            style={{ width: 40, height: 40, borderRadius: '50%', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--accent-color)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconSmile /></button>
           {showEmoji && (
             <div style={{ position: 'absolute', bottom: 48, right: 0, zIndex: 50 }}>
               <EmojiPicker onEmoji={t => { setText(v => v + t); setShowEmoji(false); }} />
@@ -450,9 +457,10 @@ export function SupportChat() {
           style={{
             width: 40, height: 40, borderRadius: '50%', border: 'none', flexShrink: 0, cursor: 'pointer',
             background: recording ? '#ef4444' : 'transparent',
-            color: recording ? '#fff' : 'var(--text-muted)', fontSize: 18, lineHeight: 1,
+            color: recording ? '#fff' : 'var(--accent-color)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
-          {recording ? `⏹ ${recordingSec}` : '🎤'}
+          {recording ? `⏹ ${recordingSec}` : <IconMic />}
         </button>
         <button
           onClick={handleSend}

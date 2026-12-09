@@ -39,6 +39,13 @@ const formatDayLabel = (date: string) => {
 };
 
 // Полноценная комната обращения в поддержку — тот же дизайн и функции, что и в обычном чате
+
+// Иконки композера — как в глобальном чате (акцентный цвет)
+const svgIcon = (path: React.ReactNode) => (
+  <svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>{path}</svg>
+);
+const IconSmile = () => svgIcon(<><circle cx='12' cy='12' r='10'/><path d='M8 14s1.5 2 4 2 4-2 4-2'/><line x1='9' y1='9' x2='9.01' y2='9'/><line x1='15' y1='9' x2='15.01' y2='9'/></>);
+const IconMic = () => svgIcon(<><path d='M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z'/><path d='M19 10v2a7 7 0 0 1-14 0v-2'/><line x1='12' y1='19' x2='12' y2='23'/><line x1='8' y1='23' x2='16' y2='23'/></>);
 export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomProps) {
   const [data, setData] = useState<ThreadData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -485,7 +492,7 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
           </label>
           <div style={{ position: 'relative', flexShrink: 0 }}>
             <button type='button' title='Эмодзи' onClick={() => setShowEmoji(v => !v)}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 18, padding: '0 4px', lineHeight: 1 }}>🙂</button>
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent-color)', padding: '0 4px', display: 'flex', alignItems: 'center' }}><IconSmile /></button>
             {showEmoji && (
               <div style={{ position: 'absolute', bottom: 36, left: 0, zIndex: 60 }}>
                 <EmojiPicker onEmoji={t => { setText(v => v + t); setShowEmoji(false); }} />
@@ -493,8 +500,8 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
             )}
           </div>
           <button title={recording ? 'Остановить запись' : 'Голосовое сообщение'} onClick={toggleRecording}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '0 4px', color: recording ? '#ff3b30' : 'var(--text-muted)' }}>
-            {recording ? `⏺ ${recordingSec}с` : '🎤'}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 4px', color: recording ? '#ff3b30' : 'var(--accent-color)', display: 'flex', alignItems: 'center' }}>
+            {recording ? `⏺ ${recordingSec}с` : <IconMic />}
           </button>
           <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
             <textarea
