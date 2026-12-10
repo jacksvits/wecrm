@@ -108,10 +108,10 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
       const tPrisma = getTenantPrisma(t.dbName || t.slug);
       const [cnt, branding] = await Promise.all([
         tPrisma.user.count({ where: { role: { is: { isSystemHandler: false } } } }),
-        tPrisma.branding.findFirst({ select: { logoPath: true } }),
+        tPrisma.branding.findFirst({ select: { iconPath: true } }),
       ]);
       usersCount = cnt;
-      logoPath = branding?.logoPath || null;
+      logoPath = branding?.iconPath ? '/uploads/branding/icon-192x192.png' : null; // иконка приложения из настроек
     } catch (e) {
       console.warn(`[PlatformSupport] tenant ${t.slug} недоступен:`, (e as Error).message);
     }
