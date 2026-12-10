@@ -149,7 +149,10 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
 
 // Список обращений в поддержку организации
 // Иконка приложения тенанта (файл из общего NFS: /app/tenants/<slug>/branding/)
-router.get('/tenant-icon/:slug.png', requirePlatformAdmin, (req, res) => {
+// Публичный: иконки тенантов и так отдаются с их доменов как PWA-ассеты,
+// а браузерный <img> не может отправить JWT-заголовок — авторизация скрыла бы
+// картинки в списке организаций.
+router.get('/tenant-icon/:slug.png', (req, res) => {
   let slug = String(req.params.slug || '').replace(/\.png$/i, '').replace(/[^a-z0-9-]/gi, ''); // :slug ловит и .png
   const file = path.join('/app/tenants', slug, 'branding', 'icon-192x192.png');
   if (!slug || !fs.existsSync(file)) { res.status(404).end(); return; }
