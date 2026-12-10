@@ -624,6 +624,7 @@ router.post('/', requireUser, async (req, res) => {
       labels,
       isPublished,
       pinnedToHome,
+      publishedAt,
     } = req.body;
 
     if (!title?.trim()) {
@@ -643,7 +644,11 @@ router.post('/', requireUser, async (req, res) => {
         coverImage: coverImage?.trim() || null,
         isPublished: !!isPublished,
         pinnedToHome: !!pinnedToHome,
-        publishedAt: isPublished ? new Date() : null,
+        publishedAt: isPublished
+        ? (publishedAt !== undefined && !isNaN(new Date(publishedAt).getTime())
+            ? new Date(publishedAt)
+            : new Date())
+        : null,
         authorId: user.id,
         categoryId: categoryId || null,
         subcategoryId: subcategoryId || null,
@@ -712,6 +717,7 @@ router.patch('/:id', requireUser, async (req, res) => {
       labels,
       isPublished,
       pinnedToHome,
+      publishedAt,
     } = req.body;
 
     const existing = await prisma.news.findUnique({
@@ -740,6 +746,12 @@ router.patch('/:id', requireUser, async (req, res) => {
     if (isPublished !== undefined) {
       data.isPublished = !!isPublished;
       data.publishedAt = isPublished ? new Date() : null;
+    }
+    // Явная дата публикации из редактора: без неё каждое сохранение
+    // опубликованной новости сбрасывало publishedAt на «сейчас»
+    if (publishedAt !== undefined) {
+      const d = new Date(publishedAt);
+      if (!isNaN(d.getTime())) data.publishedAt = d;
     }
     if (pinnedToHome !== undefined) data.pinnedToHome = !!pinnedToHome;
     if (tagIds !== undefined) {

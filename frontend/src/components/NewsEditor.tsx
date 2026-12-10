@@ -33,6 +33,7 @@ export function NewsEditor() {
   const [labels, setLabels] = useState('');
   const [isPublished, setIsPublished] = useState(false);
   const [pinnedToHome, setPinnedToHome] = useState(false);
+  const [publishedAt, setPublishedAt] = useState('');
   const [uploadingCover, setUploadingCover] = useState(false);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const contentQuillRef = useRef<any>(null);
@@ -86,7 +87,14 @@ export function NewsEditor() {
     } catch {}
   };
 
-  const loadNews = async () => {
+  const toLocalInput = (d?: string) => {
+  if (!d) return '';
+  const x = new Date(d);
+  x.setMinutes(x.getMinutes() - x.getTimezoneOffset());
+  return x.toISOString().slice(0, 16);
+};
+
+const loadNews = async () => {
     if (!id) return;
     setLoading(true);
     try {
@@ -102,6 +110,7 @@ export function NewsEditor() {
       setLabels(n.labels?.join(', ') || '');
       setIsPublished(n.isPublished || false);
       setPinnedToHome(n.pinnedToHome || false);
+      setPublishedAt(toLocalInput(n.publishedAt));
       setVkPublished(n.vkPostId && n.vkPublishedAt
         ? { postId: n.vkPostId, url: '', publishedAt: n.vkPublishedAt }
         : null);
@@ -212,6 +221,7 @@ export function NewsEditor() {
         labels: labels.split(',').map(l => l.trim()).filter(Boolean),
         isPublished: publish,
         pinnedToHome,
+        publishedAt: publishedAt ? new Date(publishedAt).toISOString() : undefined,
       };
 
       if (isEdit && id) {
@@ -638,6 +648,30 @@ export function NewsEditor() {
         <label htmlFor="pinnedToHome" style={{ fontSize: 14, cursor: 'pointer', color: 'var(--text-color)' }}>
           📌 Закрепить на главной
         </label>
+      </div>
+
+      {/* Дата публикации */}
+      <div style={{ marginBottom: 24 }}>
+        <label htmlFor="publishedAt" style={{ fontSize: 14, display: 'block', marginBottom: 6, color: 'var(--text-color)' }}>
+          Дата публикации
+        </label>
+        <input
+          type="datetime-local"
+          id="publishedAt"
+          value={publishedAt}
+          onChange={e => setPublishedAt(e.target.value)}
+          style={{
+            padding: '8px 12px',
+            border: '1px solid var(--border-color, #ddd)',
+            borderRadius: 8,
+            fontSize: 14,
+            background: 'var(--bg-color, #fff)',
+            color: 'var(--text-color)',
+          }}
+        />
+        <div style={{ fontSize: 12, color: 'var(--text-muted, #888)', marginTop: 4 }}>
+          Пусто — будет использовано время сохранения
+        </div>
       </div>
 
       {/* Кнопки */}
