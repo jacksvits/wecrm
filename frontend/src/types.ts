@@ -131,6 +131,7 @@ export interface PriceType {
   forVk?: boolean;
   forOzon?: boolean;
   forWb?: boolean;
+  forAvito?: boolean;
   isRetail?: boolean;
   forCashless?: boolean;
 }

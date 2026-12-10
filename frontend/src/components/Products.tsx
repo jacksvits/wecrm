@@ -2606,14 +2606,15 @@ function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: 
   const [forVk, setForVk] = useState(isNew ? false : !!priceType.forVk);
   const [forOzon, setForOzon] = useState(isNew ? false : !!priceType.forOzon);
   const [forWb, setForWb] = useState(isNew ? false : !!priceType.forWb);
+  const [forAvito, setForAvito] = useState(isNew ? false : !!priceType.forAvito);
   const [isRetail, setIsRetail] = useState(isNew ? false : !!priceType.isRetail);
   const [forCashless, setForCashless] = useState(isNew ? false : !!priceType.forCashless);
   const [error, setError] = useState('');
 
   const save = async () => {
     try {
-      if (isNew) await api.products.priceTypes.create({ name, label, color, forVitrine, forVk, forOzon, forWb, isRetail, forCashless, division });
-      else await api.products.priceTypes.update(priceType.id, { label, color, forVitrine, forVk, forOzon, forWb, isRetail, forCashless });
+      if (isNew) await api.products.priceTypes.create({ name, label, color, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, division });
+      else await api.products.priceTypes.update(priceType.id, { label, color, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless });
       onSaved();
     } catch (e: any) { setError(e.message || 'Ошибка'); }
   };
@@ -2665,9 +2666,18 @@ function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: 
             <input type="checkbox" checked={forWb} onChange={e => setForWb(e.target.checked)} />
             Для WB
           </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: 'pointer' }}>
+            <input type="checkbox" checked={forAvito} onChange={e => setForAvito(e.target.checked)} />
+            Для АВИТО
+          </label>
           {forOzon && (
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -6 }}>
               Этот вид цен будет использоваться при синхронизации с OZON Seller вместо розничного. Отметить можно только один вид цен.
+            </div>
+          )}
+          {forAvito && (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -6 }}>
+              Этот вид цен будет использоваться при выгрузке товаров на Авито (фид и синхронизация цен). Отметить можно только один вид цен.
             </div>
           )}
           </>

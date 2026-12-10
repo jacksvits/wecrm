@@ -380,7 +380,7 @@ router.get('/meta/price-types', async (req, res) => {
  */
 router.post('/meta/price-types', async (req, res) => {
   try {
-    const { name, label, color, sortOrder, forVitrine, forVk, forOzon, forWb, isRetail, forCashless, division } = req.body;
+    const { name, label, color, sortOrder, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, division } = req.body;
     if (!name?.trim() || !label?.trim()) return res.status(400).json({ error: 'Название и метка обязательны' });
     const count = await prisma.priceType.count();
     const priceType = await prisma.priceType.create({
@@ -394,6 +394,8 @@ router.post('/meta/price-types', async (req, res) => {
     if (forOzon) { await resetPriceTypeFlag('for_ozon'); await setPriceTypeFlag('for_ozon', priceType.id, true); }
     // опция «WB»: эксклюзивный флаг — отмеченным может быть только один вид цен
     if (forWb) { await resetPriceTypeFlag('for_wb'); await setPriceTypeFlag('for_wb', priceType.id, true); }
+    // опция «Авито»: эксклюзивный флаг — отмеченным может быть только один вид цен
+    if (forAvito) { await resetPriceTypeFlag('for_avito'); await setPriceTypeFlag('for_avito', priceType.id, true); }
     res.status(201).json(priceType);
   } catch (err: any) {
     if (err.code === 'P2002') return res.status(400).json({ error: 'Такой вид цены уже есть' });
@@ -438,6 +440,11 @@ router.patch('/meta/price-types/:id', async (req, res) => {
     if (req.body.forWb !== undefined) {
       if (req.body.forWb) { await resetPriceTypeFlag('for_wb'); await setPriceTypeFlag('for_wb', req.params.id, true); }
       else await setPriceTypeFlag('for_wb', req.params.id, false);
+    }
+    // опция «Авито»: эксклюзивный флаг — при включении снимаем с остальных видов цен
+    if (req.body.forAvito !== undefined) {
+      if (req.body.forAvito) { await resetPriceTypeFlag('for_avito'); await setPriceTypeFlag('for_avito', req.params.id, true); }
+      else await setPriceTypeFlag('for_avito', req.params.id, false);
     }
     const priceType = await prisma.priceType.update({ where: { id: req.params.id }, data });
     res.json(priceType);
