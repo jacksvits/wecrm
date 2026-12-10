@@ -432,7 +432,7 @@ router.get('/pinned', async (_req, res) => {
         tags: true,
       },
       orderBy: { publishedAt: 'desc' },
-      take: 10,
+      take: 50,
     });
     // Дашборд tenant'а: показываем и закреплённые новости платформы
     const platformPinned = await platformNewsForDashboard({ pinnedToHome: true }, 50, false);
