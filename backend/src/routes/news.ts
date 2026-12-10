@@ -435,7 +435,7 @@ router.get('/pinned', async (_req, res) => {
       take: 10,
     });
     // Дашборд tenant'а: показываем и закреплённые новости платформы
-    const platformPinned = await platformNewsForDashboard({ pinnedToHome: true }, 10, false);
+    const platformPinned = await platformNewsForDashboard({ pinnedToHome: true }, 50, false);
     const localIds = new Set(news.map((n: any) => n.id));
     res.json([...news, ...platformPinned.filter((n: any) => !localIds.has(n.id))]);
   } catch (err: any) {
