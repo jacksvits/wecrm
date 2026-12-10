@@ -150,7 +150,7 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
 // Список обращений в поддержку организации
 // Иконка приложения тенанта (файл из общего NFS: /app/tenants/<slug>/branding/)
 router.get('/tenant-icon/:slug.png', requirePlatformAdmin, (req, res) => {
-  const slug = String(req.params.slug || '').replace(/[^a-z0-9-]/gi, '');
+  let slug = String(req.params.slug || '').replace(/\.png$/i, '').replace(/[^a-z0-9-]/gi, ''); // :slug ловит и .png
   const file = path.join('/app/tenants', slug, 'branding', 'icon-192x192.png');
   if (!slug || !fs.existsSync(file)) { res.status(404).end(); return; }
   res.setHeader('Content-Type', 'image/png');
