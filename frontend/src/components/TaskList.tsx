@@ -86,6 +86,9 @@ export function TaskList() {
     return fromUrl || "all";
   });
   const [projectFilter, setProjectFilter] = useState<string>("all");
+  // Режим просмотра подзадач: /tasks?parentId=<id>
+  const parentFilter = searchParams.get("parentId");
+  const [parentTask, setParentTask] = useState<Task | null>(null);
   const [contactFilter, setContactFilter] = useState<string>(() => {
     const fromUrl = searchParams.get("contactId");
     return fromUrl || "";
@@ -201,19 +204,26 @@ export function TaskList() {
     api.users.list().then(setUsers);
     api.projects.list("flat=true").then(setProjects);
     api.statuses.list("task").then(setStatuses);
-  }, [filter, assigneeFilter, projectFilter, contactFilter, search, sortBy, hideCompleted, favoriteOnly]);
+  }, [filter, assigneeFilter, projectFilter, contactFilter, search, sortBy, hideCompleted, favoriteOnly, parentFilter]);
   const loadTasks = () => {
     let params = new URLSearchParams();
     if (filter !== "all") params.set("filter", filter);
     if (assigneeFilter !== "all") params.set("assigneeId", assigneeFilter);
     if (projectFilter !== "all") params.set("project", projectFilter);
     if (contactFilter) params.set("contactId", contactFilter);
+    if (parentFilter) params.set("parentId", parentFilter);
     if (search) params.set("search", search);
     if (sortBy) params.set("sort", sortBy);
     if (hideCompleted) params.set("hideCompleted", "true");
     if (favoriteOnly) params.set("favorite", "true");
     api.tasks.list(params.toString()).then(setTasks);
   };
+
+  // Загрузка родительской задачи для режима подзадач (?parentId=)
+  useEffect(() => {
+    if (!parentFilter) { setParentTask(null); return; }
+    api.tasks.get(parentFilter).then(setParentTask).catch(() => setParentTask(null));
+  }, [parentFilter]);
 
   // Real-time updates for tasks
   useRealtime(["tasks", "comments"], (data) => {
@@ -440,7 +450,7 @@ export function TaskList() {
     return Array.from(groups.entries()).map(([id, g]) => ({ id, ...g }));
   };
 
-  const taskGroups = groupByProject(rootTasks);
+  const taskGroups = groupByProject(parentFilter ? sortedTasks : rootTasks);
   const viewBtn = (mode: ViewMode, label: string, icon: string) => (
     <button
       key={mode}
@@ -1267,6 +1277,21 @@ export function TaskList() {
           </span>
         </div>
       )}
+      {(task._count?.children ?? 0) > 0 && (
+        <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2, paddingRight: 32 }}>
+          Подзадачи:{" "}
+          <span
+            title="Перейти к списку подзадач"
+            style={{ color: "#1565c0", cursor: "pointer", fontWeight: 600 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(`/tasks?parentId=${task.id}`);
+            }}
+          >
+            {task._count!.children}
+          </span>
+        </div>
+      )}
       {/* Аватарка создателя задачи — правый нижний угол карточки */}
       {task.creator && (
         <div
@@ -1622,8 +1647,8 @@ export function TaskList() {
           {!isGuest && (
             <button
               className="btn-action"
-              onClick={() => openCreate()}
-              title="Создать задачу"
+              onClick={() => openCreate(parentFilter || undefined)}
+              title={parentFilter ? "Создать подзадачу" : "Создать задачу"}
             >
               +
             </button>
@@ -1743,10 +1768,40 @@ export function TaskList() {
           Только активные{" "}
         </label>{" "}
       </div>{" "}
-      {viewMode === "grid" && renderGrid()}{" "}
-      {viewMode === "list" && renderList()}{" "}
-      {viewMode === "kanban" && renderKanban()}{" "}
-      {viewMode === "calendar" && <TaskCalendar onOpenTask={(id) => navigate(`/tasks/${id}`)} />}{" "}
+      {parentFilter && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            marginBottom: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => navigate("/tasks")}
+            style={{
+              padding: "6px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--border-color)",
+              background: "var(--bg-card)",
+              color: "var(--text-secondary)",
+              fontSize: 13,
+              cursor: "pointer",
+            }}
+          >
+            ← Назад к задачам
+          </button>
+          <span style={{ fontSize: 14, fontWeight: 600 }}>
+            Подзадачи{parentTask ? `: ${parentTask.title}` : ""} ({sortedTasks.length})
+          </span>
+        </div>
+      )}
+      {!parentFilter && viewMode === "grid" && renderGrid()}{" "}
+      {(parentFilter || viewMode === "list") && renderList()}{" "}
+      {!parentFilter && viewMode === "kanban" && renderKanban()}{" "}
+      {!parentFilter && viewMode === "calendar" && <TaskCalendar onOpenTask={(id) => navigate(`/tasks/${id}`)} />}{" "}
       {showModal && (
         <div
           style={{
