@@ -118,7 +118,7 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
       // отдаём файл сами из /app/tenants/<slug>/branding/ (проверка наличия).
       if (branding?.iconPath) {
         const iconFile = path.join('/app/tenants', t.slug, 'branding', 'icon-192x192.png');
-        if (fs.existsSync(iconFile)) logoPath = `/api/platform-support/tenant-icon/${t.slug}.png`;
+        if (fs.existsSync(iconFile)) logoPath = `/api/tenant-icon/${t.slug}.png`;
       }
     } catch (e) {
       console.warn(`[PlatformSupport] tenant ${t.slug} недоступен:`, (e as Error).message);

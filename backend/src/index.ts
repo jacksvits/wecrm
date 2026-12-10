@@ -30,6 +30,8 @@ import commentRoutes from './routes/comments.js';
 import pushRoutes from './routes/push.js';
 import notificationRoutes from './routes/notifications.js';
 import chatRoutes, { supportTokenRouter } from './routes/chat.js';
+import fs from 'fs';
+import path from 'path';
 import platformSupportRoutes, { platformSupportNotifyRouter } from './routes/platform-support.js';
 import supportChatRoutes from './routes/support-chat.js';
 import uploadRoutes from './routes/uploads.js';
@@ -292,6 +294,17 @@ app.use('/api/notifications', notificationRoutes);
 // Служебный доступ платформы к чату поддержки (общий токен, без сессии) — раньше сессионного роутера
 app.use('/api/chat', supportTokenRouter);
 app.use('/api/chat', chatRoutes);
+// Публичные иконки тенантов (ПЕРЕД notify-роутером: его router.use с
+// проверкой общего токена отвечал 401 на всём префиксе /api/platform-support,
+// а браузерный <img> не может отправить ни сессию, ни токен)
+app.get('/api/tenant-icon/:slug.png', (req, res) => {
+  const slug = String(req.params.slug || '').replace(/\.png$/i, '').replace(/[^a-z0-9-]/gi, '');
+  const file = path.join('/app/tenants', slug, 'branding', 'icon-192x192.png');
+  if (!slug || !fs.existsSync(file)) { res.status(404).end(); return; }
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  fs.createReadStream(file).pipe(res);
+});
 // Уведомления tenant'ов о новых обращениях (общий токен, без сессии)
 app.use('/api/platform-support', platformSupportNotifyRouter);
 // Админка платформы: прокси в чаты поддержки организаций
