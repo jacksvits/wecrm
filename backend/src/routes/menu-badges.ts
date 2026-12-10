@@ -2,12 +2,11 @@ import { Router } from 'express' ; import { prisma } from '../lib/prisma.js' ;
 import { pinTenantContext } from '../lib/tenant.js' ;
 import { authMiddleware, AuthRequest } from '../middleware/auth.js' ;
 import { withImap } from './mail.js' ;
+import { countActiveTasks } from '../lib/active-tasks.js' ;
 
 // Счётчики пунктов меню: «Задачи (N)», «Напоминания (M)», «Почтовый клиент (W)»
 const router = Router() ;
 router.use(authMiddleware) ;
-
-const isAdmin = (req: AuthRequest) => ['admin', 'developer'].includes(req.user?.role || '') ;
 
 // In-memory кэш счётчиков (per-user, TTL 60 с) — почта ходит в IMAP, без кэша поллинг меню
 // создавал бы постоянное подключение к серверу почты у каждого пользователя
@@ -20,23 +19,7 @@ export function invalidateMenuBadges(userIds: string[]) {
   for (const id of userIds) badgesCache.delete(id) ;
 }
 
-// Активные задачи: статус входит в статусы с isActive=true (как фильтр «Скрывать выполненные» в TaskList)
-async function countActiveTasks(req: AuthRequest): Promise<number> {
-  const activeStatuses = await prisma.status.findMany({ where: { entityType: 'task', isActive: true }, select: { name: true } }) ;
-  if (!activeStatuses.length) return 0 ;
-  const where: any = { status: { in: activeStatuses.map(s => s.name) } } ;
-  if (!isAdmin(req)) {
-    const userId = req.user!.id ;
-    where.OR = [
-      { creatorId: userId },
-      { assignees: { some: { userId } } },
-      { curators: { some: { userId } } },
-      { project: { users: { some: { userId } } } },
-      { contact: { userId } },
-    ] ;
-  }
-  return prisma.task.count({ where }) ;
-}
+
 
 // Непрочитанные сообщения в чатах пользователя (без обращений в поддержку)
 async function countChatUnread(userId: string): Promise<number> {
@@ -126,7 +109,7 @@ router.get('/', async (req: AuthRequest, res) => {
     const cached = badgesCache.get(cacheKey) ;
     if (cached && cached.expiry > Date.now()) return res.json(cached.data) ;
     const [tasks, reminders, chat, support] = await Promise.all([
-      countActiveTasks(req),
+      countActiveTasks(req.user!.id, req.user!.role),
       countActiveReminders(req),
       countChatUnread(req.user!.id),
       countSupportAppeals(req.user!.id, req.user?.canSeeAllSupportTickets === true),

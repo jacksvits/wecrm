@@ -381,8 +381,10 @@ export function TaskList() {
   };
   const filteredTasks = tasks.filter((t) => {
     if (hideCompleted) {
+      // Строго, как счётчики на бэкенде (lib/active-tasks): статус должен быть в справочнике и активным.
+      // Осиротевшие статусы (нет в справочнике) активными не считаются.
       const taskStatus = statuses.find((s) => s.name === t.status);
-      if (taskStatus && !taskStatus.isActive) return false;
+      if (!taskStatus || taskStatus.isActive === false) return false;
     }
     if (contactFilter && t.contactId !== contactFilter) return false;
     return true;

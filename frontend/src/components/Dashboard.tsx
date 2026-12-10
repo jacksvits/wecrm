@@ -97,7 +97,6 @@ export function Dashboard() {
   // Доступ к разделу «Задачи»: у админа есть всё, у остальных — по allowedPages (см. RequireRole в App.tsx)
   const canViewTasks = user?.role === 'admin' || ((user as any)?.allowedPages || []).includes('/tasks');
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [myTasks, setMyTasks] = useState<Task[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [statuses, setStatuses] = useState<Status[]>([]);
   // Персональные настройки метрик (порядок + видимость), null — пока не загрузились
@@ -110,19 +109,13 @@ export function Dashboard() {
   );
 
   const loadStats = () => api.dashboard.stats().then(setStats);
-  const loadMyTasks = () => {
-    if (!canViewTasks) return;
-    if (user?.id) {
-      api.tasks.list('assigneeId=' + user.id).then(setMyTasks);
-    }
-  };
   const loadAllTasks = () => {
     if (!canViewTasks) return;
     api.tasks.list('').then(setAllTasks);
   };
 
   useRealtime(['tasks','deals','contacts','projects'], () => { loadStats(); });
-  useRealtime(['tasks'], () => { if (!canViewTasks) return; loadMyTasks(); loadAllTasks(); });
+  useRealtime(['tasks'], () => { if (!canViewTasks) return; loadAllTasks(); });
 
   useEffect(() => {
     loadStats();
@@ -132,7 +125,6 @@ export function Dashboard() {
 
   useEffect(() => {
     if (!canViewTasks) return;
-    loadMyTasks();
     loadAllTasks();
   }, [user?.id, canViewTasks]);
 
@@ -148,18 +140,6 @@ export function Dashboard() {
     }
   }, [user?.id]);
 
-  // Filter: only tasks where current user is assignee AND status is active
-  const activeMyTasks = myTasks.filter((t) => {
-    const taskStatus = statuses.find((s) => s.name === t.status);
-    return taskStatus?.isActive !== false;
-  });
-
-  // Filter: all tasks with active status
-  const activeTasksCount = allTasks.filter((t) => {
-    const taskStatus = statuses.find((s) => s.name === t.status);
-    return taskStatus?.isActive !== false;
-  }).length;
-
   // Избранные задачи (личная отметка «Избранное») — отображаются в дашборде карточками
   const favoriteTasks = allTasks.filter((t) => t.isFavorite);
 
@@ -169,14 +149,14 @@ export function Dashboard() {
     {
       key: 'my_tasks',
       label: 'Мои задачи',
-      value: String(activeMyTasks.length),
+      value: String(stats.metrics?.myActiveTasks ?? 0),
       delta: 'назначено',
       path: '/tasks?assigneeId=' + user?.id + '&hideCompleted=true'
     },
     {
       key: 'active_tasks',
       label: 'Активные задачи',
-      value: String(activeTasksCount),
+      value: String(stats.metrics?.activeTasks ?? 0),
       delta: 'в работе',
       path: '/tasks?hideCompleted=true'
     },

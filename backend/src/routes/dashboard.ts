@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { getTochkaStateNonBlocking, loadAccountUsers } from './tochka.js';
+import { countActiveTasks } from '../lib/active-tasks.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -17,8 +18,7 @@ router.get('/stats', async (req: AuthRequest, res) => {
   const oneMinuteAgo = new Date(Date.now() - 1 * 60 * 1000);
   // Виджет «кто онлайн» — только для сотрудников: клиентам не отдаём список и счётчик
   const staff = await isStaffUser(req.user!.id);
-  const [activeTasks, overdueTasks, dealsInProgress, totalDealValue, completedProjects, users, onlineUsersCount, onlineUsersList, totalTasks, totalContacts, totalDeals, totalProjects] = await Promise.all([
-    prisma.task.count({ where: { status: { in: ['open', 'in_progress', 'load'] } } }),
+  const [overdueTasks, dealsInProgress, totalDealValue, completedProjects, users, onlineUsersCount, onlineUsersList, totalTasks, totalContacts, totalDeals, totalProjects] = await Promise.all([
     // Просрочено: активные задачи текущего пользователя с вышедшим сроком исполнения
     prisma.task.count({ where: { status: { in: ['open', 'in_progress', 'load'] }, dueDate: { lt: new Date() }, assignees: { some: { userId: req.user!.id } } } }),
     prisma.deal.count({ where: { stage: { notIn: ['won', 'lost'] } } }),
@@ -37,6 +37,12 @@ router.get('/stats', async (req: AuthRequest, res) => {
     prisma.contact.count(),
     prisma.deal.count(),
     prisma.project.count(),
+  ]);
+
+  // Активные задачи — единый подсчёт с бейджем меню (lib/active-tasks): строго по справочнику статусов
+  const [activeTasks, myActiveTasks] = await Promise.all([
+    countActiveTasks(req.user!.id, req.user!.role),
+    countActiveTasks(req.user!.id, req.user!.role, { assigneeId: req.user!.id }),
   ]);
 
   const monthlyDeals = await prisma.deal.groupBy({
@@ -66,6 +72,7 @@ router.get('/stats', async (req: AuthRequest, res) => {
     tochkaBalances,
     metrics: {
       activeTasks,
+      myActiveTasks,
       overdueTasks,
       dealsInProgress,
       totalDealValue: totalDealValue._sum.value || 0,
