@@ -18,7 +18,7 @@ import { shopDirFor, shopUrlPrefix, moveEntry } from '../lib/shop-dir.js';
 // Колонки флагов вида цены вне схемы Prisma — имя колонки только из белого списка,
 // значение и id передаются bind-параметрами (защита от SQL-инъекций вместо
 // интерполяции строк в $executeRawUnsafe)
-const PRICE_TYPE_FLAG_COLUMNS = new Set(['for_vitrine', 'for_vk', 'for_ozon', 'for_wb', 'is_retail', 'for_cashless']);
+const PRICE_TYPE_FLAG_COLUMNS = new Set(['for_vitrine', 'for_vk', 'for_ozon', 'for_wb', 'for_avito', 'is_retail', 'for_cashless']);
 async function setPriceTypeFlag(column: string, id: string, value: boolean) {
   if (!PRICE_TYPE_FLAG_COLUMNS.has(column)) throw new Error(`Неизвестная колонка флага: ${column}`);
   await prisma.$executeRaw`UPDATE price_types SET ${Prisma.raw(column)} = ${value} WHERE id = ${id}`;
