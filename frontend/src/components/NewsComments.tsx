@@ -132,11 +132,11 @@ export function NewsComments({ newsId }: { newsId: string }) {
                       color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
                       fontSize: 11, fontWeight: 600,
                     }}>
-                      {(comment.author?.name || '?').charAt(0).toUpperCase()}
+                      {(comment.author?.name || comment.authorName || '?').charAt(0).toUpperCase()}
                     </div>
                   )}
                   <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>
-                    {comment.author?.name || 'Пользователь'}
+                    {comment.author?.name || comment.authorName || 'Пользователь'}
                   </span>
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                     {new Date(comment.createdAt).toLocaleString('ru-RU')}

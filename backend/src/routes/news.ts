@@ -12,17 +12,34 @@ import { uploadsRoot, tenantUploadPrefix, platformPrisma, currentTenant } from '
 const router = Router();
 
 /**
- * Новости платформы (главного tenant'а) для дашбордов остальных организаций.
- * GET / и /pinned читают только БД текущего tenant'а — админы tenant'ов новости
- * платформы не видели. Подмешиваем их сюда. На самой платформе (isMain) ничего
- * не подмешиваем: там локальная лента и есть платформенная.
+ * Новости платформы (главного tenant'а) из категории "WeLANS CRM" — показываются
+ * в дашбордах остальных организаций (слайдер и промо-блоки), но не на странице
+ * новостей tenant'а. На самой платформе (isMain) ничего не подмешиваем.
  */
+let platformCategoryId: string | null | undefined;
+async function getPlatformCategoryId(): Promise<string | null> {
+  if (platformCategoryId !== undefined) return platformCategoryId;
+  try {
+    const cat = await (platformPrisma as any).category.findFirst({
+      where: { OR: [{ name: 'WeLANS CRM' }, { slug: 'welans-crm' }] },
+      select: { id: true },
+    });
+    platformCategoryId = cat?.id ?? null;
+  } catch (err: any) {
+    console.error('[news:platform-category]', err);
+    platformCategoryId = null;
+  }
+  return platformCategoryId ?? null;
+}
+
 async function platformNewsForDashboard(where: any, take: number, withCounts: boolean) {
   const tenant = currentTenant();
   if (!tenant || tenant.isMain) return [] as any[];
   try {
+    const categoryId = await getPlatformCategoryId();
+    if (!categoryId) return [];
     const news = await (platformPrisma as any).news.findMany({
-      where,
+      where: { ...where, isPublished: true, categoryId },
       include: {
         author: { select: { id: true, name: true, avatar: true } },
         category: true,
@@ -61,11 +78,24 @@ async function platformNewsForDashboard(where: any, take: number, withCounts: bo
   }
 }
 
-// Публичные страницы перенесённых новостей на прежних адресах welans.ru/<slug>/.
-// Доступны только записи из импортированной категории, остальные новости CRM не раскрываются.
-// Публичная мини-страница новости с OpenGraph-тегами: ВК (и другие парсеры) по
-// этому URL рисуют превью с обложкой, когда постим на стену токеном сообщества
-// (фото-вложения этому токену недоступны, VK Error 27)
+/**
+ * Новости платформы может редактировать только главный администратор платформы:
+ * для tenant'а любая новость, которая есть только в платформенной БД, — read-only.
+ * Возвращает false и отвечает 403, если редактирование запрещено.
+ */
+async function forbidPlatformNewsEdit(id: string, res: any): Promise<boolean> {
+  const tenant = currentTenant();
+  if (!tenant || tenant.isMain) return true;
+  const local = await prisma.news.findUnique({ where: { id }, select: { id: true } });
+  if (local) return true;
+  const platformNews = await (platformPrisma as any).news.findUnique({ where: { id }, select: { id: true } });
+  if (platformNews) {
+    res.status(403).json({ error: 'Новости платформы может редактировать только главный администратор' });
+    return false;
+  }
+  return true; // нет ни там, ни там — дальше обработчик ответит 404
+}
+
 router.get('/:id/cover-page', async (req, res) => {
   try {
     const news = await prisma.news.findUnique({ where: { id: req.params.id } });
@@ -236,6 +266,7 @@ router.get('/', async (req, res) => {
       subcategory,
       tag,
       label,
+      platform,
       page = '1',
       limit = '12'
     } = req.query;
@@ -304,11 +335,13 @@ router.get('/', async (req, res) => {
       commentsCount: commentCounts.find((c) => c.newsId === n.id)?._count._all || 0,
     }));
 
-    // Дашборд tenant'а: подмешиваем новости платформы (только без фильтров и на 1-й странице)
+    // Дашборд tenant'а (?platform=1): подмешиваем новости платформы из категории
+    // "WeLANS CRM" — только виджеты дашборда передают этот параметр, страница
+    // новостей tenant'а их не показывает
     let mergedNews: any[] = newsWithCounts;
     let totalWithPlatform = total;
-    if (!q && !category && !subcategory && !tag && !label && page === '1') {
-      const platformNews = await platformNewsForDashboard({ isPublished: true }, take * 2, true);
+    if (platform === '1' && !q && !category && !subcategory && !tag && !label) {
+      const platformNews = await platformNewsForDashboard({}, take * 2, true);
       const localIds = new Set(newsWithCounts.map((n: any) => n.id));
       const fresh = platformNews.filter((n: any) => !localIds.has(n.id));
       mergedNews = [...newsWithCounts, ...fresh]
@@ -370,7 +403,7 @@ router.get('/pinned', async (_req, res) => {
       take: 10,
     });
     // Дашборд tenant'а: показываем и закреплённые новости платформы
-    const platformPinned = await platformNewsForDashboard({ isPublished: true, pinnedToHome: true }, 10, false);
+    const platformPinned = await platformNewsForDashboard({ pinnedToHome: true }, 10, false);
     const localIds = new Set(news.map((n: any) => n.id));
     res.json([...news, ...platformPinned.filter((n: any) => !localIds.has(n.id))]);
   } catch (err: any) {
@@ -632,6 +665,9 @@ router.patch('/:id', requireUser, async (req, res) => {
     if (user.role !== 'admin' && user.canEditNews === false) {
       return res.status(403).json({ error: 'У вашей роли нет права редактировать новости' });
     }
+
+    // Новости платформы может редактировать только главный администратор платформы
+    if (!(await forbidPlatformNewsEdit(req.params.id, res))) return;
     const {
       title,
       slug,
@@ -730,6 +766,9 @@ router.delete('/:id', requireUser, async (req, res) => {
     if (user.role !== 'admin' && user.canEditNews === false) {
       return res.status(403).json({ error: 'У вашей роли нет права редактировать новости' });
     }
+
+    // Новости платформы может редактировать только главный администратор платформы
+    if (!(await forbidPlatformNewsEdit(req.params.id, res))) return;
     const existing = await prisma.news.findUnique({
       where: { id: req.params.id },
     });
@@ -767,6 +806,9 @@ router.post('/:id/publish-to-vk', requireUser, async (req, res) => {
     if (user.role !== 'admin' && user.canEditNews === false) {
       return res.status(403).json({ error: 'У вашей роли нет права редактировать новости' });
     }
+
+    // Новости платформы может редактировать только главный администратор платформы
+    if (!(await forbidPlatformNewsEdit(req.params.id, res))) return;
     const existing = await prisma.news.findUnique({ where: { id: req.params.id } });
     if (!existing) {
       return res.status(404).json({ error: 'Новость не найдена' });
@@ -1044,6 +1086,9 @@ router.post('/:id/history/:historyId/restore', requireUser, async (req, res) => 
     if (user.role !== 'admin' && user.canEditNews === false) {
       return res.status(403).json({ error: 'У вашей роли нет права редактировать новости' });
     }
+
+    // Новости платформы может редактировать только главный администратор платформы
+    if (!(await forbidPlatformNewsEdit(req.params.id, res))) return;
     const historyEntry = await prisma.newsHistory.findUnique({
       where: { id: req.params.historyId },
     });
@@ -1187,7 +1232,18 @@ router.post('/:id/reaction', requireUser, async (req, res) => {
  */
 router.get('/:id/comments', async (req, res) => {
   try {
-    const comments = await prisma.newsComment.findMany({
+    // Комментарии платформенной новости читаем из платформенной БД
+    // (пользователи tenant'ов пишут туда через POST /:id/comments)
+    let commentsDb: any = prisma;
+    const tenant0 = currentTenant();
+    if (tenant0 && !tenant0.isMain) {
+      const local = await prisma.news.findUnique({ where: { id: req.params.id }, select: { id: true } });
+      if (!local) {
+        const platformNews = await (platformPrisma as any).news.findUnique({ where: { id: req.params.id }, select: { id: true } });
+        if (platformNews) commentsDb = platformPrisma;
+      }
+    }
+    const comments = await commentsDb.newsComment.findMany({
       where: { newsId: req.params.id },
       include: {
         author: { select: { id: true, name: true, avatar: true } },
@@ -1217,18 +1273,44 @@ router.post('/:id/comments', requireUser, async (req, res) => {
       return res.status(400).json({ error: 'Комментарий слишком длинный' });
     }
 
-    const news = await prisma.news.findUnique({ where: { id: req.params.id } });
+    let news: any = await prisma.news.findUnique({ where: { id: req.params.id } });
     if (!news) {
-      // Новость платформы, открытая с tenant'а: пользователь tenant'а не существует
-      // в платформенной БД, authorId не пройдёт FK — комментарии только на платформе
+      // Новость платформы, открытая с tenant'а: все авторизованные пользователи
+      // могут комментировать. Пользователь tenant'а отсутствует в платформенной БД,
+      // поэтому автор фиксируется строкой authorName.
       const tenant = currentTenant();
       if (tenant && !tenant.isMain) {
         const platformNews = await (platformPrisma as any).news.findUnique({
           where: { id: req.params.id },
-          select: { id: true },
+          select: { id: true, authorId: true, title: true },
         });
         if (platformNews) {
-          return res.status(403).json({ error: 'Комментарии к новостям платформы доступны на welans.cc' });
+          const comment = await (platformPrisma as any).newsComment.create({
+            data: {
+              newsId: req.params.id,
+              authorName: user.name || user.email || 'Пользователь',
+              content: content.trim(),
+            },
+          });
+          // Уведомляем автора новости платформы (кроме самого комментатора)
+          if (platformNews.authorId !== user.id) {
+            try {
+              const notif = await (platformPrisma as any).notification.create({
+                data: {
+                  userId: platformNews.authorId,
+                  type: 'comment',
+                  title: 'Новый комментарий',
+                  body: `${user.name || 'Пользователь'} прокомментировал новость "${platformNews.title}"`,
+                  entityType: 'news',
+                  entityId: platformNews.id,
+                },
+              });
+              notificationEmitter.emit('notification', { userId: platformNews.authorId, notification: notif });
+            } catch (e) {
+              console.error('Failed to create notification:', e);
+            }
+          }
+          return res.status(201).json(comment);
         }
       }
       return res.status(404).json({ error: 'Новость не найдена' });

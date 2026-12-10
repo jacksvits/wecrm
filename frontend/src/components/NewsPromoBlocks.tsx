@@ -22,7 +22,7 @@ export function NewsPromoBlocks() {
 
   const load = useCallback(() => {
     // Запас новостей берём с запасом, чтобы после исключения закреплённых осталось 3
-    Promise.all([api.news.pinned(), api.news.list('limit=10')])
+    Promise.all([api.news.pinned(), api.news.list('limit=10&platform=1')])
       .then(([pinned, list]) => {
         const pinnedIds = new Set((Array.isArray(pinned) ? pinned : []).map((n: News) => n.id));
         // GET /api/news возвращает объект { news, total, pages, page } — поддерживаем и массив

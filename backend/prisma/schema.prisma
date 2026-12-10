@@ -1384,8 +1384,11 @@ model NewsComment {
   id        String   @id @default(cuid())
   newsId    String   @map("news_id")
   news      News     @relation(fields: [newsId], references: [id], onDelete: Cascade)
-  authorId  String   @map("author_id")
-  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  // authorId nullable: комментарии к новостям платформы пишут пользователи tenant'ов,
+  // которых нет в платформенной БД — автор фиксируется строкой authorName
+  authorId   String? @map("author_id")
+  author     User?   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  authorName String  @default("") @map("author_name")
   content   String
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
