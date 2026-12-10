@@ -8,6 +8,7 @@ import { CalendarMonth, toISODate, MONTH_NAMES } from './calendar/CalendarMonth'
 import { DayTimeline, TimelineBand, TimelineColumn, TimelineItem, minToTime } from './calendar/DayTimeline';
 import { DayAgenda, AgendaSection, AgendaItem } from './calendar/DayAgenda';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { getEffectiveTimezone, dateInTz, minutesInTz, timeInTz } from '../lib/formatDate';
 
 /**
  * Виджет дашборда «Календарь»: задачи + напоминания + расписание на одном месяце.
@@ -36,11 +37,8 @@ const ghostBtn: React.CSSProperties = {
   background: 'transparent', color: 'var(--text-primary)', fontSize: 14, cursor: 'pointer',
 };
 
-// Напоминания в проекте — локальное время (форма toISOString, список без timeZone)
-const toMin = (d: Date) => d.getHours() * 60 + d.getMinutes();
-// Срок задачи — UTC «wall-clock» (форма slice(0,16), список timeZone:"UTC")
-const taskDate = (iso: string) => iso.slice(0, 10);
-const taskMin = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+// Время задач/напоминаний хранится на сервере в UTC; на сетке дня оно показывается
+// в эффективном часовом поясе (личный → системный организации → Europe/Moscow) — helpers из formatDate
 
 const stripHtml = (html: string) => {
   const tmp = document.createElement('div');
@@ -65,6 +63,8 @@ export function DashboardCalendar() {
   // без права записи расписания в виджете «Календарь» не показываются
   const canViewSchedule = user?.role === 'admin' || ((user as any)?.allowedPages || []).includes('/schedule');
   const isMobile = useIsMobile();
+  // Эффективный часовой пояс: личный из профиля → системный тенанта → Europe/Moscow
+  const tz = getEffectiveTimezone(user?.timezone);
 
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [month, setMonth] = useState(() => new Date().getMonth() + 1);
@@ -132,9 +132,10 @@ export function DashboardCalendar() {
   // ---------- загрузка месяца (источники независимы: сбой одного не ломает остальные) ----------
   const loadMonth = useCallback(() => {
     setLoading(true);
-    const from = `${year}-${String(month).padStart(2, '0')}-01`;
-    const lastDay = new Date(year, month, 0).getDate();
-    const to = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    // ±1 день к границам месяца: бэкенд фильтрует по UTC-суткам, итоговый отбор
+    // по дате идёт на клиенте в эффективном поясе (dateInTz) — краевые события не теряются
+    const from = toISODate(new Date(year, month - 1, 0));
+    const to = toISODate(new Date(year, month, 1));
     let pending = 1 + (canViewTasks ? 1 : 0) + (canViewSchedule ? 1 : 0);
     const done = () => { pending -= 1; if (pending <= 0) setLoading(false); };
     if (canViewTasks) {
@@ -291,12 +292,12 @@ export function DashboardCalendar() {
     !hideCompletedTasks || statuses.find((s) => s.name === t.status)?.isActive !== false;
   // Задача показывается в день начала срока и в день срока окончания
   const taskAnchorOn = (t: Task, iso: string): string | null => {
-    if (t.startDate && taskDate(t.startDate) === iso) return t.startDate;
-    if (t.dueDate && taskDate(t.dueDate) === iso) return t.dueDate;
+    if (t.startDate && dateInTz(t.startDate, tz) === iso) return t.startDate;
+    if (t.dueDate && dateInTz(t.dueDate, tz) === iso) return t.dueDate;
     return null;
   };
   const tasksByDate = (iso: string) => tasks.filter((t) => taskAnchorOn(t, iso) !== null && taskVisible(t));
-  const remindersByDate = (iso: string) => reminders.filter((r) => r.remindAt && toISODate(new Date(r.remindAt)) === iso);
+  const remindersByDate = (iso: string) => reminders.filter((r) => r.remindAt && dateInTz(r.remindAt, tz) === iso);
   const taskLabel = (t: Task) => statuses.find((s) => s.name === t.status)?.label || t.status;
   const taskColor = (t: Task) =>
     statuses.find((s) => s.name === t.status)?.color || TASK_STATUS_COLORS[t.status] || '#3b82f6';
@@ -357,7 +358,7 @@ export function DashboardCalendar() {
           style={chipStyle(rColor, r.completedAt ? { textDecoration: 'line-through', opacity: 0.65 } : undefined)}
           title={`Напоминание: ${r.title}`}
         >
-          <span style={timeChip(rColor)}>{new Date(r.remindAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span>
+          <span style={timeChip(rColor)}>{timeInTz(r.remindAt, tz)}</span>
           <span style={chipText}>🔔 {r.title}</span>
         </div>
       );
@@ -393,10 +394,10 @@ export function DashboardCalendar() {
   const dayTasks = tasksByDate(date);
   const dayReminders = remindersByDate(date);
   // Время 00:00 считаем «без времени» (как в TaskCalendar)
-  const timedTasks = dayTasks.filter((t) => { const a = taskAnchorOn(t, date); return a !== null && taskMin(a) !== 0; });
-  const untimedTasks = dayTasks.filter((t) => { const a = taskAnchorOn(t, date); return a !== null && taskMin(a) === 0; });
-  const timedReminders = dayReminders.filter((r) => toMin(new Date(r.remindAt)) !== 0);
-  const untimedReminders = dayReminders.filter((r) => toMin(new Date(r.remindAt)) === 0);
+  const timedTasks = dayTasks.filter((t) => { const a = taskAnchorOn(t, date); return a !== null && minutesInTz(a, tz) !== 0; });
+  const untimedTasks = dayTasks.filter((t) => { const a = taskAnchorOn(t, date); return a !== null && minutesInTz(a, tz) === 0; });
+  const timedReminders = dayReminders.filter((r) => minutesInTz(r.remindAt, tz) !== 0);
+  const untimedReminders = dayReminders.filter((r) => minutesInTz(r.remindAt, tz) === 0);
 
   const { columns, bands, items, empty } = useMemo(() => {
     const cols: TimelineColumn[] = [];
@@ -435,7 +436,7 @@ export function DashboardCalendar() {
     if (canViewTasks && timedTasks.length > 0) {
       cols.push({ id: '__tasks__', title: 'Задачи', color: '#3b82f6' });
       for (const t of timedTasks) {
-        const start = taskMin(taskAnchorOn(t, date)!);
+        const start = minutesInTz(taskAnchorOn(t, date)!, tz);
         const assignees = (t.assignees || []).map((a: any) => a.user?.name || a.name).filter(Boolean).join(', ');
         itms.push({
           id: `t${t.id}`, columnId: '__tasks__', startMin: start, endMin: start + 30,
@@ -450,7 +451,7 @@ export function DashboardCalendar() {
     if (timedReminders.length > 0) {
       cols.push({ id: '__reminders__', title: 'Напоминания', color: '#f59e0b' });
       for (const r of timedReminders) {
-        const start = toMin(new Date(r.remindAt));
+        const start = minutesInTz(r.remindAt, tz);
         const content = stripHtml((r as any).content || '');
         itms.push({
           id: `r${r.id}`, columnId: '__reminders__', startMin: start, endMin: start + 30,
@@ -463,7 +464,7 @@ export function DashboardCalendar() {
     }
     const isEmpty = cols.length === 0 && untimedTasks.length === 0 && untimedReminders.length === 0;
     return { columns: cols, bands: bnds, items: itms, empty: isEmpty };
-  }, [dayData, tasks, reminders, canViewTasks, date, navigate, statuses]);
+  }, [dayData, tasks, reminders, canViewTasks, date, navigate, statuses, tz]);
 
   // Мобильная «повестка дня»: ОДИН список без заголовков секций — смены, записи,
   // задачи и напоминания вперемешку, сортировка по времени (в DayAgenda по startMin).
@@ -501,8 +502,8 @@ export function DashboardCalendar() {
       for (const t of timedTasks) {
         const anchor = taskAnchorOn(t, date)!;
         merged.push({
-          id: `task_${t.id}`, startMin: taskMin(anchor), icon: '📋',
-          time: `${anchor.slice(11, 16)}–${minToTime(taskMin(anchor) + 30)}`,
+          id: `task_${t.id}`, startMin: minutesInTz(anchor, tz), icon: '📋',
+          time: `${timeInTz(anchor, tz)}–${minToTime(minutesInTz(anchor, tz) + 30)}`,
           title: t.title,
           subtitle: [taskLabel(t), (t.assignees || []).map((a: any) => a.user?.name || a.name).filter(Boolean).join(', ')].filter(Boolean).join(' · '),
           color: taskColor(t),
@@ -511,7 +512,7 @@ export function DashboardCalendar() {
       }
     }
     for (const r of timedReminders) {
-      const start = toMin(new Date(r.remindAt));
+      const start = minutesInTz(r.remindAt, tz);
       merged.push({
         id: `rem_${r.id}`, startMin: start, icon: '🔔',
         time: `${minToTime(start)}–${minToTime(start + 30)}`,
@@ -523,7 +524,7 @@ export function DashboardCalendar() {
     }
     // Одна секция без заголовка — визуально единый список дня
     return merged.length > 0 ? [{ id: 'day', title: '', color: '#3b82f6', items: merged }] : [];
-  }, [dayData, tasks, reminders, canViewTasks, date, navigate, statuses]);
+  }, [dayData, tasks, reminders, canViewTasks, date, navigate, statuses, tz]);
 
   // Диапазон часов — по содержимому дня (по умолчанию 8–20)
   const { startHour, endHour } = useMemo(() => {

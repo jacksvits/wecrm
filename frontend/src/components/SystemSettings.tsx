@@ -54,7 +54,7 @@ export function SystemSettings() {
   const [saving, setSaving] = useState<string | null>(null);
 
   // === Брендинг: иконка приложения, логотип компании, логотип тёмной темы, цвет акцента ===
-  const [branding, setBranding] = useState<{ iconUrl: string | null; logoUrl: string | null; darkLogoUrl: string | null; accentColor: string | null; defaultTheme: string | null; timezone: string; newsCoverUrl: string | null; productDefaultImageUrl: string | null; productCardStyle: string | null; splashEnabled: boolean; splashUrl: string | null }>({ iconUrl: null, logoUrl: null, darkLogoUrl: null, accentColor: null, timezone: "UTC", newsCoverUrl: null, productDefaultImageUrl: null, productCardStyle: null, defaultTheme: null, splashEnabled: true, splashUrl: null });
+  const [branding, setBranding] = useState<{ iconUrl: string | null; logoUrl: string | null; darkLogoUrl: string | null; accentColor: string | null; defaultTheme: string | null; timezone: string; newsCoverUrl: string | null; productDefaultImageUrl: string | null; productCardStyle: string | null; splashEnabled: boolean; splashUrl: string | null }>({ iconUrl: null, logoUrl: null, darkLogoUrl: null, accentColor: null, timezone: "Europe/Moscow", newsCoverUrl: null, productDefaultImageUrl: null, productCardStyle: null, defaultTheme: null, splashEnabled: true, splashUrl: null });
   const [iconFile, setIconFile] = useState<File | null>(null);
   const [newsCoverFile, setNewsCoverFile] = useState<File | null>(null);
   const [productDefaultImageFile, setProductDefaultImageFile] = useState<File | null>(null);

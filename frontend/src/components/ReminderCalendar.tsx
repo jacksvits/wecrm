@@ -5,6 +5,8 @@ import { CalendarMonth, toISODate, MONTH_NAMES } from './calendar/CalendarMonth'
 import { DayTimeline, TimelineItem, minToTime } from './calendar/DayTimeline';
 import { DayAgenda } from './calendar/DayAgenda';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { useAuth } from '../hooks/useAuth';
+import { getEffectiveTimezone, dateInTz, minutesInTz, timeInTz } from '../lib/formatDate';
 
 /**
  * Календарный вид напоминаний: месяц → клик по дате → временная шкала дня.
@@ -28,6 +30,9 @@ interface Props {
 
 export function ReminderCalendar({ onOpen }: Props) {
   const isMobile = useIsMobile();
+  const { user } = useAuth();
+  // Эффективный часовой пояс: личный из профиля → системный тенанта → Europe/Moscow
+  const tz = getEffectiveTimezone(user?.timezone);
   const today = toISODate(new Date());
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [month, setMonth] = useState(() => new Date().getMonth() + 1);
@@ -38,9 +43,10 @@ export function ReminderCalendar({ onOpen }: Props) {
 
   const load = useCallback(() => {
     setLoading(true);
-    const from = `${year}-${String(month).padStart(2, '0')}-01`;
-    const lastDay = new Date(year, month, 0).getDate();
-    const to = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    // ±1 день к границам месяца: бэкенд фильтрует по UTC-суткам, итоговый отбор
+    // по дате идёт на клиенте в эффективном поясе (dateInTz)
+    const from = toISODate(new Date(year, month - 1, 0));
+    const to = toISODate(new Date(year, month, 1));
     api.reminders.list({ from, to, filter: 'all' })
       .then((list) => setReminders(Array.isArray(list) ? list : []))
       .catch(() => setReminders([]))
@@ -49,7 +55,7 @@ export function ReminderCalendar({ onOpen }: Props) {
 
   useEffect(() => { load(); }, [load]);
 
-  const byDate = (iso: string) => reminders.filter((r) => r.remindAt && toISODate(new Date(r.remindAt)) === iso);
+  const byDate = (iso: string) => reminders.filter((r) => r.remindAt && dateInTz(r.remindAt, tz) === iso);
 
   const openDay = (iso: string) => {
     setDate(iso);
@@ -97,7 +103,7 @@ export function ReminderCalendar({ onOpen }: Props) {
               textDecoration: r.completedAt ? 'line-through' : 'none',
               opacity: r.completedAt ? 0.65 : 1,
             }}
-          >{new Date(r.remindAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} {r.title}</div>
+          >{timeInTz(r.remindAt, tz)} {r.title}</div>
         ))}
         {list.length > 3 && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>+{list.length - 3} ещё</div>}
       </div>
@@ -106,8 +112,7 @@ export function ReminderCalendar({ onOpen }: Props) {
 
   const dayList = byDate(date);
   const items: TimelineItem[] = dayList.map((r) => {
-    const d = new Date(r.remindAt);
-    const start = d.getHours() * 60 + d.getMinutes();
+    const start = minutesInTz(r.remindAt, tz);
     const content = stripHtml((r as any).content || '');
     return {
       id: r.id, columnId: 'reminders', startMin: start, endMin: start + 30,
@@ -154,7 +159,7 @@ export function ReminderCalendar({ onOpen }: Props) {
               sections={[{
                 id: 'reminders', title: '', color: '#f59e0b',
                 items: dayList.map((r) => {
-                  const start = new Date(r.remindAt).getHours() * 60 + new Date(r.remindAt).getMinutes();
+                  const start = minutesInTz(r.remindAt, tz);
                   return {
                     id: r.id, startMin: start,
                     time: `${minToTime(start)}–${minToTime(start + 30)}`,

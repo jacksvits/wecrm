@@ -61,7 +61,7 @@ router.get('/', async (_req, res) => {
         : null,
       // Стиль карточек товаров на витрине (null — глянец)
       productCardStyle: branding?.productCardStyle || 'gloss',
-      timezone: branding?.timezone ?? 'UTC', // системный часовой пояс организации (IANA)
+      timezone: branding?.timezone ?? 'Europe/Moscow', // системный часовой пояс организации (IANA)
       // Заставка при запуске: опция показа и кастомное видео (null — дефолт /splash.mp4)
       splashEnabled: branding?.splashEnabled ?? true,
       splashUrl: branding?.splashPath

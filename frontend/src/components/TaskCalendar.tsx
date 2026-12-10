@@ -5,6 +5,8 @@ import { CalendarMonth, toISODate, MONTH_NAMES } from './calendar/CalendarMonth'
 import { DayTimeline, TimelineItem, minToTime } from './calendar/DayTimeline';
 import { DayAgenda } from './calendar/DayAgenda';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { useAuth } from '../hooks/useAuth';
+import { getEffectiveTimezone, dateInTz, minutesInTz, timeInTz } from '../lib/formatDate';
 
 /**
  * Календарный вид задач: месяц → клик по дате → временная шкала дня.
@@ -23,10 +25,8 @@ const ghostBtn: React.CSSProperties = {
   background: 'transparent', color: 'var(--text-primary)', fontSize: 14, cursor: 'pointer',
 };
 
-// Срок задачи в проекте хранится и показывается как UTC «wall-clock»
-// (форма slice(0,16), список timeZone:"UTC") — календарь извлекает дату/время так же
-const taskDate = (iso: string) => iso.slice(0, 10);
-const taskMin = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+// Срок задачи хранится на сервере в UTC — календарь показывает его в эффективном
+// часовом поясе (личный → системный тенанта → Europe/Moscow), helpers из formatDate
 const assigneeNames = (t: Task) => (t.assignees || []).map((a: any) => a.user?.name || a.name).filter(Boolean).join(', ');
 
 interface Props {
@@ -35,6 +35,11 @@ interface Props {
 
 export function TaskCalendar({ onOpenTask }: Props) {
   const isMobile = useIsMobile();
+  const { user } = useAuth();
+  // Эффективный часовой пояс: личный из профиля → системный тенанта → Europe/Moscow
+  const tz = getEffectiveTimezone(user?.timezone);
+  const taskDate = (iso: string) => dateInTz(iso, tz);
+  const taskMin = (iso: string) => minutesInTz(iso, tz);
   const today = toISODate(new Date());
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [month, setMonth] = useState(() => new Date().getMonth() + 1);
@@ -57,16 +62,17 @@ export function TaskCalendar({ onOpenTask }: Props) {
     setLoading(true);
     let from: string;
     let to: string;
+    // ±1 день к границам: бэкенд фильтрует по UTC-суткам, итоговый отбор по дате
+    // идёт на клиенте в эффективном поясе (taskDate) — краевые задачи не теряются
     if (mode === 'brigades') {
       // Неделя с понедельника, содержащая выбранную дату
       const [y0, m0, d0] = date.split('-').map(Number);
       const dow = (new Date(y0, m0 - 1, d0).getDay() + 6) % 7;
-      from = toISODate(new Date(y0, m0 - 1, d0 - dow));
-      to = toISODate(new Date(y0, m0 - 1, d0 - dow + 6));
+      from = toISODate(new Date(y0, m0 - 1, d0 - dow - 1));
+      to = toISODate(new Date(y0, m0 - 1, d0 - dow + 7));
     } else {
-      const lastDay = new Date(year, month, 0).getDate();
-      from = `${year}-${String(month).padStart(2, '0')}-01`;
-      to = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+      from = toISODate(new Date(year, month - 1, 0));
+      to = toISODate(new Date(year, month, 1));
     }
     const params = new URLSearchParams({ dueFrom: from, dueTo: to, includeChildren: 'true', includeNoDue: 'true' });
     api.tasks.list(params.toString())
@@ -325,7 +331,7 @@ return (
                 id: 'tasks', title: '', color: '#3b82f6',
                 items: timed.map((t) => ({
                   id: t.id, startMin: taskMin(anchorOn(t, date)!),
-                  time: `${anchorOn(t, date)!.slice(11, 16)}–${minToTime(taskMin(anchorOn(t, date)!) + 30)}`,
+                  time: `${timeInTz(anchorOn(t, date)!, tz)}–${minToTime(taskMin(anchorOn(t, date)!) + 30)}`,
                   title: t.title,
                   subtitle: [statusLabel(t.status), (t.assignees || []).map((a: any) => a.user?.name || a.name).filter(Boolean).join(', ')].filter(Boolean).join(' · '),
                   color: statusColor(t.status),

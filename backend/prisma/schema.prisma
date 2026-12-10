@@ -2020,7 +2020,7 @@ model Branding {
   splashPath    String?  @map("splash_path")
   defaultTheme  String?  @map("default_theme")
   // Системный часовой пояс организации (IANA)
-  timezone      String   @default("UTC") @map("timezone")
+  timezone      String   @default("Europe/Moscow") @map("timezone")
   // Текст левой панели страницы авторизации (null — дефолтные тексты)
   loginTitle    String?  @map("login_title")     // первая строка заголовка
   loginAccent   String?  @map("login_accent")    // акцентная строка (градиент)
