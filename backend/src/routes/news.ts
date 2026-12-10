@@ -32,6 +32,29 @@ async function getPlatformCategoryId(): Promise<string | null> {
   return platformCategoryId ?? null;
 }
 
+/**
+ * Дефолтная обложка новостей платформы (настройка брендинга главного аккаунта).
+ * Платформенные новости без своей обложки показываются на tenant'ах с этим фоном —
+ * абсолютный URL, т.к. файла нет в uploads tenant'а.
+ */
+let platformDefaultCover: string | null | undefined;
+async function getPlatformDefaultCover(): Promise<string | null> {
+  if (platformDefaultCover !== undefined) return platformDefaultCover ?? null;
+  try {
+    const branding = await (platformPrisma as any).branding.findUnique({ where: { id: 1 } });
+    const p: string | null = branding?.newsCoverPath ?? null;
+    platformDefaultCover = p
+      ? (p.startsWith('/uploads/branding/')
+          ? `https://welans.cc${p}?v=${new Date(branding.updatedAt).getTime()}`
+          : p)
+      : null;
+  } catch (err: any) {
+    console.error('[news:platform-cover]', err);
+    platformDefaultCover = null;
+  }
+  return platformDefaultCover ?? null;
+}
+
 async function platformNewsForDashboard(where: any, take: number, withCounts: boolean) {
   const tenant = currentTenant();
   if (!tenant || tenant.isMain) return [] as any[];
@@ -48,6 +71,15 @@ async function platformNewsForDashboard(where: any, take: number, withCounts: bo
       orderBy: { publishedAt: 'desc' },
       take,
     });
+    // Без своей обложки — с фоном по умолчанию главного аккаунта
+    if (news.length > 0) {
+      const defaultCover = await getPlatformDefaultCover();
+      if (defaultCover) {
+        for (const n of news) {
+          if (!n.coverImage) n.coverImage = defaultCover;
+        }
+      }
+    }
     if (!withCounts || news.length === 0) return news;
     const ids = news.map((n: any) => n.id);
     const [reactionCounts, commentCounts] = await Promise.all([
