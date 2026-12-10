@@ -20,7 +20,7 @@ let platformCategoryId: string | null | undefined;
 async function getPlatformCategoryId(): Promise<string | null> {
   if (platformCategoryId !== undefined) return platformCategoryId;
   try {
-    const cat = await (platformPrisma as any).category.findFirst({
+    const cat = await (platformPrisma as any).newsCategory.findFirst({
       where: { OR: [{ name: 'WeLANS CRM' }, { slug: 'welans-crm' }] },
       select: { id: true },
     });
@@ -344,9 +344,9 @@ router.get('/', async (req, res) => {
       const platformNews = await platformNewsForDashboard({}, take * 2, true);
       const localIds = new Set(newsWithCounts.map((n: any) => n.id));
       const fresh = platformNews.filter((n: any) => !localIds.has(n.id));
-      mergedNews = [...newsWithCounts, ...fresh]
-        .sort((a: any, b: any) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
-        .slice(0, take);
+      // Платформенные новости — первыми: сентябрьские WeLANS CRM не должны
+      // тонуть под свежей лентой tenant'а
+      mergedNews = [...fresh, ...newsWithCounts].slice(0, take);
       totalWithPlatform = total + fresh.length;
     }
 
