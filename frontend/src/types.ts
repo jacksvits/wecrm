@@ -132,6 +132,11 @@ export interface PriceType {
   forOzon?: boolean;
   forWb?: boolean;
   forAvito?: boolean;
+  kind?: string;
+  basePriceTypeId?: string | null;
+  markupPercent?: number | null;
+  roundEnabled?: boolean;
+  roundTo?: number | null;
   isRetail?: boolean;
   forCashless?: boolean;
 }

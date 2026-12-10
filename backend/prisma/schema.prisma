@@ -1941,10 +1941,18 @@ model PriceType {
   forDrom Boolean @default(false) @map("for_drom")
   // опция «Авито»: активный вид цен с этим флагом используется при синхронизации с Авито
   forAvito  Boolean  @default(false) @map("for_avito")
+  // Тип расчёта: fixed — цена задаётся вручную; dependent — вычисляется от базового вида цен с наценкой
+  kind             String     @default("fixed") @map("kind")
+  basePriceTypeId  String?    @map("base_price_type_id")
+  markupPercent    Decimal?   @map("markup_percent")
+  roundEnabled     Boolean    @default(false) @map("round_enabled")
+  roundTo          Decimal    @default(100) @map("round_to")
   createdAt DateTime @default(now()) @map("created_at")
 
   prices       ProductPrice[]
   priceHistory PriceHistory[]
+  basePriceType PriceType?  @relation("PriceTypeBase", fields: [basePriceTypeId], references: [id])
+  dependents    PriceType[] @relation("PriceTypeBase")
 
   @@map("price_types")
 }

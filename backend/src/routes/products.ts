@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachDependentPrices, getProductPrice } from '../lib/dependent-prices.js';
 import { Prisma } from '@prisma/client';
 import multer from 'multer';
 import * as XLSX from 'xlsx';
@@ -18,6 +19,18 @@ import { shopDirFor, shopUrlPrefix, moveEntry } from '../lib/shop-dir.js';
 // Колонки флагов вида цены вне схемы Prisma — имя колонки только из белого списка,
 // значение и id передаются bind-параметрами (защита от SQL-инъекций вместо
 // интерполяции строк в $executeRawUnsafe)
+// Валидация зависимого вида цен: базовый вид должен существовать и быть фиксированным
+async function validateDependentPriceType(opts: { id?: string; basePriceTypeId?: string; markupPercent?: unknown }): Promise<string | null> {
+  if (!opts.basePriceTypeId) return 'Выберите базовый вид цен';
+  if (opts.id && opts.basePriceTypeId === opts.id) return 'Базовый вид цен не может совпадать с текущим';
+  const base = await prisma.priceType.findUnique({ where: { id: opts.basePriceTypeId } });
+  if (!base) return 'Базовый вид цен не найден';
+  if (base.kind === 'dependent') return 'Базовым может быть только фиксированный вид цен';
+  const markup = Number(opts.markupPercent ?? 0);
+  if (!Number.isFinite(markup) || markup < 0 || markup > 1000) return 'Наценка должна быть числом от 0 до 1000';
+  return null;
+}
+
 const PRICE_TYPE_FLAG_COLUMNS = new Set(['for_vitrine', 'for_vk', 'for_ozon', 'for_wb', 'for_avito', 'is_retail', 'for_cashless']);
 async function setPriceTypeFlag(column: string, id: string, value: boolean) {
   if (!PRICE_TYPE_FLAG_COLUMNS.has(column)) throw new Error(`Неизвестная колонка флага: ${column}`);
@@ -98,6 +111,7 @@ router.get('/vitrine', async (_req, res) => {
       },
       orderBy: { name: 'asc' },
     });
+    await attachDependentPrices(productsRaw as any);
     let products = (productsRaw as any[]).map((prod) => ({
       ...prod,
       prices: (prod.prices || []).map((pr: any) => ({ ...pr, priceType: { ...pr.priceType, forVitrine: flaggedVitrineIds.has(pr.priceTypeId), forCashless: cashlessIds.has(pr.priceTypeId) } })),
@@ -255,6 +269,8 @@ async function recalcCategoryPaths(rootId: string): Promise<void> {
 // Подмешивает в цены товаров флаг «от» (колонка price_from вне схемы Prisma — как for_vitrine)
 async function withPriceFrom<T extends { prices?: any[] }>(products: T[]): Promise<T[]> {
   if (!products.length) return products;
+  // Зависимые виды цен: подставляем вычисленные значения (материализации нет — расчёт при чтении)
+  await attachDependentPrices(products as unknown as { id: string; prices: any[] }[]);
   // Только цены показываемых товаров — без полного скана product_prices
   const priceIds = products.flatMap((p) => (p.prices || []).map((pr: any) => pr?.id).filter(Boolean));
   if (!priceIds.length) return products;
@@ -380,11 +396,24 @@ router.get('/meta/price-types', async (req, res) => {
  */
 router.post('/meta/price-types', async (req, res) => {
   try {
-    const { name, label, color, sortOrder, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, division } = req.body;
+    const { name, label, color, sortOrder, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, division, kind, basePriceTypeId, markupPercent, roundEnabled, roundTo } = req.body;
     if (!name?.trim() || !label?.trim()) return res.status(400).json({ error: 'Название и метка обязательны' });
     const count = await prisma.priceType.count();
+    // Валидация зависимого вида цен
+    if (kind === 'dependent') {
+      const valErr = await validateDependentPriceType({ basePriceTypeId, markupPercent });
+      if (valErr) return res.status(400).json({ error: valErr });
+    }
+
     const priceType = await prisma.priceType.create({
-      data: { name: name.trim(), label: label.trim(), color: color || '#f0f0f0', sortOrder: sortOrder ?? count + 1, division: division === 'production' ? 'production' : 'sale' },
+      data: {
+        name: name.trim(), label: label.trim(), color: color || '#f0f0f0', sortOrder: sortOrder ?? count + 1, division: division === 'production' ? 'production' : 'sale',
+        kind: kind === 'dependent' ? 'dependent' : 'fixed',
+        basePriceTypeId: kind === 'dependent' ? basePriceTypeId : null,
+        markupPercent: kind === 'dependent' && markupPercent !== undefined && markupPercent !== null ? Number(markupPercent) : null,
+        roundEnabled: kind === 'dependent' ? !!roundEnabled : false,
+        roundTo: kind === 'dependent' && roundTo !== undefined && roundTo !== null ? Number(roundTo) : 100,
+      },
     });
     if (forVitrine) await setPriceTypeFlag('for_vitrine', priceType.id, true);
     if (isRetail) await setPriceTypeFlag('is_retail', priceType.id, true);
@@ -446,6 +475,28 @@ router.patch('/meta/price-types/:id', async (req, res) => {
       if (req.body.forAvito) { await resetPriceTypeFlag('for_avito'); await setPriceTypeFlag('for_avito', req.params.id, true); }
       else await setPriceTypeFlag('for_avito', req.params.id, false);
     }
+    // Зависимый вид цен: смена типа/базы/наценки/округления (валидация как при создании)
+    const newKind = req.body.kind !== undefined ? (req.body.kind === 'dependent' ? 'dependent' : 'fixed') : existing.kind;
+    if (newKind === 'dependent') {
+      const baseId = req.body.basePriceTypeId !== undefined ? req.body.basePriceTypeId : existing.basePriceTypeId;
+      const markup = req.body.markupPercent !== undefined ? req.body.markupPercent : existing.markupPercent;
+      const valErr = await validateDependentPriceType({ id: req.params.id, basePriceTypeId: baseId ?? undefined, markupPercent: markup });
+      if (valErr) return res.status(400).json({ error: valErr });
+      data.kind = 'dependent';
+      data.basePriceTypeId = baseId ?? null;
+      data.markupPercent = markup !== undefined && markup !== null ? Number(markup) : null;
+      data.roundEnabled = req.body.roundEnabled !== undefined ? !!req.body.roundEnabled : existing.roundEnabled;
+      data.roundTo = req.body.roundTo !== undefined ? Number(req.body.roundTo) : existing.roundTo;
+    } else if (req.body.kind !== undefined && existing.kind === 'dependent') {
+      // От этого вида цен зависят другие виды цен — запретить переключение на фиксированный
+      const depCount = await prisma.priceType.count({ where: { basePriceTypeId: req.params.id } });
+      if (depCount > 0) return res.status(400).json({ error: 'От этого вида цен зависят другие виды цен — сначала перенастройте их' });
+      data.kind = 'fixed';
+      data.basePriceTypeId = null;
+      data.markupPercent = null;
+      data.roundEnabled = false;
+      data.roundTo = 100;
+    }
     const priceType = await prisma.priceType.update({ where: { id: req.params.id }, data });
     res.json(priceType);
   } catch (err: any) {
@@ -462,6 +513,8 @@ router.delete('/meta/price-types/:id', async (req, res) => {
   try {
     const history = await prisma.priceHistory.count({ where: { priceTypeId: req.params.id } });
     if (history > 0) return res.status(400).json({ error: 'Нельзя удалить вид цены с историей' });
+    const dependents = await prisma.priceType.count({ where: { basePriceTypeId: req.params.id } });
+    if (dependents > 0) return res.status(400).json({ error: 'Нельзя удалить вид цены: от него зависят другие виды цен' });
     await prisma.priceType.delete({ where: { id: req.params.id } });
     res.json({ success: true });
   } catch (err: any) {
@@ -2034,6 +2087,7 @@ router.put('/:id/prices', async (req, res) => {
     if (!product) return res.status(404).json({ error: 'Товар не найден' });
     const priceType = await prisma.priceType.findUnique({ where: { id: priceTypeId } });
     if (!priceType) return res.status(400).json({ error: 'Вид цены не найден' });
+    if (priceType.kind === 'dependent') return res.status(400).json({ error: 'Зависимый вид цен вычисляется автоматически и не редактируется' });
 
     const updated = await prisma.$transaction(async (tx) => {
       const existing = await tx.productPrice.findUnique({
@@ -2221,6 +2275,7 @@ router.post('/import-xls/apply', async (req, res) => {
     const { priceTypeId, updates, creates, createCategoryId } = req.body || {};
     const priceType = await prisma.priceType.findUnique({ where: { id: priceTypeId } });
     if (!priceType) return res.status(400).json({ error: 'Вид цены не найден' });
+    if (priceType.kind === 'dependent') return res.status(400).json({ error: 'Зависимый вид цен вычисляется автоматически — импорт в него недоступен. Импортируйте в базовый вид цен.' });
 
     const cleanCreates = (Array.isArray(creates) ? creates : []).filter(c => c && String(c.name ?? '').trim() && Number.isFinite(Number(c.price)));
     let categoryNode: { id: string } | null = null;

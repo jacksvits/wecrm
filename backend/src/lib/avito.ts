@@ -9,6 +9,7 @@
 //   POST /core/v1/items/{item_id}/update_price     — смена цены
 // Создания/статуса через JSON-API у Авито нет.
 import { prisma } from './prisma.js';
+import { getProductPrice } from './dependent-prices.js';
 import { generateUniqueArticle } from './article.js';
 
 const AVITO_TOKEN_URL = 'https://api.avito.ru/token';
@@ -89,10 +90,8 @@ async function getAvitoPrice(productId: string): Promise<number | null> {
   if (!retail) retail = await prisma.priceType.findFirst({ where: { name: 'retail', isActive: true } });
   if (!retail) retail = await prisma.priceType.findFirst({ where: { isActive: true }, orderBy: { sortOrder: 'desc' } });
   if (!retail) return null;
-  const price = await prisma.productPrice.findUnique({
-    where: { productId_priceTypeId: { productId, priceTypeId: retail.id } },
-  });
-  return price ? price.price : null;
+  // Зависимый вид цен вычисляется от базового автоматически
+  return getProductPrice(productId, retail.id);
 }
 
 function xmlEscape(s: string): string {

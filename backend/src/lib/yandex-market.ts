@@ -7,6 +7,7 @@
 //   GET  /campaigns/{id}/orders                  — заказы (status/substatus/creationDate/items)
 // Токен выпускается в кабинете Маркета: Настройки → API ключи → OAuth-токен для Partner API.
 import { prisma } from './prisma.js';
+import { getProductPrice } from './dependent-prices.js';
 import { getDefaultTaskAssigneeIds } from './task-defaults.js';
 
 const YM_API = 'https://api.partner.market.yandex.ru';
@@ -91,10 +92,8 @@ async function getYmRetailPriceType(): Promise<{ id: string } | null> {
 async function getYmPrice(productId: string): Promise<number | null> {
   const retail = await getYmRetailPriceType();
   if (!retail) return null;
-  const price = await prisma.productPrice.findUnique({
-    where: { productId_priceTypeId: { productId, priceTypeId: retail.id } },
-  });
-  return price ? price.price : null;
+  // Зависимый вид цен вычисляется от базового автоматически
+  return getProductPrice(productId, retail.id);
 }
 
 /** Отмеченные флагом позиции; offerId = привязанный id либо артикул */

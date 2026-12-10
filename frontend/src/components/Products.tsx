@@ -1505,14 +1505,17 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                             </span>
                           ) : (
                             <span
-                              style={{ cursor: 'pointer' }}
-                              title="Нажмите для редактирования"
-                              onClick={() => setEditingCell({
-                                productId: p.id,
-                                priceTypeId: t.id,
-                                value: String(current ?? ''),
-                                priceFrom: (p.prices || []).find((pr: any) => pr.priceTypeId === t.id)?.priceFrom ?? false,
-                              })}
+                              style={{ cursor: t.kind === 'dependent' ? 'default' : 'pointer' }}
+                              title={t.kind === 'dependent' ? 'Вычисляется автоматически: базовый вид цен + наценка' : 'Нажмите для редактирования'}
+                              onClick={() => {
+                                if (t.kind === 'dependent') return;
+                                setEditingCell({
+                                  productId: p.id,
+                                  priceTypeId: t.id,
+                                  value: String(current ?? ''),
+                                  priceFrom: (p.prices || []).find((pr: any) => pr.priceTypeId === t.id)?.priceFrom ?? false,
+                                });
+                              }}
                             >
                               {current !== undefined ? `${(p.prices || []).find((pr: any) => pr.priceTypeId === t.id)?.priceFrom ? 'от ' : ''}${fmtMoney(current)}` : '—'}
                             </span>
@@ -2609,12 +2612,27 @@ function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: 
   const [forAvito, setForAvito] = useState(isNew ? false : !!priceType.forAvito);
   const [isRetail, setIsRetail] = useState(isNew ? false : !!priceType.isRetail);
   const [forCashless, setForCashless] = useState(isNew ? false : !!priceType.forCashless);
+  // Тип расчёта: fixed — цена задаётся вручную; dependent — вычисляется от базового вида цен с наценкой
+  const [kind, setKind] = useState<'fixed' | 'dependent'>(isNew ? 'fixed' : (priceType.kind === 'dependent' ? 'dependent' : 'fixed'));
+  const [basePriceTypeId, setBasePriceTypeId] = useState(isNew ? '' : (priceType.basePriceTypeId || ''));
+  const [markupPercent, setMarkupPercent] = useState(isNew ? 0 : Number(priceType.markupPercent ?? 0));
+  const [roundEnabled, setRoundEnabled] = useState(isNew ? false : !!priceType.roundEnabled);
+  const [roundTo, setRoundTo] = useState(isNew ? 100 : Number(priceType.roundTo ?? 100));
+  const [allTypes, setAllTypes] = useState<PriceType[]>([]);
+  useEffect(() => { api.products.priceTypes.list().then(setAllTypes).catch(() => {}); }, []);
   const [error, setError] = useState('');
 
   const save = async () => {
     try {
-      if (isNew) await api.products.priceTypes.create({ name, label, color, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, division });
-      else await api.products.priceTypes.update(priceType.id, { label, color, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless });
+      const depFields = {
+        kind,
+        basePriceTypeId: kind === 'dependent' ? basePriceTypeId : null,
+        markupPercent: kind === 'dependent' ? Number(markupPercent) : null,
+        roundEnabled: kind === 'dependent' ? roundEnabled : false,
+        roundTo: kind === 'dependent' ? Number(roundTo) : 100,
+      };
+      if (isNew) await api.products.priceTypes.create({ name, label, color, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, division, ...depFields });
+      else await api.products.priceTypes.update(priceType.id, { label, color, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, ...depFields });
       onSaved();
     } catch (e: any) { setError(e.message || 'Ошибка'); }
   };
@@ -2651,6 +2669,36 @@ function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: 
             <input type="checkbox" checked={forCashless} onChange={e => setForCashless(e.target.checked)} />
             Использовать для безнала (счёт на организацию)
           </label>
+          <label style={{ fontSize: 14, fontWeight: 500 }}>Тип цены</label>
+          <select value={kind} onChange={e => setKind(e.target.value as 'fixed' | 'dependent')} style={inputStyle}>
+            <option value="fixed">Фиксированная</option>
+            <option value="dependent">Зависимая (от базового вида + наценка)</option>
+          </select>
+          {kind === 'dependent' && (
+          <>
+            <label style={{ fontSize: 14, fontWeight: 500 }}>Базовый вид цен</label>
+            <select value={basePriceTypeId} onChange={e => setBasePriceTypeId(e.target.value)} style={inputStyle}>
+              <option value="">— выберите —</option>
+              {allTypes.filter(x => x.kind !== 'dependent' && (isNew || x.id !== priceType.id)).map(x => (
+                <option key={x.id} value={x.id}>{x.label}</option>
+              ))}
+            </select>
+            <label style={{ fontSize: 14, fontWeight: 500 }}>Наценка, %</label>
+            <input type="number" min={0} max={1000} step="0.1" value={markupPercent} onChange={e => setMarkupPercent(Number(e.target.value))} style={inputStyle} />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: 'pointer' }}>
+              <input type="checkbox" checked={roundEnabled} onChange={e => setRoundEnabled(e.target.checked)} />
+              Округлять
+            </label>
+            {roundEnabled && (
+              <select value={roundTo} onChange={e => setRoundTo(Number(e.target.value))} style={inputStyle}>
+                {[1, 10, 50, 100, 500, 1000].map(v => <option key={v} value={v}>до {v} ₽</option>)}
+              </select>
+            )}
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -6 }}>
+              Цена вычисляется автоматически: базовый вид цен + наценка. Вручную не редактируется.
+            </div>
+          </>
+          )}
           {/* Флаги маркетплейсов — только у вида цен реализации (они глобально эксклюзивны) */}
           {division === 'sale' && (
           <>
@@ -2683,7 +2731,7 @@ function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: 
           </>
           )}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <button onClick={save} style={btnPrimary}>Сохранить</button>
+            <button onClick={save} disabled={kind === 'dependent' && !basePriceTypeId} style={{ ...btnPrimary, opacity: kind === 'dependent' && !basePriceTypeId ? 0.5 : 1 }}>Сохранить</button>
             {!isNew && <button onClick={remove} style={{ ...btnPrimary, background: '#dc2626' }}>Удалить</button>}
             <button onClick={onClose} style={btnGhost}>Отмена</button>
           </div>

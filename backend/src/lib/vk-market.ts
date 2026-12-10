@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { getProductPrice } from './dependent-prices.js';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { prisma } from './prisma.js';
@@ -127,10 +128,8 @@ async function getRetailPrice(productId: string): Promise<number | null> {
     retail = await prisma.priceType.findFirst({ where: { isActive: true }, orderBy: { sortOrder: 'desc' } });
   }
   if (!retail) return null;
-  const price = await prisma.productPrice.findUnique({
-    where: { productId_priceTypeId: { productId, priceTypeId: retail.id } },
-  });
-  return price ? price.price : null;
+  // Зависимый вид цен вычисляется от базового автоматически
+  return getProductPrice(productId, retail.id);
 }
 
 /** Скачать файл по URL в локальное хранилище, вернуть dbPath (с tenant-префиксом) */

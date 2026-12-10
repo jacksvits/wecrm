@@ -8,6 +8,7 @@
 // Обязательно полное обновление прайса раз в 14 дней — кнопка в настройках плагина.
 // Документация: https://baza.drom.ru/help/API
 import crypto from 'crypto';
+import { computeDependentPrice } from './dependent-prices.js';
 import { prisma } from './prisma.js';
 
 const DROM_SYNC_URL = 'https://baza.drom.ru/good/packet/api/sync';
@@ -27,9 +28,20 @@ function dromAuth(apiKey: string): string {
   return crypto.createHash('sha512').update(apiKey, 'utf8').digest('hex');
 }
 
-/** Цена для выгрузки: активный вид цен с флагом for_drom либо розничный */
+/** Цена для выгрузки: активный вид цен с флагом for_drom либо розничный. Зависимые виды цен пересчитываются от базового. */
 async function getDromPrice(productId: string, priceView: string): Promise<number | null> {
   const prices = await prisma.productPrice.findMany({ where: { productId }, include: { priceType: true } });
+  // Подставляем вычисленные значения зависимых видов цен (строк в product_prices для них нет)
+  const depTypes = await prisma.priceType.findMany({ where: { kind: 'dependent', isActive: true } });
+  for (const dep of depTypes as any[]) {
+    if (!dep.basePriceTypeId) continue;
+    const base = prices.find((b: any) => b.priceTypeId === dep.basePriceTypeId);
+    if (!base) continue;
+    const value = computeDependentPrice(Number(base.price), dep);
+    const existing = prices.find((x: any) => x.priceTypeId === dep.id);
+    if (existing) existing.price = value as any;
+    else prices.push({ productId, priceTypeId: dep.id, price: value, priceType: dep } as any);
+  }
   if (priceView === 'for_drom') {
     const p = prices.find((x: any) => x.priceType.isActive && x.priceType.forDrom);
     return p ? p.price : null;
