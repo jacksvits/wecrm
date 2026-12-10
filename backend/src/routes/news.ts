@@ -7,9 +7,59 @@ import { publishNewsToVk } from '../lib/vk-wall.js';
 import { htmlToText } from '../lib/html-to-text.js';
 import fs from 'fs';
 import path from 'path';
-import { uploadsRoot, tenantUploadPrefix } from '../lib/tenant.js';
+import { uploadsRoot, tenantUploadPrefix, platformPrisma, currentTenant } from '../lib/tenant.js';
 
 const router = Router();
+
+/**
+ * Новости платформы (главного tenant'а) для дашбордов остальных организаций.
+ * GET / и /pinned читают только БД текущего tenant'а — админы tenant'ов новости
+ * платформы не видели. Подмешиваем их сюда. На самой платформе (isMain) ничего
+ * не подмешиваем: там локальная лента и есть платформенная.
+ */
+async function platformNewsForDashboard(where: any, take: number, withCounts: boolean) {
+  const tenant = currentTenant();
+  if (!tenant || tenant.isMain) return [] as any[];
+  try {
+    const news = await (platformPrisma as any).news.findMany({
+      where,
+      include: {
+        author: { select: { id: true, name: true, avatar: true } },
+        category: true,
+        tags: true,
+      },
+      orderBy: { publishedAt: 'desc' },
+      take,
+    });
+    if (!withCounts || news.length === 0) return news;
+    const ids = news.map((n: any) => n.id);
+    const [reactionCounts, commentCounts] = await Promise.all([
+      (platformPrisma as any).newsReaction.groupBy({
+        by: ['newsId', 'type'],
+        where: { newsId: { in: ids } },
+        _count: { _all: true },
+      }),
+      (platformPrisma as any).newsComment.groupBy({
+        by: ['newsId'],
+        where: { newsId: { in: ids } },
+        _count: { _all: true },
+      }),
+    ]);
+    return news.map((n: any) => ({
+      ...n,
+      likes: reactionCounts
+        .filter((c: any) => c.newsId === n.id && c.type === 'like')
+        .reduce((s: number, c: any) => s + c._count._all, 0),
+      dislikes: reactionCounts
+        .filter((c: any) => c.newsId === n.id && c.type === 'dislike')
+        .reduce((s: number, c: any) => s + c._count._all, 0),
+      commentsCount: commentCounts.find((c: any) => c.newsId === n.id)?._count._all || 0,
+    }));
+  } catch (err: any) {
+    console.error('[news:platform]', err);
+    return [];
+  }
+}
 
 // Публичные страницы перенесённых новостей на прежних адресах welans.ru/<slug>/.
 // Доступны только записи из импортированной категории, остальные новости CRM не раскрываются.
@@ -254,10 +304,23 @@ router.get('/', async (req, res) => {
       commentsCount: commentCounts.find((c) => c.newsId === n.id)?._count._all || 0,
     }));
 
+    // Дашборд tenant'а: подмешиваем новости платформы (только без фильтров и на 1-й странице)
+    let mergedNews: any[] = newsWithCounts;
+    let totalWithPlatform = total;
+    if (!q && !category && !subcategory && !tag && !label && page === '1') {
+      const platformNews = await platformNewsForDashboard({ isPublished: true }, take * 2, true);
+      const localIds = new Set(newsWithCounts.map((n: any) => n.id));
+      const fresh = platformNews.filter((n: any) => !localIds.has(n.id));
+      mergedNews = [...newsWithCounts, ...fresh]
+        .sort((a: any, b: any) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+        .slice(0, take);
+      totalWithPlatform = total + fresh.length;
+    }
+
     res.json({
-      news: newsWithCounts,
-      total,
-      pages: Math.ceil(total / take),
+      news: mergedNews,
+      total: totalWithPlatform,
+      pages: Math.ceil(totalWithPlatform / take),
       page: parseInt(page as string),
     });
   } catch (err: any) {
@@ -306,7 +369,10 @@ router.get('/pinned', async (_req, res) => {
       orderBy: { publishedAt: 'desc' },
       take: 10,
     });
-    res.json(news);
+    // Дашборд tenant'а: показываем и закреплённые новости платформы
+    const platformPinned = await platformNewsForDashboard({ isPublished: true, pinnedToHome: true }, 10, false);
+    const localIds = new Set(news.map((n: any) => n.id));
+    res.json([...news, ...platformPinned.filter((n: any) => !localIds.has(n.id))]);
   } catch (err: any) {
     console.error('[news:pinned]', err);
     res.status(500).json({ error: err.message });
@@ -385,9 +451,7 @@ router.get('/:id', async (req, res) => {
     // Историю изменений видят только те, кто может редактировать новости
     const user = (req as any).user;
     const canSeeHistory = !!user && (user.role === 'admin' || user.canEditNews !== false);
-    const news = await prisma.news.findUnique({
-      where: { id: req.params.id },
-      include: {
+    const include: any = {
         author: { select: { id: true, name: true, avatar: true } },
         category: true,
         subcategory: true,
@@ -413,8 +477,23 @@ router.get('/:id', async (req, res) => {
             },
           },
         } : {}),
-      },
+    };
+
+    // Новость не найдена в БД tenant'а — пробуем платформенную БД (новости платформы
+    // видны админам всех tenant'ов). Все последующие операции идут в newsDb.
+    let news: any = await prisma.news.findUnique({
+      where: { id: req.params.id },
+      include,
     });
+    let newsDb: any = prisma;
+    const tenant = currentTenant();
+    if (!news && tenant && !tenant.isMain) {
+      news = await (platformPrisma as any).news.findUnique({
+        where: { id: req.params.id },
+        include,
+      });
+      if (news) newsDb = platformPrisma;
+    }
 
     if (!news) {
       return res.status(404).json({ error: 'Новость не найдена' });
@@ -426,21 +505,21 @@ router.get('/:id', async (req, res) => {
     }
 
     // Увеличиваем счётчик просмотров
-    await prisma.news.update({
+    await newsDb.news.update({
       where: { id: req.params.id },
       data: { views: { increment: 1 } },
     });
     // журнал просмотров — источник статистики «Сегодня / 7 дней / Месяц» для виджета директора
-    prisma.newsView.create({ data: { newsId: news.id } }).catch(() => {});
+    newsDb.newsView.create({ data: { newsId: news.id } }).catch(() => {});
 
     // Статистика реакций и реакция текущего пользователя
     const [reactionCounts, myReaction] = await Promise.all([
-      prisma.newsReaction.groupBy({
+      newsDb.newsReaction.groupBy({
         by: ['type'],
         where: { newsId: req.params.id },
         _count: { _all: true },
       }),
-      prisma.newsReaction.findUnique({
+      newsDb.newsReaction.findUnique({
         where: { newsId_userId: { newsId: req.params.id, userId: user?.id ?? '' } },
         select: { type: true },
       }),
@@ -448,8 +527,8 @@ router.get('/:id', async (req, res) => {
 
     res.json({
       ...news,
-      likes: reactionCounts.find((c) => c.type === 'like')?._count._all || 0,
-      dislikes: reactionCounts.find((c) => c.type === 'dislike')?._count._all || 0,
+      likes: reactionCounts.find((c: any) => c.type === 'like')?._count._all || 0,
+      dislikes: reactionCounts.find((c: any) => c.type === 'dislike')?._count._all || 0,
       myReaction: myReaction?.type || null,
     });
   } catch (err: any) {
@@ -1054,6 +1133,17 @@ router.post('/:id/reaction', requireUser, async (req, res) => {
 
     const news = await prisma.news.findUnique({ where: { id: req.params.id } });
     if (!news) {
+      // Новость платформы, открытая с tenant'а: FK userId не пройдёт в платформенной БД
+      const tenant = currentTenant();
+      if (tenant && !tenant.isMain) {
+        const platformNews = await (platformPrisma as any).news.findUnique({
+          where: { id: req.params.id },
+          select: { id: true },
+        });
+        if (platformNews) {
+          return res.status(403).json({ error: 'Реакции к новостям платформы доступны на welans.cc' });
+        }
+      }
       return res.status(404).json({ error: 'Новость не найдена' });
     }
 
@@ -1129,6 +1219,18 @@ router.post('/:id/comments', requireUser, async (req, res) => {
 
     const news = await prisma.news.findUnique({ where: { id: req.params.id } });
     if (!news) {
+      // Новость платформы, открытая с tenant'а: пользователь tenant'а не существует
+      // в платформенной БД, authorId не пройдёт FK — комментарии только на платформе
+      const tenant = currentTenant();
+      if (tenant && !tenant.isMain) {
+        const platformNews = await (platformPrisma as any).news.findUnique({
+          where: { id: req.params.id },
+          select: { id: true },
+        });
+        if (platformNews) {
+          return res.status(403).json({ error: 'Комментарии к новостям платформы доступны на welans.cc' });
+        }
+      }
       return res.status(404).json({ error: 'Новость не найдена' });
     }
 
