@@ -68,10 +68,12 @@ export function PlatformSupportAdmin() {
     return () => clearTimeout(t);
   }, [notice]);
 
+  // URL картинки организации: /api/... — с платформы (иконки тенантов), иначе с домена тенанта
+  const orgImage = (t: TenantInfo) => t.logoPath?.startsWith('/api') ? t.logoPath : (t.logoPath ? `${orgImage(t)}` : null);
+
   // Текущий tenant: логотип из брендинга + базовый URL для картинок
   const currentTenant = tenants.find(t => t.slug === slug);
   const tenantLogo = currentTenant?.logoPath || null;
-  const tenantBaseUrl = currentTenant?.url || '';
 
   return (
     <div
@@ -103,7 +105,7 @@ export function PlatformSupportAdmin() {
             }}>
             {/* Логотип организации; без логотипа — первая буква названия */}
             {t.logoPath ? (
-              <img src={`${t.url}${t.logoPath}`} alt='' onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+              <img src={`${orgImage(t)}`} alt='' onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                 style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'contain', flexShrink: 0, background: '#fff', padding: 2, border: '1px solid var(--border-color)' }} />
             ) : (
               <span style={{
@@ -175,7 +177,7 @@ export function PlatformSupportAdmin() {
           <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
             {/* Логотип организации-тенанта (из настроек брендинга) */}
             {tenantLogo && (
-              <img src={`${tenantBaseUrl}${tenantLogo}`} alt='' onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+              <img src={`${orgImage(currentTenant!)}`} alt='' onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
                 style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'contain', background: '#fff', padding: 2, border: '1px solid var(--border-color)', flexShrink: 0 }} />
             )}
             {active ? (active.user?.name || 'Пользователь') : (tenantName || 'Выберите обращение')}

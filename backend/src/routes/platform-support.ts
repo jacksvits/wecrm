@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import fs from 'fs';
+import path from 'path';
 import { prisma } from '../lib/prisma.js';
 import { currentTenant, getTenantPrisma } from '../lib/tenant.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
@@ -111,7 +113,13 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
         tPrisma.branding.findFirst({ select: { iconPath: true } }),
       ]);
       usersCount = cnt;
-      logoPath = branding?.iconPath ? '/uploads/branding/icon-192x192.png' : null; // иконка приложения из настроек
+      // Иконка приложения из настроек тенанта. /uploads на NFS общий для всех —
+      // напрямую с домена тенанта отдастся платформенная иконка, поэтому
+      // отдаём файл сами из /app/tenants/<slug>/branding/ (проверка наличия).
+      if (branding?.iconPath) {
+        const iconFile = path.join('/app/tenants', t.slug, 'branding', 'icon-192x192.png');
+        if (fs.existsSync(iconFile)) logoPath = `/api/platform-support/tenant-icon/${t.slug}.png`;
+      }
     } catch (e) {
       console.warn(`[PlatformSupport] tenant ${t.slug} недоступен:`, (e as Error).message);
     }
@@ -140,6 +148,16 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
 });
 
 // Список обращений в поддержку организации
+// Иконка приложения тенанта (файл из общего NFS: /app/tenants/<slug>/branding/)
+router.get('/tenant-icon/:slug.png', requirePlatformAdmin, (req, res) => {
+  const slug = String(req.params.slug || '').replace(/[^a-z0-9-]/gi, '');
+  const file = path.join('/app/tenants', slug, 'branding', 'icon-192x192.png');
+  if (!slug || !fs.existsSync(file)) { res.status(404).end(); return; }
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  fs.createReadStream(file).pipe(res);
+});
+
 router.get('/threads', requirePlatformAdmin, async (req, res) => {
   const slug = String(req.query.slug || '');
   if (!slug) return res.status(400).json({ error: 'Не указана организация' });
