@@ -158,6 +158,9 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
   const [whManageModal, setWhManageModal] = useState(false);
   const [ptModal, setPtModal] = useState<PriceType | 'new' | null>(null);
+  // Панель-фильтр видов цен: подсветка колонки в матрице и открытое меню чипа
+  const [highlightedPtId, setHighlightedPtId] = useState<string | null>(null);
+  const [ptMenuId, setPtMenuId] = useState<string | null>(null);
   // Управление категориями: модалка создания/редактирования и удаления с переносом
   const [catModal, setCatModal] = useState<{ category: ProductCategory | 'new'; parentId?: string | null } | null>(null);
   const [catDelete, setCatDelete] = useState<{ category: ProductCategory; products: number; children: number } | null>(null);
@@ -212,6 +215,14 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const togglePriceFlag = async (t: PriceType, flag: 'isRetail' | 'forCashless') => {
     try {
       await api.products.priceTypes.update(t.id, { [flag]: !t[flag] });
+      await load();
+    } catch (e: any) { alert(e.message || 'Ошибка'); }
+  };
+
+  // Переключение активности вида цены (показывается ли колонка в матрице)
+  const togglePriceActive = async (t: PriceType) => {
+    try {
+      await api.products.priceTypes.update(t.id, { isActive: !t.isActive });
       await load();
     } catch (e: any) { alert(e.message || 'Ошибка'); }
   };
@@ -1421,43 +1432,69 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
         <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
           {categorySidebar}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button onClick={() => setImportXlsOpen(true)} title='Импорт цен из XLS-файла' style={{ ...btnPrimary, background: '#2563eb' }}>Цены XLS</button>
-            {priceTypes.map(t => (
-              <div
-                key={t.id}
-                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderRadius: 12, background: t.color, fontSize: 14, fontWeight: 500, opacity: t.isActive ? 1 : 0.5 }}
-              >
-                {t.label}
-                <button
-                  title={t.forVitrine ? 'Показывается на витрине (нажмите, чтобы скрыть)' : 'Не показывается на витрине (нажмите, чтобы показать)'}
-                  onClick={() => toggleVitrine(t)}
-                  style={{ border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, padding: '2px 8px', borderRadius: 8, background: t.forVitrine ? '#16a34a' : 'rgba(0,0,0,0.12)', color: t.forVitrine ? '#fff' : 'inherit' }}
-                >
-                  Витрина
-                </button>
-                <button
-                  title={t.isRetail ? 'Розничная цена (нажмите, чтобы снять)' : 'Отметить как розничную цену'}
-                  onClick={() => togglePriceFlag(t, 'isRetail')}
-                  style={{ border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, padding: '2px 8px', borderRadius: 8, background: t.isRetail ? '#2563eb' : 'rgba(0,0,0,0.12)', color: t.isRetail ? '#fff' : 'inherit' }}
-                >
-                  Розничная
-                </button>
-                <button
-                  title={t.forCashless ? 'Используется для безнала — счёт на организацию (нажмите, чтобы снять)' : 'Использовать эту цену при оплате «Счёт на организацию»'}
-                  onClick={() => togglePriceFlag(t, 'forCashless')}
-                  style={{ border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, padding: '2px 8px', borderRadius: 8, background: t.forCashless ? '#7c3aed' : 'rgba(0,0,0,0.12)', color: t.forCashless ? '#fff' : 'inherit' }}
-                >
-                  Безнал
-                </button>
-                <button
-                  onClick={() => setPtModal(t)}
-                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 12, textDecoration: 'underline' }}
-                >
-                  изм.
-                </button>
-              </div>
-            ))}
+          {/* Панель-фильтр видов цен: клик по чипу подсвечивает колонку в матрице,
+              настройки вида цены — в меню чипа (▾), добавление — «+ Вид цены» */}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button onClick={() => setImportXlsOpen(true)} title='Импорт цен из XLS-файла' style={{ ...btnGhost, color: '#2563eb', borderColor: '#bfdbfe', fontWeight: 600 }}>⇪ Цены XLS</button>
+            {priceTypes.map(t => {
+              const highlighted = highlightedPtId === t.id;
+              const menuOpen = ptMenuId === t.id;
+              const flagDots = (
+                <span style={{ display: 'inline-flex', gap: 3, marginLeft: 2 }} title='Состав вида цены: зелёный — витрина, синий — розничная, фиолетовый — безнал'>
+                  {t.forVitrine && <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#16a34a' }} />}
+                  {t.isRetail && <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2563eb' }} />}
+                  {t.forCashless && <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#7c3aed' }} />}
+                </span>
+              );
+              const menuItem = (onClick: () => void, checked: boolean | undefined, label: string, hint?: string) => (
+                <div key={label} onClick={() => { setPtMenuId(null); onClick(); }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', cursor: 'pointer', fontSize: 13 }}
+                  onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                  onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
+                  <span style={{ width: 16, textAlign: 'center', color: '#16a34a', fontWeight: 700 }}>{checked ? '✓' : ''}</span>
+                  <span>{label}</span>
+                  {hint && <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 12 }}>{hint}</span>}
+                </div>
+              );
+              return (
+                <div key={t.id} style={{ position: 'relative', opacity: t.isActive ? 1 : 0.55 }}>
+                  <div
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 7, padding: '7px 6px 7px 12px',
+                      borderRadius: 22, fontSize: 13, fontWeight: 600, cursor: 'pointer', userSelect: 'none',
+                      border: `1.5px solid ${highlighted ? '#2563eb' : 'var(--border-color)'}`,
+                      background: highlighted ? '#eff6ff' : 'var(--bg-card)',
+                      color: highlighted ? '#1d4ed8' : 'var(--text-primary)',
+                    }}
+                    title={highlighted ? 'Снять подсветку колонки' : 'Подсветить колонку в таблице ниже'}
+                    onClick={() => setHighlightedPtId(highlighted ? null : t.id)}
+                  >
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: t.color, flexShrink: 0 }} />
+                    {t.label}
+                    {flagDots}
+                  </div>
+                  <span
+                    onClick={() => setPtMenuId(menuOpen ? null : t.id)}
+                    title='Настройки вида цены'
+                    style={{ marginLeft: -14, padding: '2px 6px', borderRadius: '50%', cursor: 'pointer', fontSize: 11, color: 'var(--text-muted)', verticalAlign: 'middle', background: menuOpen ? 'var(--bg-hover)' : 'transparent' }}
+                  >▾</span>
+                  {menuOpen && (
+                    <>
+                      <div onClick={() => setPtMenuId(null)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+                      <div style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 50, minWidth: 250, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.15)', padding: '6px 0' }}>
+                        {menuItem(() => toggleVitrine(t), t.forVitrine, 'Показывать на витрине')}
+                        {menuItem(() => togglePriceFlag(t, 'isRetail'), t.isRetail, 'Розничная цена')}
+                        {menuItem(() => togglePriceFlag(t, 'forCashless'), t.forCashless, 'Для безнала', 'счёт на организацию')}
+                        {menuItem(() => togglePriceActive(t), t.isActive, 'Активен', 'колонка в таблице')}
+                        <div style={{ borderTop: '1px solid var(--border-color)', margin: '6px 0' }} />
+                        {menuItem(() => setPtModal(t), undefined, 'Изменить…')}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+            <button onClick={() => setPtModal('new')} title='Добавить вид цены' style={{ ...btnGhost, borderStyle: 'dashed', color: 'var(--text-muted)', fontWeight: 600 }}>+ Вид цены</button>
           </div>
 
           <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'auto' }}>
@@ -1465,7 +1502,14 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               <thead>
                 <tr>
                   <th style={thStyle}>Позиция</th>
-                  {activePriceTypes.map(t => <th key={t.id} style={thStyle}>{t.label}</th>)}
+                  {activePriceTypes.map(t => (
+                    <th key={t.id} style={{
+                      ...thStyle,
+                      background: highlightedPtId === t.id ? '#eff6ff' : undefined,
+                      color: highlightedPtId === t.id ? '#1d4ed8' : undefined,
+                      boxShadow: highlightedPtId === t.id ? 'inset 0 -2px 0 #2563eb' : undefined,
+                    }}>{t.label}</th>
+                  ))}
                   <th style={thStyle}>История</th>
                 </tr>
               </thead>
@@ -1480,7 +1524,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                       const isEditing = editingCell?.productId === p.id && editingCell?.priceTypeId === t.id;
                       const current = priceOf(p, t.id);
                       return (
-                        <td key={t.id} style={tdStyle}>
+                        <td key={t.id} style={{ ...tdStyle, background: highlightedPtId === t.id ? '#f6faff' : undefined }}>
                           {isEditing ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                               <input
