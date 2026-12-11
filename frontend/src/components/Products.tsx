@@ -4295,6 +4295,28 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
   useEffect(() => {
     api.products.assemblyExpenseTypes().then((d) => setExpenseTypes(d.items || [])).catch(() => {});
   }, []);
+  // Разборка «по площади»: закупочная цена изделия (последний приход) для живого расчёта цен
+  const [lastPrice, setLastPrice] = useState<number | null>(null);
+  useEffect(() => {
+    setLastPrice(null);
+    if (kind === 'disassemble' && pricingMode === 'area' && productId) {
+      api.products.productLastPrice(productId).then((d) => setLastPrice(d.price)).catch(() => {});
+    }
+  }, [kind, pricingMode, productId]);
+  // Разборка «по площади»: площадь изделия (ширина × глубина), пул и живой расчёт строк.
+  // Единичная цена позиции = пул × площадь единицы / Σ(площадь × кол-во) — округление как на бэкенде (0,001).
+  const statCell: React.CSSProperties = { ...inputStyle, width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', color: 'var(--text-muted)', background: 'var(--bg-hover)' };
+  const selProduct = goods.find(g => g.id === productId);
+  const productArea = (selProduct?.width && selProduct?.depth) ? Math.round((selProduct.width * selProduct.depth / 10000) * 1000) / 1000 : 0;
+  const q = Math.max(1, Number(quantity) || 1);
+  const pool = (lastPrice || 0) * q + expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const compRows = components.filter(c => c.productId).map(c => ({
+    ...c,
+    a: Number(c.area) || 0,
+    totalA: (Number(c.area) || 0) * (Number(c.quantity) || 0),
+  }));
+  const sumW = compRows.reduce((s, r) => s + r.totalA, 0);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -4319,7 +4341,8 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
   const goodsSearch = (value: string, onChange: (v: string) => void, excludeId: string | undefined, placeholder: string) => {
     const picked = excludeId === undefined ? !!productId : !!excludeId;
     const filtered = picked ? [] : matchGoods(value, excludeId);
-    return (
+    
+return (
       <div style={{ position: 'relative' }}>
         <input
           value={value}
@@ -4357,6 +4380,9 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
       if (!Number.isFinite(Number(c.quantity)) || Number(c.quantity) <= 0) return setError('У каждого компонента укажите количество больше 0');
     }
     if (kind === 'disassemble' && pricingMode === 'area') {
+      if (!(productArea > 0)) return setError('У изделия не заданы габариты (ширина × глубина) — площадь не вычисляется');
+      const sumA = comps.reduce((s, c) => s + (Number(c.area) || 0) * (Number(c.quantity) || 0), 0);
+      if (sumA > productArea + 1e-6) return setError(`Суммарная площадь получаемых позиций (${sumA.toFixed(3)} м²) превышает площадь изделия (${productArea.toFixed(3)} м²)`);
       for (const c of comps) {
         const area = Number(c.area);
         if (!Number.isFinite(area) || area <= 0) return setError(`У позиции «${c.query}» не указана площадь (м²) — задайте габариты в карточке товара или введите вручную`);
@@ -4432,6 +4458,23 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
           </div>
         </div>
 
+        {kind === 'disassemble' && pricingMode === 'area' && productId && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+            <div>
+              <label style={{ fontSize: 14, fontWeight: 500 }}>Площадь изделия</label>
+              <div style={{ ...statCell, justifyContent: 'flex-start' }} title="Считается автоматически: ширина × глубина из карточки товара">
+                {productArea ? `${productArea.toFixed(3)} м²` : 'задайте ширину и глубину в карточке товара'}
+              </div>
+            </div>
+            <div>
+              <label style={{ fontSize: 14, fontWeight: 500 }}>Закупочная цена</label>
+              <div style={{ ...statCell, justifyContent: 'flex-start' }} title="Цена последнего прихода изделия">
+                {lastPrice != null ? `${fmtMoney(lastPrice)} ₽` : 'нет приходов с ценой'}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Два склада: списание (откуда) и выпуск (куда) */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
           <div>
@@ -4452,7 +4495,7 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
 
         <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Компоненты (списываются)' : 'Получаемые позиции (оприходуются)'}</label>
         {components.map((c, idx) => (
-          <div key={idx} style={{ display: 'grid', gridTemplateColumns: pricingMode === 'area' ? '1fr 100px 110px 36px' : '1fr 100px 36px', gap: 8, marginTop: 8, alignItems: 'center' }}>
+          <div key={idx} style={{ display: 'grid', gridTemplateColumns: pricingMode === 'area' ? '1fr 70px 90px 90px 90px 36px' : '1fr 100px 36px', gap: 8, marginTop: 8, alignItems: 'center' }}>
             {goodsSearch(c.query, v => {
               if (v.startsWith('__PICK__')) {
                 const id = v.slice(8);
@@ -4470,6 +4513,16 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
               <input type="number" min="0" step="0.001" title="Площадь единицы, м² (подставлена из габаритов товара)"
                 value={c.area || ''} onChange={e => setComp(idx, { area: e.target.value })}
                 placeholder="м²" style={{ ...inputStyle, width: '100%' }} />
+            )}
+            {pricingMode === 'area' && (
+              <>
+                <div style={statCell} title="Площадь строки: площадь единицы × количество">
+                  {(Number(c.area) || 0) * (Number(c.quantity) || 0) ? ((Number(c.area) || 0) * (Number(c.quantity) || 0)).toFixed(3) : '—'}
+                </div>
+                <div style={statCell} title="Предполагаемая закупочная цена единицы (округление на бэкенде — 0,001)">
+                  {lastPrice != null && sumW > 0 && (Number(c.area) || 0) > 0 ? `${fmtMoney(pool * (Number(c.area) || 0) / sumW)} ₽` : '—'}
+                </div>
+              </>
             )}
             <button onClick={() => setComponents(prev => prev.filter((_, i) => i !== idx))} style={{ ...btnGhost, padding: '8px 0' }} disabled={components.length === 1}>✕</button>
           </div>

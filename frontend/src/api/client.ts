@@ -437,6 +437,8 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     create: (data: Partial<Product>) => fetchApi('/api/products', { method: 'POST', body: JSON.stringify(data) }),
     // Названия доп. расходов разборки (справочник для выбора в модалке)
     assemblyExpenseTypes: (): Promise<{ items: string[] }> => fetchApi('/api/products/assembly-expense-types'),
+    // Цена последнего прихода (закупочная) — подсказки в модалке разборки «по площади»
+    productLastPrice: (id: string): Promise<{ price: number | null }> => fetchApi(`/api/products/${id}/last-price`),
     // История сборок/разборок (виджет «Инвентаризация»)
     assembleHistory: (limit = 50): Promise<{ items: AssemblyOperation[] }> => fetchApi(`/api/products/assemble/history?limit=${limit}`),
     // Изменение операции сборки/разборки (откат старой + проведение новой)

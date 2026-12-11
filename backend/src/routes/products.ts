@@ -1370,6 +1370,21 @@ router.delete('/analogs/:productId', async (req, res) => {
   }
 });
 
+// GET /api/products/:id/last-price — цена последнего прихода (закупочная) для подсказок в модалке разборки
+router.get('/:id/last-price', async (req, res) => {
+  try {
+    const m = await prisma.stockMovement.findFirst({
+      where: { productId: req.params.id, type: 'income', price: { not: null } },
+      orderBy: { date: 'desc' },
+      select: { price: true },
+    });
+    res.json({ price: m?.price ?? null });
+  } catch (err: any) {
+    console.error('[products:last-price]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/products/assembly-expense-types — названия доп. расходов разборки для выбора в модалке
 router.get('/assembly-expense-types', async (_req, res) => {
   try {
@@ -1859,8 +1874,16 @@ async function performAssembly(body: any, userId: string) {
       if (!(area > 0)) throw new Error(`У компонента «${c.name}» не заданы габариты (ширина × высота) — площадь не вычисляется`);
       areaOf.set(c.id, area);
     }
+    // Площадь изделия — по габаритам карточки: ширина × глубина (м²)
+    const productArea = (product.width && product.depth) ? (product.width * product.depth) / 10000 : 0;
+    if (!(productArea > 0)) throw new Error(`У изделия «${product.name}» не заданы габариты (ширина × глубина) — площадь не вычисляется`);
+    // Получаемая продукция не должна превышать площадь изделия
+    const totalArea = comps.reduce((s, c) => s + areaOf.get(c.id)! * (compMap.get(c.id) || 0), 0);
+    if (totalArea > productArea + 1e-6) {
+      throw new Error(`Суммарная площадь получаемых позиций (${totalArea.toFixed(3)} м²) превышает площадь изделия (${productArea.toFixed(3)} м²)`);
+    }
     pool = round3(qty * (priceOf.get(productId) || 0) + normExpenses.reduce((s, e) => s + e.amount, 0));
-    const totalWeight = comps.reduce((s, c) => s + areaOf.get(c.id)! * (compMap.get(c.id) || 0), 0);
+    const totalWeight = totalArea;
     if (!(totalWeight > 0)) throw new Error('Суммарная площадь получаемых позиций равна нулю');
     // Первая проходка: округление единичной цены до 0,001
     const distributed = new Map<string, number>();
