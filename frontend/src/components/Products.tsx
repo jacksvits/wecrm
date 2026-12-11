@@ -4295,12 +4295,14 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
   useEffect(() => {
     api.products.assemblyExpenseTypes().then((d) => setExpenseTypes(d.items || [])).catch(() => {});
   }, []);
-  // Разборка «по площади»: закупочная цена изделия (последний приход) для живого расчёта цен
+  // Разборка «по площади»: указанная закупочная цена изделия (вид цен «Закупочная») для живого расчёта цен
   const [lastPrice, setLastPrice] = useState<number | null>(null);
+  const [priceSource, setPriceSource] = useState<string | null>(null);
   useEffect(() => {
     setLastPrice(null);
+    setPriceSource(null);
     if (kind === 'disassemble' && pricingMode === 'area' && productId) {
-      api.products.productLastPrice(productId).then((d) => setLastPrice(d.price)).catch(() => {});
+      api.products.productPurchasePrice(productId).then((d) => { setLastPrice(d.price); setPriceSource(d.source || null); }).catch(() => {});
     }
   }, [kind, pricingMode, productId]);
   // Разборка «по площади»: площадь изделия (ширина × глубина), пул и живой расчёт строк.
@@ -4386,7 +4388,7 @@ return (
       if (sumA > productArea + 1e-6) return setError(`Суммарная площадь получаемых позиций (${sumA.toFixed(3)} м²) превышает площадь изделия (${productArea.toFixed(3)} м²)`);
       for (const c of comps) {
         const area = Number(c.area);
-        if (!Number.isFinite(area) || area <= 0) return setError(`У позиции «${c.query}» не указана площадь (м²) — задайте габариты в карточке товара или введите вручную`);
+        if (!Number.isFinite(area) || area <= 0) return setError(`У позиции «${c.query}» не вычисляется площадь — задайте ширину и глубину в карточке товара`);
       }
       for (const ex of expenses) {
         if (!ex.name.trim()) return setError('У каждого расхода должно быть название');
@@ -4469,8 +4471,8 @@ return (
             </div>
             <div>
               <label style={{ fontSize: 14, fontWeight: 500 }}>Закупочная цена</label>
-              <div style={{ ...statCell, justifyContent: 'flex-start' }} title="Цена последнего прихода изделия">
-                {lastPrice != null ? `${fmtMoney(lastPrice)} ₽` : 'нет приходов с ценой'}
+              <div style={{ ...statCell, justifyContent: 'flex-start' }} title={priceSource === 'income' ? 'Закупочная не указана — показана цена последнего прихода' : 'Указанная закупочная цена (вид цен «Закупочная»)'}>
+                {lastPrice != null ? `${fmtMoney(lastPrice)} ₽${priceSource === 'income' ? ' (последний приход)' : ''}` : 'не указана — задайте вид цен «Закупочная» в карточке товара'}
               </div>
             </div>
           </div>
@@ -4521,9 +4523,9 @@ return (
                 <>
                   <div>
                     <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Площадь 1 шт, м²</span>
-                    <input type="number" min="0" step="0.001" title="Площадь единицы, м² (ширина × глубина из карточки товара)"
-                      value={c.area || ''} onChange={e => setComp(idx, { area: e.target.value })}
-                      placeholder="м²" style={{ ...inputStyle, width: '100%' }} />
+                    <div style={{ ...statCell, justifyContent: 'flex-start', fontWeight: 500, color: 'var(--text-primary)' }} title="Считается из габаритов карточки: ширина × глубина (мм) ÷ 1 000 000">
+                      {(Number(c.area) || 0) ? (Number(c.area) || 0).toFixed(3) : '—'}
+                    </div>
                   </div>
                   <div>
                     <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Всего, м²</span>
@@ -4587,7 +4589,7 @@ return (
           {kind === 'assemble'
             ? 'Себестоимость изделия рассчитается автоматически — по ценам последних приходов компонентов.'
             : pricingMode === 'area'
-              ? 'Цена единицы = пул (стоимость изделия + расходы) ÷ площадь изделия × площадь единицы: зависит только от площади, не от количества. Остаток площади — нераспределённая стоимость.'
+              ? 'Цена единицы = пул (закупочная цена изделия + расходы) ÷ площадь изделия × площадь единицы: зависит только от площади. Площадь берётся из габаритов карточки (ширина × глубина, мм) и не редактируется.'
               : 'Себестоимость компонентов — по ценам их последних приходов.'}
         </div>
 

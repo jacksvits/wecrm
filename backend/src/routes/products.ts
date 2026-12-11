@@ -1370,17 +1370,24 @@ router.delete('/analogs/:productId', async (req, res) => {
   }
 });
 
-// GET /api/products/:id/last-price — цена последнего прихода (закупочная) для подсказок в модалке разборки
-router.get('/:id/last-price', async (req, res) => {
+// GET /api/products/:id/purchase-price — указанная закупочная цена (вид цен «Закупочная»);
+// фолбэк — цена последнего прихода (source сообщает, что именно показано)
+router.get('/:id/purchase-price', async (req, res) => {
   try {
+    const pTypeId = await purchasePriceTypeId();
+    const specified = pTypeId ? await prisma.productPrice.findUnique({
+      where: { productId_priceTypeId: { productId: req.params.id, priceTypeId: pTypeId } },
+      select: { price: true },
+    }) : null;
+    if (specified?.price != null) return res.json({ price: specified.price, source: 'priceType' });
     const m = await prisma.stockMovement.findFirst({
       where: { productId: req.params.id, type: 'income', price: { not: null } },
       orderBy: { date: 'desc' },
       select: { price: true },
     });
-    res.json({ price: m?.price ?? null });
+    res.json({ price: m?.price ?? null, source: m?.price != null ? 'income' : null });
   } catch (err: any) {
-    console.error('[products:last-price]', err);
+    console.error('[products:purchase-price]', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1798,6 +1805,16 @@ router.delete('/:id/images/:imageId', async (req, res) => {
  * себестоимости = Σ (кол-во компонента × цена его последнего прихода).
  * Разборка (kind = 'disassemble'): зеркально.
  */
+/** Вид цен «Закупочная» — источник закупочной цены для разборки «по площади». */
+async function purchasePriceTypeId(): Promise<string | null> {
+  const pt = await prisma.priceType.findFirst({
+    where: { OR: [{ id: 'purch' }, { name: 'Закупочная' }, { label: 'Закупочная' }] },
+    orderBy: { sortOrder: 'asc' },
+    select: { id: true },
+  });
+  return pt?.id ?? null;
+}
+
 async function performAssembly(body: any, userId: string) {
   const { kind, productId, warehouseId, warehouseToId, date, components } = body;
   const qty = Number(body.quantity);
@@ -1883,7 +1900,16 @@ async function performAssembly(body: any, userId: string) {
     if (totalArea > productArea + 1e-6) {
       throw new Error(`Суммарная площадь получаемых позиций (${totalArea.toFixed(3)} м²) превышает площадь изделия (${productArea.toFixed(3)} м²)`);
     }
-    pool = round3(qty * (priceOf.get(productId) || 0) + normExpenses.reduce((s, e) => s + e.amount, 0));
+    // База пула — УКАЗАННАЯ закупочная цена изделия (вид цен «Закупочная»), не последний приход.
+    const pTypeId = await purchasePriceTypeId();
+    const specified = pTypeId ? await prisma.productPrice.findUnique({
+      where: { productId_priceTypeId: { productId, priceTypeId: pTypeId } },
+      select: { price: true },
+    }) : null;
+    if (specified?.price == null) {
+      throw new Error(`У изделия «${product.name}» не указана закупочная цена — заполните вид цен «Закупочная» в карточке товара`);
+    }
+    pool = round3(qty * specified.price + normExpenses.reduce((s, e) => s + e.amount, 0));
     if (!(totalArea > 0)) throw new Error('Суммарная площадь получаемых позиций равна нулю');
     // Цена единицы зависит только от её площади: пул ÷ площадь изделия (₽/м²) × площадь единицы.
     // Количество влияет только на итог по строке; стоимость нераспределённого остатка площади
