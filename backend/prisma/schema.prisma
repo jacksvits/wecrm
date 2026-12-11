@@ -1882,6 +1882,12 @@ model AssemblyOperation {
   warehouseToName String @default("") @map("warehouse_to_name")
   cost          Float    @default(0) // себестоимость единицы изделия (у сборки)
   unit          String   @default("шт.")
+  // Способ расчёта закупочной цены получаемых позиций у разборки:
+  // quantity — по ценам последних приходов (как раньше); area — распределение
+  // стоимости изделия + доп. расходов пропорционально площади (ширина × высота).
+  pricingMode   String   @default("quantity") @map("pricing_mode")
+  // Дополнительные расходы операции (только режим area): [{ name, amount }]
+  expenses      Json     @default("[]")
   components    Json     @default("[]") // [{ name, unit, qty, price }]
   userId        String?  @map("user_id")
   createdAt     DateTime @default(now()) @map("created_at")
@@ -2994,4 +3000,12 @@ model OzonPostingStock {
   createdAt     DateTime @default(now()) @map("created_at")
 
   @@map("ozon_posting_stock")
+}
+
+model AssemblyExpenseType {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("assembly_expense_types")
 }

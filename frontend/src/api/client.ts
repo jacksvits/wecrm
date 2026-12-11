@@ -435,10 +435,12 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     brands: (): Promise<string[]> => fetchApi('/api/products/meta/brands'),
     get: (id: string): Promise<Product> => fetchApi(`/api/products/${id}`),
     create: (data: Partial<Product>) => fetchApi('/api/products', { method: 'POST', body: JSON.stringify(data) }),
+    // Названия доп. расходов разборки (справочник для выбора в модалке)
+    assemblyExpenseTypes: (): Promise<{ items: string[] }> => fetchApi('/api/products/assembly-expense-types'),
     // История сборок/разборок (виджет «Инвентаризация»)
     assembleHistory: (limit = 50): Promise<{ items: AssemblyOperation[] }> => fetchApi(`/api/products/assemble/history?limit=${limit}`),
     // Изменение операции сборки/разборки (откат старой + проведение новой)
-    assembleUpdate: (id: string, data: { kind: 'assemble' | 'disassemble'; productId: string; quantity: number; warehouseId: string; warehouseToId?: string; date?: string; components: { productId: string; quantity: number }[] }): Promise<{ movements: number; cost: number | null }> => fetchApi(`/api/products/assemble/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    assembleUpdate: (id: string, data: { kind: 'assemble' | 'disassemble'; productId: string; quantity: number; warehouseId: string; warehouseToId?: string; date?: string; components: { productId: string; quantity: number }[]; pricingMode?: 'quantity' | 'area'; expenses?: { name: string; amount: number }[] }): Promise<{ movements: number; cost: number | null }> => fetchApi(`/api/products/assemble/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     // Удаление операции с откатом движений
     assembleDelete: (id: string): Promise<{ ok: boolean }> => fetchApi(`/api/products/assemble/${id}`, { method: 'DELETE' }),
     // Аналоги: карточки с единым складским остатком
@@ -450,7 +452,7 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       merge: (ids: string[]): Promise<{ groupId: string; stockProductId: string; keptQty: number }> => fetchApi('/api/products/analogs/merge', { method: 'POST', body: JSON.stringify({ ids }) }),
     },
     // Сборка / разборка изделия в контуре «Производство»
-    assemble: (data: { kind: 'assemble' | 'disassemble'; productId: string; quantity: number; warehouseId: string; warehouseToId?: string; date?: string; components: { productId: string; quantity: number }[] }) => fetchApi('/api/products/assemble', { method: 'POST', body: JSON.stringify(data) }),
+    assemble: (data: { kind: 'assemble' | 'disassemble'; productId: string; quantity: number; warehouseId: string; warehouseToId?: string; date?: string; components: { productId: string; quantity: number }[]; pricingMode?: 'quantity' | 'area'; expenses?: { name: string; amount: number }[] }) => fetchApi('/api/products/assemble', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: Partial<Product>) => fetchApi(`/api/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     delete: (id: string) => fetchApi(`/api/products/${id}`, { method: 'DELETE' }),
     bulkDelete: (ids: string[]) => fetchApi('/api/products/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) }),

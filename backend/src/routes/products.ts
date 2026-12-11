@@ -1370,6 +1370,17 @@ router.delete('/analogs/:productId', async (req, res) => {
   }
 });
 
+// GET /api/products/assembly-expense-types — названия доп. расходов разборки для выбора в модалке
+router.get('/assembly-expense-types', async (_req, res) => {
+  try {
+    const items = await prisma.assemblyExpenseType.findMany({ orderBy: { name: 'asc' } });
+    res.json({ items: items.map((t) => t.name) });
+  } catch (err: any) {
+    console.error('[products:assembly-expense-types]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/products/assemble/history — последние операции сборки/разборки (виджет «Инвентаризация»)
 router.get('/assemble/history', async (req, res) => {
   try {
@@ -1784,7 +1795,24 @@ async function performAssembly(body: any, userId: string) {
     }
   }
 
-  // Сводим дубли компонентов в одну строку
+    // Разборка: способ расчёта закупочной цены получаемых позиций + доп. расходы.
+  // quantity — цены последних приходов (как раньше); area — распределение
+  // стоимости изделия + Σ расходов пропорционально площади (ширина × высота, м²).
+  const pricingMode = kind === 'disassemble' && body.pricingMode === 'area' ? 'area' : 'quantity';
+  const round3 = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000;
+  const normExpenses: { name: string; amount: number }[] = [];
+  if (pricingMode === 'area') {
+    if (body.expenses != null && !Array.isArray(body.expenses)) throw new Error('Расходы: список строк «название + сумма»');
+    for (const e of body.expenses || []) {
+      const name = String(e?.name ?? '').trim().slice(0, 100);
+      const amount = Number(e?.amount);
+      if (!name) throw new Error('У каждого расхода должно быть название');
+      if (!Number.isFinite(amount) || amount < 0) throw new Error(`Расход «${name}»: сумма от 0 и выше`);
+      normExpenses.push({ name, amount });
+    }
+  }
+
+// Сводим дубли компонентов в одну строку
   const compMap = new Map<string, number>();
   for (const c of components) compMap.set(c.productId, (compMap.get(c.productId) || 0) + Number(c.quantity));
   if (compMap.has(productId)) throw new Error('Изделие не может быть компонентом самого себя');
@@ -1819,6 +1847,38 @@ async function performAssembly(body: any, userId: string) {
   });
   const priceOf = new Map<string, number>();
   for (const m of lastPrices) if (m.price != null) priceOf.set(m.productId, m.price);
+
+  // Режим «по площади»: пул = закупочная изделия × кол-во + Σ расходов,
+  // распределяем по компонентам пропорционально площади (ш × в / 10 000 м²) × кол-ву.
+  // Распределённая цена записывается в priceOf → приход и снимок операции получают её автоматически.
+  let pool = 0;
+  if (pricingMode === 'area') {
+    const areaOf = new Map<string, number>();
+    for (const c of comps) {
+      const area = (c.width && c.height) ? (c.width * c.height) / 10000 : 0;
+      if (!(area > 0)) throw new Error(`У компонента «${c.name}» не заданы габариты (ширина × высота) — площадь не вычисляется`);
+      areaOf.set(c.id, area);
+    }
+    pool = round3(qty * (priceOf.get(productId) || 0) + normExpenses.reduce((s, e) => s + e.amount, 0));
+    const totalWeight = comps.reduce((s, c) => s + areaOf.get(c.id)! * (compMap.get(c.id) || 0), 0);
+    if (!(totalWeight > 0)) throw new Error('Суммарная площадь получаемых позиций равна нулю');
+    // Первая проходка: округление единичной цены до 0,001
+    const distributed = new Map<string, number>();
+    let maxRow = comps[0].id;
+    for (const c of comps) {
+      const weight = areaOf.get(c.id)! * (compMap.get(c.id) || 0);
+      if (weight > (areaOf.get(maxRow)! * (compMap.get(maxRow) || 0))) maxRow = c.id;
+      const unit = round3((pool * weight) / totalWeight / (compMap.get(c.id) || 1));
+      distributed.set(c.id, unit);
+    }
+    // Остаток от округления (до копейки) — в строку с максимальной долей
+    const used = comps.reduce((s, c) => s + round3(distributed.get(c.id)! * (compMap.get(c.id) || 0)), 0);
+    const residual = round3(pool - used);
+    if (residual) {
+      distributed.set(maxRow, round3(distributed.get(maxRow)! + residual / (compMap.get(maxRow) || 1)));
+    }
+    for (const c of comps) priceOf.set(c.id, distributed.get(c.id)!);
+  }
 
   const opDate = date ? new Date(date) : new Date();
   const opComment = kind === 'assemble' ? `Сборка: ${product.name}` : `Разборка: ${product.name}`;
@@ -1881,7 +1941,7 @@ async function performAssembly(body: any, userId: string) {
     return created;
   });
 
-  return { product, warehouse, warehouseTo, qty, comps, compMap, priceOf, unitCost, movements, userId };
+  return { product, warehouse, warehouseTo, qty, comps, compMap, priceOf, unitCost, movements, userId, pricingMode, expenses: normExpenses, pool };
 }
 
 // Снимок состава операции (с id карточек — нужно для отката при изменении/удалении)
@@ -1890,6 +1950,10 @@ function snapshotComponents(comps: any[], compMap: Map<string, number>, priceOf:
 }
 
 async function createAssemblyRecord(r: any, kind: string) {
+  // Названия расходов пополняют справочник — их можно выбрать при следующих операциях
+  for (const e of r.expenses || []) {
+    await prisma.assemblyExpenseType.upsert({ where: { name: e.name }, update: {}, create: { name: e.name } });
+  }
   return prisma.assemblyOperation.create({
     data: {
       kind,
@@ -1903,6 +1967,8 @@ async function createAssemblyRecord(r: any, kind: string) {
       cost: kind === 'assemble' ? r.unitCost : 0,
       unit: r.product.unit || 'шт.',
       components: snapshotComponents(r.comps, r.compMap, r.priceOf) as any,
+      pricingMode: r.pricingMode || 'quantity',
+      expenses: (r.expenses || []) as any,
       userId: r.userId || null,
     },
   });
@@ -1956,7 +2022,13 @@ router.post('/assemble', async (req, res) => {
     const user = (req as any).user;
     const r = await performAssembly(req.body, user?.id);
     await createAssemblyRecord(r, req.body.kind);
-    res.status(201).json({ movements: r.movements.length, cost: req.body.kind === 'assemble' ? r.unitCost : null });
+    res.status(201).json({
+      movements: r.movements.length,
+      cost: req.body.kind === 'assemble' ? r.unitCost : null,
+      // Разборка: распределённые цены получаемых позиций и пул распределения
+      produced: req.body.kind === 'disassemble' ? r.comps.map((c) => ({ name: c.name, price: r.priceOf.get(c.id) || 0 })) : undefined,
+      pool: req.body.kind === 'disassemble' ? (r.pool || 0) : undefined,
+    });
   } catch (err: any) {
     console.error('[products:assemble]', err);
     res.status(400).json({ error: err.message });
@@ -1973,7 +2045,12 @@ router.put('/assemble/:id', async (req, res) => {
     const r = await performAssembly(req.body, user?.id);
     await prisma.assemblyOperation.delete({ where: { id: op.id } });
     await createAssemblyRecord(r, req.body.kind);
-    res.json({ movements: r.movements.length, cost: req.body.kind === 'assemble' ? r.unitCost : null });
+    res.json({
+      movements: r.movements.length,
+      cost: req.body.kind === 'assemble' ? r.unitCost : null,
+      produced: req.body.kind === 'disassemble' ? r.comps.map((c) => ({ name: c.name, price: r.priceOf.get(c.id) || 0 })) : undefined,
+      pool: req.body.kind === 'disassemble' ? (r.pool || 0) : undefined,
+    });
   } catch (err: any) {
     console.error('[products:assemble:update]', err);
     res.status(400).json({ error: err.message });

@@ -4281,11 +4281,20 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
   const [productId, setProductId] = useState(initial?.productId || '');
   const [prodQuery, setProdQuery] = useState(initial?.productId ? (labelOf0(products.find(x => x.id === initial.productId)) || '') : '');
   const [quantity, setQuantity] = useState(initial?.quantity ? String(initial.quantity) : '1');
-  const [components, setComponents] = useState<{ productId: string; quantity: string; query: string }[]>(
+  const [components, setComponents] = useState<{ productId: string; quantity: string; query: string; area?: string }[]>(
     initial?.components?.length
       ? initial.components.map((c: any) => ({ productId: c.productId, quantity: String(c.quantity), query: labelOf0(products.find(x => x.id === c.productId)) || '' }))
       : [{ productId: '', quantity: '1', query: '' }]
   );
+  // Разборка: способ расчёта закупочной цены получаемых позиций + доп. расходы (только режим «по площади»)
+  const [pricingMode, setPricingMode] = useState<'quantity' | 'area'>(initial?.pricingMode === 'area' ? 'area' : 'quantity');
+  const [expenses, setExpenses] = useState<{ name: string; amount: string }[]>(
+    initial?.expenses?.length ? initial.expenses.map((e: any) => ({ name: e.name, amount: String(e.amount) })) : []
+  );
+  const [expenseTypes, setExpenseTypes] = useState<string[]>([]);
+  useEffect(() => {
+    api.products.assemblyExpenseTypes().then((d) => setExpenseTypes(d.items || [])).catch(() => {});
+  }, []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -4300,7 +4309,7 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
       .slice(0, 20);
   };
 
-  const setComp = (idx: number, patch: Partial<{ productId: string; quantity: string; query: string }>) =>
+  const setComp = (idx: number, patch: Partial<{ productId: string; quantity: string; query: string; area: string }>) =>
     setComponents(prev => prev.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
 
   const labelOf = (g: Product) => `${g.name}${g.brand ? ' · ' + g.brand : ''}${g.sku ? ' (' + g.sku + ')' : ''}`;
@@ -4347,17 +4356,33 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
     for (const c of comps) {
       if (!Number.isFinite(Number(c.quantity)) || Number(c.quantity) <= 0) return setError('У каждого компонента укажите количество больше 0');
     }
+    if (kind === 'disassemble' && pricingMode === 'area') {
+      for (const c of comps) {
+        const area = Number(c.area);
+        if (!Number.isFinite(area) || area <= 0) return setError(`У позиции «${c.query}» не указана площадь (м²) — задайте габариты в карточке товара или введите вручную`);
+      }
+      for (const ex of expenses) {
+        if (!ex.name.trim()) return setError('У каждого расхода должно быть название');
+        if (ex.amount !== '' && (!Number.isFinite(Number(ex.amount)) || Number(ex.amount) < 0)) return setError(`Расход «${ex.name}»: сумма от 0 и выше`);
+      }
+    }
     setSaving(true);
     try {
       if (!warehouseToId) return setError('Выберите склад выпуска');
       const payload = {
         kind, productId, warehouseId, warehouseToId, quantity: q,
         components: comps.map(c => ({ productId: c.productId, quantity: Number(c.quantity) })),
+        ...(kind === 'disassemble' && pricingMode === 'area' ? {
+          pricingMode: 'area' as const,
+          expenses: expenses.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), amount: Number(e.amount) || 0 })),
+        } : {}),
       };
       const res = editId ? await api.products.assembleUpdate(editId, payload) : await api.products.assemble(payload);
       setDone(kind === 'assemble'
         ? `Готово. Собрано ${q} шт., себестоимость единицы — ${fmtMoney(res.cost || 0)} ₽`
-        : `Готово. Разобрано ${q} шт. на ${comps.length} компонент(а).`);
+        : pricingMode === 'area' && res.produced?.length
+          ? `Готово. Разобрано ${q} шт. на ${comps.length} позиций (пул ${fmtMoney(res.pool || 0)} ₽): ` + res.produced.map((p: any) => `${p.name} — ${fmtMoney(p.price)} ₽`).join('; ')
+          : `Готово. Разобрано ${q} шт. на ${comps.length} компонент(а).`);
       setTimeout(onSaved, 1200);
     } catch (e: any) {
       setError(e.message || 'Ошибка');
@@ -4378,6 +4403,13 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
           <button onClick={() => { setKind('assemble'); setDone(''); }} style={segBtn(kind === 'assemble')}>Сборка</button>
           <button onClick={() => { setKind('disassemble'); setDone(''); }} style={segBtn(kind === 'disassemble')}>Разборка</button>
         </div>
+
+        {kind === 'disassemble' && (
+          <div style={{ display: 'flex', background: 'var(--bg-hover)', borderRadius: 12, padding: 3, marginBottom: 14 }}>
+            <button onClick={() => { setPricingMode('quantity'); setDone(''); }} style={segBtn(pricingMode === 'quantity')}>По количеству</button>
+            <button onClick={() => { setPricingMode('area'); setDone(''); }} style={segBtn(pricingMode === 'area')}>По площади</button>
+          </div>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 10, marginBottom: 10 }}>
           <div>
@@ -4420,23 +4452,60 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
 
         <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Компоненты (списываются)' : 'Получаемые позиции (оприходуются)'}</label>
         {components.map((c, idx) => (
-          <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 100px 36px', gap: 8, marginTop: 8, alignItems: 'center' }}>
+          <div key={idx} style={{ display: 'grid', gridTemplateColumns: pricingMode === 'area' ? '1fr 100px 110px 36px' : '1fr 100px 36px', gap: 8, marginTop: 8, alignItems: 'center' }}>
             {goodsSearch(c.query, v => {
               if (v.startsWith('__PICK__')) {
                 const id = v.slice(8);
-                setComp(idx, { productId: id, query: labelOf(goods.find(x => x.id === id) as Product) });
+                {
+                  const g = goods.find(x => x.id === id);
+                  const area = g && g.width && g.height ? Math.round((g.width * g.height / 10000) * 1000) / 1000 : 0;
+                  setComp(idx, { productId: id, query: labelOf(g as Product), area: area ? String(area) : '' });
+                }
               } else {
                 setComp(idx, { query: v, productId: '' });
               }
             }, c.productId, 'Поиск компонента…')}
             <input type="number" min="0" step="any" value={c.quantity} onChange={e => setComp(idx, { quantity: e.target.value })} style={{ ...inputStyle, width: '100%' }} />
+            {pricingMode === 'area' && (
+              <input type="number" min="0" step="0.001" title="Площадь единицы, м² (подставлена из габаритов товара)"
+                value={c.area || ''} onChange={e => setComp(idx, { area: e.target.value })}
+                placeholder="м²" style={{ ...inputStyle, width: '100%' }} />
+            )}
             <button onClick={() => setComponents(prev => prev.filter((_, i) => i !== idx))} style={{ ...btnGhost, padding: '8px 0' }} disabled={components.length === 1}>✕</button>
           </div>
         ))}
         <button onClick={() => setComponents(prev => [...prev, { productId: '', quantity: '1', query: '' }])} style={{ ...btnGhost, marginTop: 8 }}>+ Компонент</button>
 
+        {kind === 'disassemble' && pricingMode === 'area' && (
+          <div style={{ marginTop: 14 }}>
+            <label style={{ fontSize: 14, fontWeight: 500 }}>Дополнительные расходы</label>
+            {expenses.map((ex, idx) => (
+              <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 140px 36px', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                <input list="assembly-expense-types" value={ex.name} placeholder="Название (логистика, работа…)"
+                  onChange={e => setExpenses(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))}
+                  style={{ ...inputStyle, width: '100%' }} />
+                <datalist id="assembly-expense-types">
+                  {expenseTypes.map((t) => <option key={t} value={t} />)}
+                </datalist>
+                <input type="number" min="0" step="any" value={ex.amount} placeholder="Сумма, ₽"
+                  onChange={e => setExpenses(prev => prev.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)))}
+                  style={{ ...inputStyle, width: '100%' }} />
+                <button onClick={() => setExpenses(prev => prev.filter((_, i) => i !== idx))} style={{ ...btnGhost, padding: '8px 0' }}>✕</button>
+              </div>
+            ))}
+            <button onClick={() => setExpenses(prev => [...prev, { name: '', amount: '' }])} style={{ ...btnGhost, marginTop: 8 }}>+ Добавить расход</button>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+              Итого расходы: {fmtMoney(expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0))} ₽ — войдут в стоимость вместе с закупочной ценой изделия и распределятся по позициям пропорционально площади.
+            </div>
+          </div>
+        )}
+
         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
-          Себестоимость {kind === 'assemble' ? 'изделия рассчитается автоматически — по ценам последних приходов компонентов' : 'компонентов — по ценам их последних приходов'}.
+          {kind === 'assemble'
+            ? 'Себестоимость изделия рассчитается автоматически — по ценам последних приходов компонентов.'
+            : pricingMode === 'area'
+              ? 'Закупочная цена получаемых позиций рассчитается по площади (ширина × высота из карточки товара): стоимость изделия + расходы, распределённые пропорционально площади.'
+              : 'Себестоимость компонентов — по ценам их последних приходов.'}
         </div>
 
         {error && <div style={{ color: '#ff3b30', marginTop: 10, fontSize: 13 }}>{error}</div>}
@@ -4484,6 +4553,8 @@ function AssemblyHistoryWidget({ asmRefreshKey = 0, onRepeatOperation, onEditOpe
                 <span style={{ fontWeight: 600 }}>{op.productName}</span>
                 <span style={{ color: 'var(--text-muted)' }}>× {op.quantity} {op.unit}</span>
                 <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>· {op.warehouseName}{op.warehouseToName && op.warehouseToName !== op.warehouseName ? ` → ${op.warehouseToName}` : ''}</span>
+                {op.kind === 'disassemble' && op.pricingMode === 'area' && <span style={{ fontSize: 12, color: '#007AFF' }}>по площади</span>}
+                {op.kind === 'disassemble' && op.pricingMode === 'area' && (op.expenses?.length ?? 0) > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>расходы {fmtMoney((op.expenses || []).reduce((s: number, e: any) => s + (e.amount || 0), 0))} ₽</span>}
                 {op.kind === 'assemble' && op.cost > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>· себестоимость {fmtMoney(op.cost)} ₽/шт</span>}
                 <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: 12 }}>{new Date(op.createdAt).toLocaleString('ru-RU')}</span>
                 {/* Действия: повторить / изменить */}

@@ -171,6 +171,9 @@ export interface AssemblyOperation {
   cost: number;
   unit: string;
   components: { name: string; unit: string; qty: number; price: number }[];
+  // Способ расчёта цены получаемых позиций у разборки (quantity | area) + доп. расходы
+  pricingMode?: string;
+  expenses?: { name: string; amount: number }[];
   createdAt: string;
 }
 
