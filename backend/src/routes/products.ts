@@ -1868,14 +1868,15 @@ async function performAssembly(body: any, userId: string) {
   // Распределённая цена записывается в priceOf → приход и снимок операции получают её автоматически.
   let pool = 0;
   if (pricingMode === 'area') {
+    // Габариты карточки — в миллиметрах; площадь = ширина × глубина / 1 000 000 (м²)
     const areaOf = new Map<string, number>();
     for (const c of comps) {
-      const area = (c.width && c.height) ? (c.width * c.height) / 10000 : 0;
-      if (!(area > 0)) throw new Error(`У компонента «${c.name}» не заданы габариты (ширина × высота) — площадь не вычисляется`);
+      const area = (c.width && c.depth) ? (c.width * c.depth) / 1000000 : 0;
+      if (!(area > 0)) throw new Error(`У компонента «${c.name}» не заданы габариты (ширина × глубина) — площадь не вычисляется`);
       areaOf.set(c.id, area);
     }
-    // Площадь изделия — по габаритам карточки: ширина × глубина (м²)
-    const productArea = (product.width && product.depth) ? (product.width * product.depth) / 10000 : 0;
+    // Площадь изделия — по габаритам карточки (мм): ширина × глубина / 1 000 000 (м²)
+    const productArea = (product.width && product.depth) ? (product.width * product.depth) / 1000000 : 0;
     if (!(productArea > 0)) throw new Error(`У изделия «${product.name}» не заданы габариты (ширина × глубина) — площадь не вычисляется`);
     // Получаемая продукция не должна превышать площадь изделия
     const totalArea = comps.reduce((s, c) => s + areaOf.get(c.id)! * (compMap.get(c.id) || 0), 0);

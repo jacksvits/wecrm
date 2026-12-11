@@ -4307,7 +4307,7 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
   // Единичная цена позиции = пул × площадь единицы / Σ(площадь × кол-во) — округление как на бэкенде (0,001).
   const statCell: React.CSSProperties = { ...inputStyle, width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', color: 'var(--text-muted)', background: 'var(--bg-hover)' };
   const selProduct = goods.find(g => g.id === productId);
-  const productArea = (selProduct?.width && selProduct?.depth) ? Math.round((selProduct.width * selProduct.depth / 10000) * 1000) / 1000 : 0;
+  const productArea = (selProduct?.width && selProduct?.depth) ? Math.round((selProduct.width * selProduct.depth / 1000000) * 1000) / 1000 : 0;
   const q = Math.max(1, Number(quantity) || 1);
   const pool = (lastPrice || 0) * q + expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const compRows = components.filter(c => c.productId).map(c => ({
@@ -4380,7 +4380,7 @@ return (
       if (!Number.isFinite(Number(c.quantity)) || Number(c.quantity) <= 0) return setError('У каждого компонента укажите количество больше 0');
     }
     if (kind === 'disassemble' && pricingMode === 'area') {
-      if (!(productArea > 0)) return setError('У изделия не заданы габариты (ширина × глубина) — площадь не вычисляется');
+      if (!(productArea > 0)) return setError('У изделия не заданы габариты (ширина × глубина, мм) — площадь не вычисляется');
       const sumA = comps.reduce((s, c) => s + (Number(c.area) || 0) * (Number(c.quantity) || 0), 0);
       if (sumA > productArea + 1e-6) return setError(`Суммарная площадь получаемых позиций (${sumA.toFixed(3)} м²) превышает площадь изделия (${productArea.toFixed(3)} м²)`);
       for (const c of comps) {
@@ -4462,8 +4462,8 @@ return (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
             <div>
               <label style={{ fontSize: 14, fontWeight: 500 }}>Площадь изделия</label>
-              <div style={{ ...statCell, justifyContent: 'flex-start' }} title="Считается автоматически: ширина × глубина из карточки товара">
-                {productArea ? `${productArea.toFixed(3)} м²` : 'задайте ширину и глубину в карточке товара'}
+              <div style={{ ...statCell, justifyContent: 'flex-start' }} title="Считается автоматически: ширина × глубина из карточки товара (мм)">
+                {productArea ? `${productArea.toFixed(3)} м²` : 'задайте ширину и глубину в карточке товара (в мм)'}
               </div>
             </div>
             <div>
@@ -4501,7 +4501,7 @@ return (
                 const id = v.slice(8);
                 {
                   const g = goods.find(x => x.id === id);
-                  const area = g && g.width && g.height ? Math.round((g.width * g.height / 10000) * 1000) / 1000 : 0;
+                  const area = g && g.width && g.depth ? Math.round((g.width * g.depth / 1000000) * 1000) / 1000 : 0;
                   setComp(idx, { productId: id, query: labelOf(g as Product), area: area ? String(area) : '' });
                 }
               } else {
@@ -4510,7 +4510,7 @@ return (
             }, c.productId, 'Поиск компонента…')}
             <input type="number" min="0" step="any" value={c.quantity} onChange={e => setComp(idx, { quantity: e.target.value })} style={{ ...inputStyle, width: '100%' }} />
             {pricingMode === 'area' && (
-              <input type="number" min="0" step="0.001" title="Площадь единицы, м² (подставлена из габаритов товара)"
+              <input type="number" min="0" step="0.001" title="Площадь единицы, м² (ширина × глубина из карточки товара)"
                 value={c.area || ''} onChange={e => setComp(idx, { area: e.target.value })}
                 placeholder="м²" style={{ ...inputStyle, width: '100%' }} />
             )}
@@ -4557,7 +4557,7 @@ return (
           {kind === 'assemble'
             ? 'Себестоимость изделия рассчитается автоматически — по ценам последних приходов компонентов.'
             : pricingMode === 'area'
-              ? 'Закупочная цена получаемых позиций рассчитается по площади (ширина × высота из карточки товара): стоимость изделия + расходы, распределённые пропорционально площади.'
+              ? 'Закупочная цена получаемых позиций рассчитается по площади (ширина × глубина из карточки товара, м²): стоимость изделия + расходы, распределённые пропорционально площади.'
               : 'Себестоимость компонентов — по ценам их последних приходов.'}
         </div>
 
