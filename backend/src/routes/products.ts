@@ -1884,24 +1884,12 @@ async function performAssembly(body: any, userId: string) {
       throw new Error(`Суммарная площадь получаемых позиций (${totalArea.toFixed(3)} м²) превышает площадь изделия (${productArea.toFixed(3)} м²)`);
     }
     pool = round3(qty * (priceOf.get(productId) || 0) + normExpenses.reduce((s, e) => s + e.amount, 0));
-    const totalWeight = totalArea;
-    if (!(totalWeight > 0)) throw new Error('Суммарная площадь получаемых позиций равна нулю');
-    // Первая проходка: округление единичной цены до 0,001
-    const distributed = new Map<string, number>();
-    let maxRow = comps[0].id;
-    for (const c of comps) {
-      const weight = areaOf.get(c.id)! * (compMap.get(c.id) || 0);
-      if (weight > (areaOf.get(maxRow)! * (compMap.get(maxRow) || 0))) maxRow = c.id;
-      const unit = round3((pool * weight) / totalWeight / (compMap.get(c.id) || 1));
-      distributed.set(c.id, unit);
-    }
-    // Остаток от округления (до копейки) — в строку с максимальной долей
-    const used = comps.reduce((s, c) => s + round3(distributed.get(c.id)! * (compMap.get(c.id) || 0)), 0);
-    const residual = round3(pool - used);
-    if (residual) {
-      distributed.set(maxRow, round3(distributed.get(maxRow)! + residual / (compMap.get(maxRow) || 1)));
-    }
-    for (const c of comps) priceOf.set(c.id, distributed.get(c.id)!);
+    if (!(totalArea > 0)) throw new Error('Суммарная площадь получаемых позиций равна нулю');
+    // Цена единицы зависит только от её площади: пул ÷ площадь изделия (₽/м²) × площадь единицы.
+    // Количество влияет только на итог по строке; стоимость нераспределённого остатка площади
+    // в цены не входит.
+    const rate = pool / productArea;
+    for (const c of comps) priceOf.set(c.id, round3(rate * areaOf.get(c.id)!));
   }
 
   const opDate = date ? new Date(date) : new Date();

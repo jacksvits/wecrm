@@ -4533,8 +4533,8 @@ return (
                   </div>
                   <div>
                     <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Цена, ₽</span>
-                    <div style={{ ...statCell, justifyContent: 'flex-start', fontWeight: 500, color: 'var(--text-primary)' }} title="Предполагаемая закупочная цена единицы (округление на бэкенде — 0,001)">
-                      {lastPrice != null && sumW > 0 && (Number(c.area) || 0) > 0 ? `${fmtMoney(pool * (Number(c.area) || 0) / sumW)} ₽` : '—'}
+                    <div style={{ ...statCell, justifyContent: 'flex-start', fontWeight: 500, color: 'var(--text-primary)' }} title="Предполагаемая закупочная цена единицы: пул ÷ площадь изделия × площадь единицы (округление 0,001)">
+                      {lastPrice != null && productArea > 0 && (Number(c.area) || 0) > 0 ? `${fmtMoney(pool * (Number(c.area) || 0) / productArea)} ₽` : '—'}
                     </div>
                   </div>
                 </>
@@ -4573,7 +4573,7 @@ return (
             {[
               { label: 'Итого площадь', value: `${sumW ? sumW.toFixed(3) : '0.000'} м²`, bad: false },
               { label: 'Остаток', value: `${rest < -1e-9 ? '−' : ''}${Math.abs(rest).toFixed(3)} м²`, bad: rest < -1e-9 },
-              { label: 'Пул распределения', value: `${fmtMoney(pool)} ₽`, bad: false },
+              { label: `Пул · ${productArea ? fmtMoney(pool / productArea) : '—'} ₽/м²`, value: `${fmtMoney(pool)} ₽`, bad: false },
             ].map((s, si) => (
               <div key={si} style={{ background: s.bad ? 'rgba(255,59,48,0.12)' : 'var(--bg-hover)', borderRadius: 12, padding: '10px 12px' }}>
                 <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>{s.label}</span>
@@ -4587,7 +4587,7 @@ return (
           {kind === 'assemble'
             ? 'Себестоимость изделия рассчитается автоматически — по ценам последних приходов компонентов.'
             : pricingMode === 'area'
-              ? 'Закупочная цена получаемых позиций рассчитается по площади (ширина × глубина из карточки товара, м²): стоимость изделия + расходы, распределённые пропорционально площади.'
+              ? 'Цена единицы = пул (стоимость изделия + расходы) ÷ площадь изделия × площадь единицы: зависит только от площади, не от количества. Остаток площади — нераспределённая стоимость.'
               : 'Себестоимость компонентов — по ценам их последних приходов.'}
         </div>
 
