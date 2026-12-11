@@ -111,13 +111,14 @@ upstream wecrm_frontend { server 127.0.0.1:%s; }
   exit 1
 }
 check_prod() {
-  # инцидент 2026-12-11: / отдавался backend'ом (pwa-index), а статика (/assets → frontend)
-  # 502-илась на мёртвом порту — health-check её не замечал. Проверяем и ассет из index.html.
-  curl -fsS -m 10 -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/api/health 2>/dev/null | grep -q '"status":"ok"' \
-    && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/ 2>/dev/null \
-    && ASSET=$(curl -fsS -m 10 -H 'Host: welans.cc' http://127.0.0.1:80/ | grep -oE '/assets/[^"]+\.(js|css)' | head -1) \
+  # инцидент 2026-12-11: статика 502 на мёртвом порту не замечалась health-check'ем —
+  # проверяем и ассет из index.html. Порт :80 отдаёт 301 → https,
+  # поэтому проверяем напрямую https через HAProxy (127.0.0.1:443, --resolve).
+  curl -fsSk -m 10 --resolve welans.cc:443:127.0.0.1 https://welans.cc/api/health 2>/dev/null | grep -q '"status":"ok"' \
+    && curl -fsSk -m 10 -o /dev/null --resolve welans.cc:443:127.0.0.1 https://welans.cc/ 2>/dev/null \
+    && ASSET=$(curl -fsSk -m 10 --resolve welans.cc:443:127.0.0.1 https://welans.cc/ | grep -oE '/assets/[^"]+\.(js|css)' | head -1) \
     && [ -n "$ASSET" ] \
-    && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' "http://127.0.0.1:80$ASSET" 2>/dev/null
+    && curl -fsSk -m 10 -o /dev/null --resolve welans.cc:443:127.0.0.1 "https://welans.cc$ASSET" 2>/dev/null
 }
 echo "Post-switch smoke check via nginx (10 попыток x 3s)..."
 OK=0
