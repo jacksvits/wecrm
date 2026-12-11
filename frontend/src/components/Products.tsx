@@ -1466,17 +1466,15 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                       background: highlighted ? '#eff6ff' : 'var(--bg-card)',
                       color: highlighted ? '#1d4ed8' : 'var(--text-primary)',
                     }}
-                    title={highlighted ? 'Снять подсветку колонки' : 'Подсветить колонку в таблице ниже'}
-                    onClick={() => setHighlightedPtId(highlighted ? null : t.id)}
+                    title='Настройки вида цены — нажмите'
+                    onClick={() => setPtMenuId(menuOpen ? null : t.id)}
                   >
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: t.color, flexShrink: 0 }} />
                     {t.label}
                     {flagDots}
                   </div>
                   <span
-                    onClick={() => setPtMenuId(menuOpen ? null : t.id)}
-                    title='Настройки вида цены'
-                    style={{ marginLeft: -14, padding: '2px 6px', borderRadius: '50%', cursor: 'pointer', fontSize: 11, color: 'var(--text-muted)', verticalAlign: 'middle', background: menuOpen ? 'var(--bg-hover)' : 'transparent' }}
+                    style={{ marginLeft: -14, padding: '2px 6px', borderRadius: '50%', fontSize: 11, color: 'var(--text-muted)', verticalAlign: 'middle', background: menuOpen ? 'var(--bg-hover)' : 'transparent' }}
                   >▾</span>
                   {menuOpen && (
                     <>
@@ -1503,12 +1501,16 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                 <tr>
                   <th style={thStyle}>Позиция</th>
                   {activePriceTypes.map(t => (
-                    <th key={t.id} style={{
-                      ...thStyle,
-                      background: highlightedPtId === t.id ? '#eff6ff' : undefined,
-                      color: highlightedPtId === t.id ? '#1d4ed8' : undefined,
-                      boxShadow: highlightedPtId === t.id ? 'inset 0 -2px 0 #2563eb' : undefined,
-                    }}>{t.label}</th>
+                    <th key={t.id}
+                      title={highlightedPtId === t.id ? 'Снять подсветку колонки' : 'Подсветить колонку'}
+                      onClick={() => setHighlightedPtId(highlightedPtId === t.id ? null : t.id)}
+                      style={{
+                        ...thStyle,
+                        cursor: 'pointer',
+                        background: highlightedPtId === t.id ? '#eff6ff' : undefined,
+                        color: highlightedPtId === t.id ? '#1d4ed8' : undefined,
+                        boxShadow: highlightedPtId === t.id ? 'inset 0 -2px 0 #2563eb' : undefined,
+                      }}>{t.label}</th>
                   ))}
                   <th style={thStyle}>История</th>
                 </tr>
