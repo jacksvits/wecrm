@@ -31,7 +31,7 @@ import { syncGoogleNews, isGoogleNewsSyncRunning } from './lib/google-news-sync.
  * глобальный `prisma` обращается к БД нужной организации.
  */
 
-type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; onecSig?: string; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; ozonOrdersTimer?: NodeJS.Timeout; ozonSig?: string; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; vkSig?: string; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; wbSig?: string; avitoProductsTimer?: NodeJS.Timeout; avitoPricesTimer?: NodeJS.Timeout; avitoStocksTimer?: NodeJS.Timeout; avitoChatsTimer?: NodeJS.Timeout; avitoSig?: string; ymPricesTimer?: NodeJS.Timeout; ymStocksTimer?: NodeJS.Timeout; ymOrdersTimer?: NodeJS.Timeout; ymSig?: string; statusAutoTimer?: NodeJS.Timeout };
+type TimerBag = { emails?: EmailWorker[]; emailSig?: string; accounting?: AccountingWorker; vk?: VkCommunityWorker; rssTimer?: NodeJS.Timeout; googleNewsTimer?: NodeJS.Timeout; onecTimer?: NodeJS.Timeout; onecSig?: string; ozonProductsTimer?: NodeJS.Timeout; ozonPricesTimer?: NodeJS.Timeout; ozonStocksTimer?: NodeJS.Timeout; ozonOrdersTimer?: NodeJS.Timeout; ozonSig?: string; ozonOrdersSig?: string; vkProductsTimer?: NodeJS.Timeout; vkPricesTimer?: NodeJS.Timeout; vkStocksTimer?: NodeJS.Timeout; vkSig?: string; wbProductsTimer?: NodeJS.Timeout; wbPricesTimer?: NodeJS.Timeout; wbStocksTimer?: NodeJS.Timeout; wbSig?: string; avitoProductsTimer?: NodeJS.Timeout; avitoPricesTimer?: NodeJS.Timeout; avitoStocksTimer?: NodeJS.Timeout; avitoChatsTimer?: NodeJS.Timeout; avitoSig?: string; ymPricesTimer?: NodeJS.Timeout; ymStocksTimer?: NodeJS.Timeout; ymOrdersTimer?: NodeJS.Timeout; ymSig?: string; statusAutoTimer?: NodeJS.Timeout };
 
 /** Интервал проверки «Авто смены» статусов */
 const STATUS_AUTO_CHANGE_MS = 60_000;
@@ -208,7 +208,7 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     ? `ozon|${ozonSettings.productsMode}|${ozonSettings.pricesMode}|${ozonSettings.stocksMode}|${ozonSettings.productsIntervalMinutes}|${ozonSettings.pricesIntervalMinutes}|${ozonSettings.stocksIntervalMinutes}`
     : '';
   if (ozonSig) {
-    const runOzonJob = (kind: 'products' | 'prices' | 'stocks' | 'orders', job: () => Promise<unknown>) => async () => {
+    const runOzonJob = (kind: 'products' | 'prices' | 'stocks', job: () => Promise<unknown>) => async () => {
       try {
         const summary = await job();
         console.log(`[Worker] OZON ${kind} sync done (${key}):`, JSON.stringify(summary).slice(0, 250));
@@ -229,15 +229,12 @@ async function syncTenant(t: TenantInfo): Promise<void> {
       if (bag.ozonProductsTimer) { clearInterval(bag.ozonProductsTimer); bag.ozonProductsTimer = undefined; }
       if (bag.ozonPricesTimer) { clearInterval(bag.ozonPricesTimer); bag.ozonPricesTimer = undefined; }
       if (bag.ozonStocksTimer) { clearInterval(bag.ozonStocksTimer); bag.ozonStocksTimer = undefined; }
-      if (bag.ozonOrdersTimer) { clearInterval(bag.ozonOrdersTimer); bag.ozonOrdersTimer = undefined; }
       bag.ozonProductsTimer = setInterval(runOzonJob('products', ozonJobFor('products')), ozonIntervalFor('products'));
       console.log(`[Worker] OZON products sync scheduled every ${ozonIntervalFor('products') / 60000} min, mode=${ozonSettings!.productsMode} (${key})`);
       bag.ozonPricesTimer = setInterval(runOzonJob('prices', ozonJobFor('prices')), ozonIntervalFor('prices'));
       console.log(`[Worker] OZON prices sync scheduled every ${ozonIntervalFor('prices') / 60000} min, mode=${ozonSettings!.pricesMode} (${key})`);
       bag.ozonStocksTimer = setInterval(runOzonJob('stocks', ozonJobFor('stocks')), ozonIntervalFor('stocks'));
       console.log(`[Worker] OZON stocks sync scheduled every ${ozonIntervalFor('stocks') / 60000} min, mode=${ozonSettings!.stocksMode} (${key})`);
-      bag.ozonOrdersTimer = setInterval(runOzonJob('orders', () => syncOzonOrderStocks()), 10 * 60 * 1000);
-      console.log(`[Worker] OZON orders stock write-off scheduled every 10 min (${key})`);
       bag.ozonSig = ozonSig;
     }
   } else {
@@ -246,6 +243,28 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     if (bag.ozonStocksTimer) { clearInterval(bag.ozonStocksTimer); bag.ozonStocksTimer = undefined; }
     if (bag.ozonOrdersTimer) { clearInterval(bag.ozonOrdersTimer); bag.ozonOrdersTimer = undefined; }
     bag.ozonSig = '';
+  }
+
+  // --- OZON: списание склада по заказам (независимо от «Авто синхронизация») ---
+  // Корректность остатков не должна зависеть от расписания товаров/цен: задача
+  // планируется при включённом плагине; в режиме stocksMode 'from_ozon' она сама
+  // возвращает пустой итог (остатками целиком управляет кабинет OZON).
+  const ozonOrdersSig = ozonSettings?.isActive ? 'on' : '';
+  if (bag.ozonOrdersSig !== ozonOrdersSig) {
+    if (bag.ozonOrdersTimer) { clearInterval(bag.ozonOrdersTimer); bag.ozonOrdersTimer = undefined; }
+    if (ozonOrdersSig) {
+      const runOzonOrdersJob = async () => {
+        try {
+          const summary = await syncOzonOrderStocks();
+          console.log(`[Worker] OZON orders sync done (${key}):`, JSON.stringify(summary).slice(0, 250));
+        } catch (e: any) {
+          console.error(`[Worker] OZON orders sync error (${key}):`, e.message);
+        }
+      };
+      bag.ozonOrdersTimer = setInterval(() => { withTenant(t, runOzonOrdersJob).catch((e: any) => console.error(`[Worker] OZON orders sync error (${key}):`, e.message)); }, 10 * 60 * 1000);
+      console.log(`[Worker] OZON orders stock write-off scheduled every 10 min (${key})`);
+    }
+    bag.ozonOrdersSig = ozonOrdersSig;
   }
 
   // --- VK Market sync: три независимые задачи (товары, цены, остатки) по своим расписаниям ---
