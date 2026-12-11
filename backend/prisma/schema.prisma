@@ -2983,3 +2983,15 @@ model CallTranscription {
 
   @@map("call_transcriptions")
 }
+
+
+model OzonPostingStock {
+  id            String   @id @default(cuid())
+  // Номер отправления OZON — один заказ списывается/возвращается строго один раз
+  postingNumber String   @unique @map("posting_number")
+  // write_off — списано со склада CRM; restored — возвращено по отмене
+  action        String
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@map("ozon_posting_stock")
+}

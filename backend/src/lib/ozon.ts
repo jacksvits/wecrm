@@ -1214,3 +1214,101 @@ export async function syncProductsToOzon(): Promise<OzonSyncSummary> {
 
   return summary;
 }
+
+
+/**
+ * Товар CRM по offer_id отправления/остатка OZON (тот же маппинг, что при импорте: article || sku).
+ */
+async function findProductByOfferId(offerId: string): Promise<{ id: string } | null> {
+  if (!offerId) return null;
+  return prisma.product.findFirst({
+    where: { OR: [{ article: offerId }, { sku: offerId }] },
+    select: { id: true },
+  });
+}
+
+/**
+ * Списание со склада CRM по заказам OZON (FBS).
+ * Кабинет OZON списывает резерв со склада продавца при переходе отправления в доставку
+ * (статусы резерва — RESERVE_STATUSES в routes/ozon-plugin.ts) — здесь то же самое в складском
+ * учёте CRM: первый переход отправления в delivering/delivered = outcome-движения по позициям,
+ * отмена после списания = возврат (income). Дедуп по OzonPostingStock.postingNumber.
+ * В режиме stocksMode 'from_ozon' не работает: там остатки целиком управляет кабинет.
+ */
+export async function syncOzonOrderStocks(): Promise<{ writtenOff: number; restored: number; skipped: number; notFound: number; errors: string[] }> {
+  const settings = await getOzonSettings();
+  if (!settings) throw new Error('OZON Seller не подключён: укажите Client-Id и API-ключ в настройках интеграции');
+  const summary = { writtenOff: 0, restored: 0, skipped: 0, notFound: 0, errors: [] as string[] };
+  if (settings.stocksMode === 'from_ozon') return summary;
+
+  const warehouse = (await prisma.warehouse.findFirst({ where: { id: settings.stockWarehouseId || '', isActive: true } }))
+    ?? (await prisma.warehouse.findFirst({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }));
+  if (!warehouse) throw new Error('В CRM нет активного склада — создайте склад, чтобы списывать заказы OZON');
+
+  const postings = await fetchOzonPostings(14);
+  const processed = new Set(
+    (await prisma.ozonPostingStock.findMany({ select: { postingNumber: true, action: true } }))
+      .filter((r) => r.action === 'write_off')
+      .map((r) => r.postingNumber),
+  );
+
+  for (const p of postings) {
+    const postingNumber = String(p.posting_number ?? '');
+    const status = String(p.status ?? '');
+    if (!postingNumber) continue;
+    try {
+      if (status === 'cancelled') {
+        if (!processed.has(postingNumber)) continue;
+        for (const it of p.products || []) {
+          const product = await findProductByOfferId(String(it.offer_id ?? ''));
+          if (!product) continue;
+          const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
+          await prisma.$transaction(async (tx) => {
+            await tx.stockMovement.create({
+              data: { productId: product.id, warehouseId: warehouse.id, type: 'income', quantity: qty, comment: `Возврат по заказу Ozon №${postingNumber}` },
+            });
+            await tx.stockBalance.upsert({
+              where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
+              create: { productId: product.id, warehouseId: warehouse.id, quantity: qty },
+              update: { quantity: { increment: qty } },
+            });
+          });
+        }
+        await prisma.ozonPostingStock.update({ where: { postingNumber }, data: { action: 'restored' } });
+        summary.restored++;
+        continue;
+      }
+      if (status !== 'delivering' && status !== 'delivered') continue;
+      if (processed.has(postingNumber)) { summary.skipped++; continue; }
+      for (const it of p.products || []) {
+        const product = await findProductByOfferId(String(it.offer_id ?? ''));
+        if (!product) { summary.notFound++; continue; }
+        const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
+        await prisma.$transaction(async (tx) => {
+          await tx.stockBalance.upsert({
+            where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
+            create: { productId: product.id, warehouseId: warehouse.id, quantity: 0 },
+            update: {},
+          });
+          await tx.stockBalance.update({
+            where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
+            data: { quantity: { decrement: qty } },
+          });
+          await tx.stockMovement.create({
+            data: { productId: product.id, warehouseId: warehouse.id, type: 'outcome', quantity: qty, price: Number(it.price) || undefined, comment: `Заказ Ozon №${postingNumber}` },
+          });
+        });
+        summary.writtenOff++;
+      }
+      await prisma.ozonPostingStock.create({ data: { postingNumber, action: 'write_off' } });
+    } catch (e: any) {
+      summary.errors.push(`отправление ${postingNumber}: ${e.message}`);
+    }
+  }
+
+  await prisma.ozonSellerSettings.update({
+    where: { id: 1 },
+    data: { lastSyncAt: new Date(), lastSyncResult: JSON.stringify({ kind: 'orders', ...summary }) },
+  });
+  return summary;
+}
