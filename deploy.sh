@@ -111,7 +111,13 @@ upstream wecrm_frontend { server 127.0.0.1:%s; }
   exit 1
 }
 check_prod() {
-  curl -fsS -m 10 -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/api/health 2>/dev/null | grep -q '"status":"ok"'     && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/ 2>/dev/null
+  # инцидент 2026-12-11: / отдавался backend'ом (pwa-index), а статика (/assets → frontend)
+  # 502-илась на мёртвом порту — health-check её не замечал. Проверяем и ассет из index.html.
+  curl -fsS -m 10 -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/api/health 2>/dev/null | grep -q '"status":"ok"' \
+    && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' -H 'X-Forwarded-Proto: https' http://127.0.0.1:80/ 2>/dev/null \
+    && ASSET=$(curl -fsS -m 10 -H 'Host: welans.cc' http://127.0.0.1:80/ | grep -oE '/assets/[^"]+\.(js|css)' | head -1) \
+    && [ -n "$ASSET" ] \
+    && curl -fsS -m 10 -o /dev/null -H 'Host: welans.cc' "http://127.0.0.1:80$ASSET" 2>/dev/null
 }
 echo "Post-switch smoke check via nginx (10 попыток x 3s)..."
 OK=0
@@ -143,6 +149,12 @@ sleep 20
 # --- 9. Остановка старой пары (контейнеры и образ остаются — мгновенный rollback) ---
 echo "Stopping $ACTIVE pair (kept for rollback)..."
 $A_CMD stop backend frontend || true
+sleep 2
+# инцидент 2026-12-11: backend старой пары пережил stop и 6 часов отдавал старый код на :4000
+if docker ps --format '{{.Names}}' | grep -qE "^wecrm(-green)?-(backend|frontend)-1$"; then
+  echo "WARNING: часть старой пары жива — повторная остановка"
+  $A_CMD stop backend frontend || docker stop $(docker ps --format '{{.Names}}' | grep -E "^wecrm(-green)?-(backend|frontend)-1$") || true
+fi
 
 # --- 10. Обновление email-worker на образ новой пары ---
 docker tag "$T_IMG" wecrm-backend:multitenant
