@@ -2061,7 +2061,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
     <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 }}>
       Отметьте, какие разделы CRM будут доступны организациям с этой подпиской.
     </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 6 }}>
         {pluginRegistry.map(p => {
           // legacy-значение 'vk' в старых подписках отмечает все три vk-плагина
           const checked = form.crmIntegrations.includes(p.key) || (p.key.startsWith('vk') && form.crmIntegrations.includes('vk'));
@@ -4316,6 +4316,7 @@ function AssemblyModal({ products, warehouses, initial, editId, onClose, onSaved
     totalA: (Number(c.area) || 0) * (Number(c.quantity) || 0),
   }));
   const sumW = compRows.reduce((s, r) => s + r.totalA, 0);
+  const rest = Math.round((productArea - sumW) * 1000) / 1000;
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -4437,7 +4438,7 @@ return (
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 10, marginBottom: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 10 }}>
           <div>
             <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Изделие (оприходуется)' : 'Изделие (списывается)'}</label>
             {goodsSearch(prodQuery, v => {
@@ -4459,7 +4460,7 @@ return (
         </div>
 
         {kind === 'disassemble' && pricingMode === 'area' && productId && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginBottom: 12 }}>
             <div>
               <label style={{ fontSize: 14, fontWeight: 500 }}>Площадь изделия</label>
               <div style={{ ...statCell, justifyContent: 'flex-start' }} title="Считается автоматически: ширина × глубина из карточки товара (мм)">
@@ -4495,36 +4496,50 @@ return (
 
         <label style={{ fontSize: 14, fontWeight: 500 }}>{kind === 'assemble' ? 'Компоненты (списываются)' : 'Получаемые позиции (оприходуются)'}</label>
         {components.map((c, idx) => (
-          <div key={idx} style={{ display: 'grid', gridTemplateColumns: pricingMode === 'area' ? '1fr 70px 90px 90px 90px 36px' : '1fr 100px 36px', gap: 8, marginTop: 8, alignItems: 'center' }}>
-            {goodsSearch(c.query, v => {
-              if (v.startsWith('__PICK__')) {
-                const id = v.slice(8);
-                {
-                  const g = goods.find(x => x.id === id);
-                  const area = g && g.width && g.depth ? Math.round((g.width * g.depth / 1000000) * 1000) / 1000 : 0;
-                  setComp(idx, { productId: id, query: labelOf(g as Product), area: area ? String(area) : '' });
+          <div key={idx} style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: '10px 12px', marginTop: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>{goodsSearch(c.query, v => {
+                if (v.startsWith('__PICK__')) {
+                  const id = v.slice(8);
+                  {
+                    const g = goods.find(x => x.id === id);
+                    const area = g && g.width && g.depth ? Math.round((g.width * g.depth / 1000000) * 1000) / 1000 : 0;
+                    setComp(idx, { productId: id, query: labelOf(g as Product), area: area ? String(area) : '' });
+                  }
+                } else {
+                  setComp(idx, { query: v, productId: '' });
                 }
-              } else {
-                setComp(idx, { query: v, productId: '' });
-              }
-            }, c.productId, 'Поиск компонента…')}
-            <input type="number" min="0" step="any" value={c.quantity} onChange={e => setComp(idx, { quantity: e.target.value })} style={{ ...inputStyle, width: '100%' }} />
-            {pricingMode === 'area' && (
-              <input type="number" min="0" step="0.001" title="Площадь единицы, м² (ширина × глубина из карточки товара)"
-                value={c.area || ''} onChange={e => setComp(idx, { area: e.target.value })}
-                placeholder="м²" style={{ ...inputStyle, width: '100%' }} />
-            )}
-            {pricingMode === 'area' && (
-              <>
-                <div style={statCell} title="Площадь строки: площадь единицы × количество">
-                  {(Number(c.area) || 0) * (Number(c.quantity) || 0) ? ((Number(c.area) || 0) * (Number(c.quantity) || 0)).toFixed(3) : '—'}
-                </div>
-                <div style={statCell} title="Предполагаемая закупочная цена единицы (округление на бэкенде — 0,001)">
-                  {lastPrice != null && sumW > 0 && (Number(c.area) || 0) > 0 ? `${fmtMoney(pool * (Number(c.area) || 0) / sumW)} ₽` : '—'}
-                </div>
-              </>
-            )}
-            <button onClick={() => setComponents(prev => prev.filter((_, i) => i !== idx))} style={{ ...btnGhost, padding: '8px 0' }} disabled={components.length === 1}>✕</button>
+              }, c.productId, 'Поиск компонента…')}</div>
+              <button onClick={() => setComponents(prev => prev.filter((_, i2) => i2 !== idx))} style={{ ...btnGhost, padding: '8px 12px' }} disabled={components.length === 1}>✕</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))', gap: 10, marginTop: 10 }}>
+              <div>
+                <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Кол-во</span>
+                <input type="number" min="0" step="any" value={c.quantity} onChange={e => setComp(idx, { quantity: e.target.value })} style={{ ...inputStyle, width: '100%' }} />
+              </div>
+              {pricingMode === 'area' && (
+                <>
+                  <div>
+                    <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Площадь 1 шт, м²</span>
+                    <input type="number" min="0" step="0.001" title="Площадь единицы, м² (ширина × глубина из карточки товара)"
+                      value={c.area || ''} onChange={e => setComp(idx, { area: e.target.value })}
+                      placeholder="м²" style={{ ...inputStyle, width: '100%' }} />
+                  </div>
+                  <div>
+                    <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Всего, м²</span>
+                    <div style={{ ...statCell, justifyContent: 'flex-start', fontWeight: 500, color: 'var(--text-primary)' }} title="Площадь строки: площадь единицы × количество">
+                      {(Number(c.area) || 0) * (Number(c.quantity) || 0) ? ((Number(c.area) || 0) * (Number(c.quantity) || 0)).toFixed(3) : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Цена, ₽</span>
+                    <div style={{ ...statCell, justifyContent: 'flex-start', fontWeight: 500, color: 'var(--text-primary)' }} title="Предполагаемая закупочная цена единицы (округление на бэкенде — 0,001)">
+                      {lastPrice != null && sumW > 0 && (Number(c.area) || 0) > 0 ? `${fmtMoney(pool * (Number(c.area) || 0) / sumW)} ₽` : '—'}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         ))}
         <button onClick={() => setComponents(prev => [...prev, { productId: '', quantity: '1', query: '' }])} style={{ ...btnGhost, marginTop: 8 }}>+ Компонент</button>
@@ -4550,6 +4565,21 @@ return (
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
               Итого расходы: {fmtMoney(expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0))} ₽ — войдут в стоимость вместе с закупочной ценой изделия и распределятся по позициям пропорционально площади.
             </div>
+          </div>
+        )}
+
+        {kind === 'disassemble' && pricingMode === 'area' && productId && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10, marginTop: 14 }}>
+            {[
+              { label: 'Итого площадь', value: `${sumW ? sumW.toFixed(3) : '0.000'} м²`, bad: false },
+              { label: 'Остаток', value: `${rest < -1e-9 ? '−' : ''}${Math.abs(rest).toFixed(3)} м²`, bad: rest < -1e-9 },
+              { label: 'Пул распределения', value: `${fmtMoney(pool)} ₽`, bad: false },
+            ].map((s, si) => (
+              <div key={si} style={{ background: s.bad ? 'rgba(255,59,48,0.12)' : 'var(--bg-hover)', borderRadius: 12, padding: '10px 12px' }}>
+                <span style={{ fontSize: 11, textTransform: 'uppercase' as const, letterSpacing: '.4px', color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>{s.label}</span>
+                <div style={{ fontSize: 16, fontWeight: 700, color: s.bad ? '#ff3b30' : 'var(--text-primary)' }}>{s.value}</div>
+              </div>
+            ))}
           </div>
         )}
 
