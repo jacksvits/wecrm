@@ -624,11 +624,14 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const [mostActive, setMostActive] = useState<MostActiveItem[]>([]);
   const [topLimit, setTopLimit] = useState(10);
   const [activeLimit, setActiveLimit] = useState(10);
-  // период топов: общий для обоих виджетов («Самые активные» / «Самые продаваемые»), по умолчанию — текущая неделя
+  // периоды топов: независимые у каждого виджета, по умолчанию — текущая неделя
   type TopPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
-  const [topPeriod, setTopPeriod] = useState<TopPeriod>('week');
-  const [topDateFrom, setTopDateFrom] = useState('');
-  const [topDateTo, setTopDateTo] = useState('');
+  const [sellPeriod, setSellPeriod] = useState<TopPeriod>('week');
+  const [sellDateFrom, setSellDateFrom] = useState('');
+  const [sellDateTo, setSellDateTo] = useState('');
+  const [activePeriod, setActivePeriod] = useState<TopPeriod>('week');
+  const [activeDateFrom, setActiveDateFrom] = useState('');
+  const [activeDateTo, setActiveDateTo] = useState('');
   const topPeriodLabel: Record<TopPeriod, string> = {
     today: 'Сегодня', yesterday: 'Вчера', week: 'Неделя', month: 'Месяц',
     quarter: 'Квартал', year: 'Год', custom: 'Свой период',
@@ -636,12 +639,12 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const toLocalDate = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   // границы периода: неделя — с понедельника, квартал — с первого месяца квартала
-  const getTopPeriodRange = (): { dateFrom?: string; dateTo?: string; label: string } => {
+  const getTopPeriodRange = (period: TopPeriod, customFrom: string, customTo: string): { dateFrom?: string; dateTo?: string; label: string } => {
     const now = new Date();
     const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
-    if (topPeriod === 'custom') return { dateFrom: topDateFrom || undefined, dateTo: topDateTo || undefined, label: 'выбранный период' };
+    if (period === 'custom') return { dateFrom: customFrom || undefined, dateTo: customTo || undefined, label: 'выбранный период' };
     let from: Date;
-    switch (topPeriod) {
+    switch (period) {
       case 'today': from = startOfDay(now); break;
       case 'yesterday': { const y = startOfDay(now); y.setDate(y.getDate() - 1); return { dateFrom: toLocalDate(y), dateTo: toLocalDate(y), label: 'вчера' }; }
       case 'month': from = new Date(now.getFullYear(), now.getMonth(), 1); break;
@@ -649,7 +652,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       case 'year': from = new Date(now.getFullYear(), 0, 1); break;
       default: { from = startOfDay(now); from.setDate(from.getDate() - ((from.getDay() + 6) % 7)); }
     }
-    return { dateFrom: toLocalDate(from), dateTo: toLocalDate(now), label: topPeriodLabel[topPeriod].toLowerCase() };
+    return { dateFrom: toLocalDate(from), dateTo: toLocalDate(now), label: topPeriodLabel[period].toLowerCase() };
   };
   const STATS_PAGE = 10;
   const statsTotalPages = Math.max(1, Math.ceil(statsTotal / STATS_PAGE));
@@ -685,12 +688,15 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     }
   };
 
-  const loadStatsTops = async (limit: number) => {
+  // виджеты грузятся независимо: у каждого свой период (два параллельных запроса)
+  const loadStatsTops = async () => {
     try {
-      const range = getTopPeriodRange();
-      const data = await api.products.statsTop(limit, range);
-      setTopSellers(data.topSellers);
-      setMostActive(data.mostActive);
+      const [sellersData, activeData] = await Promise.all([
+        api.products.statsTop(topLimit, getTopPeriodRange(sellPeriod, sellDateFrom, sellDateTo)),
+        api.products.statsTop(activeLimit, getTopPeriodRange(activePeriod, activeDateFrom, activeDateTo)),
+      ]);
+      setTopSellers(sellersData.topSellers);
+      setMostActive(activeData.mostActive);
     } catch (e: any) {
       alert(e.message || 'Ошибка загрузки');
     }
@@ -705,9 +711,9 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 
   // топы: при открытии вкладки и при смене размера выборки
   useEffect(() => {
-    if (effectiveTab === 'stats') loadStatsTops(Math.max(topLimit, activeLimit));
+    if (effectiveTab === 'stats') loadStatsTops();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveTab, topLimit, activeLimit, topPeriod, topDateFrom, topDateTo]);
+  }, [effectiveTab, topLimit, activeLimit, sellPeriod, sellDateFrom, sellDateTo, activePeriod, activeDateFrom, activeDateTo]);
 
   const visibleMovements = statsMovements;
   const shownSellers = topSellers.slice(0, topLimit);
@@ -1293,17 +1299,17 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '12px 12px 8px', flexWrap: 'wrap' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Самые активные</h3>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>самое частое изменение остатка за {getTopPeriodRange().label}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>самое частое изменение остатка за {getTopPeriodRange(activePeriod, activeDateFrom, activeDateTo).label}</div>
               </div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                <select value={topPeriod} onChange={e => setTopPeriod(e.target.value as TopPeriod)} title='Период' style={topSelectStyle}>
+                <select value={activePeriod} onChange={e => setActivePeriod(e.target.value as TopPeriod)} title='Период' style={topSelectStyle}>
                   {(Object.keys(topPeriodLabel) as TopPeriod[]).map(k => <option key={k} value={k}>{topPeriodLabel[k]}</option>)}
                 </select>
-                {topPeriod === 'custom' && (
+                {activePeriod === 'custom' && (
                   <>
-                    <input type='date' value={topDateFrom} onChange={e => setTopDateFrom(e.target.value)} title='Дата от' style={topSelectStyle} />
+                    <input type='date' value={activeDateFrom} onChange={e => setActiveDateFrom(e.target.value)} title='Дата от' style={topSelectStyle} />
                     <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>—</span>
-                    <input type='date' value={topDateTo} onChange={e => setTopDateTo(e.target.value)} title='Дата до' style={topSelectStyle} />
+                    <input type='date' value={activeDateTo} onChange={e => setActiveDateTo(e.target.value)} title='Дата до' style={topSelectStyle} />
                   </>
                 )}
                 <select value={activeLimit} onChange={e => setActiveLimit(Number(e.target.value))} title='Размер топа' style={topSelectStyle}>
@@ -1335,17 +1341,17 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '12px 12px 8px', flexWrap: 'wrap' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Самые продаваемые</h3>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>по расходу склада и заказам OZON за {getTopPeriodRange().label}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>по расходу склада и заказам OZON за {getTopPeriodRange(sellPeriod, sellDateFrom, sellDateTo).label}</div>
               </div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                <select value={topPeriod} onChange={e => setTopPeriod(e.target.value as TopPeriod)} title='Период' style={topSelectStyle}>
+                <select value={sellPeriod} onChange={e => setSellPeriod(e.target.value as TopPeriod)} title='Период' style={topSelectStyle}>
                   {(Object.keys(topPeriodLabel) as TopPeriod[]).map(k => <option key={k} value={k}>{topPeriodLabel[k]}</option>)}
                 </select>
-                {topPeriod === 'custom' && (
+                {sellPeriod === 'custom' && (
                   <>
-                    <input type='date' value={topDateFrom} onChange={e => setTopDateFrom(e.target.value)} title='Дата от' style={topSelectStyle} />
+                    <input type='date' value={sellDateFrom} onChange={e => setSellDateFrom(e.target.value)} title='Дата от' style={topSelectStyle} />
                     <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>—</span>
-                    <input type='date' value={topDateTo} onChange={e => setTopDateTo(e.target.value)} title='Дата до' style={topSelectStyle} />
+                    <input type='date' value={sellDateTo} onChange={e => setSellDateTo(e.target.value)} title='Дата до' style={topSelectStyle} />
                   </>
                 )}
                 <select value={topLimit} onChange={e => setTopLimit(Number(e.target.value))} title='Размер топа' style={topSelectStyle}>
