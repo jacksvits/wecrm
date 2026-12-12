@@ -5,6 +5,7 @@ services:
     # поднимаем потолок (пулы дополнительно ограничены connection_limit в DATABASE_URL).
     command: postgres -c max_connections=200
     environment:
+      TELEGRAM_POLLER: 'off'
       POSTGRES_USER: crm
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: wecrm
