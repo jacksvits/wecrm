@@ -75,10 +75,14 @@ export function runTenantLoops(): void {
         console.error('[TenantLoop] Миграции:', e.message);
       }
     }
-    try {
-      syncTelegramPollers(tenants);
-    } catch (e: any) {
-      console.error('[TenantLoop] Telegram-поллеры:', e.message);
+    // Поллер Bot API запускаем только в worker-процессе (email-worker),
+    // иначе API-бэкенд и worker дублируют getUpdates -> HTTP 409.
+    if (process.env.TELEGRAM_POLLER !== 'off') {
+      try {
+        syncTelegramPollers(tenants);
+      } catch (e: any) {
+        console.error('[TenantLoop] Telegram-поллеры:', e.message);
+      }
     }
     for (const tenant of tenants) {
       try {
