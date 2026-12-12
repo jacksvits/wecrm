@@ -50,6 +50,7 @@ services:
           - old-site-db
 
   backend:
+    profiles: ["blue"]
     build: ./backend
     image: wecrm-backend:latest
     # Монтирование NFS-папок страницы «Файлы» внутри контейнера (mount -t nfs)
@@ -135,6 +136,7 @@ services:
       start_period: 30s
 
   frontend:
+    profiles: ["blue"]
     build: ./frontend
     image: wecrm-frontend:multitenant
     # Только localhost: отдачу наружу делает nginx на хосте
