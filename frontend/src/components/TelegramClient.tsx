@@ -6,13 +6,15 @@
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react';
 
 const getToken = () => localStorage.getItem('token');
-const authHeaders = () => (getToken() ? { 'X-Auth-Token': getToken()! } : {});
+const authHeaders = (): Record<string, string> => (getToken() ? { 'X-Auth-Token': getToken()! } : {});
 
 async function api(path: string, options?: RequestInit) {
-  const res = await fetch(`/api/telegram-client${path}`, {
-    ...options,
-    headers: { ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...authHeaders(), ...options?.headers },
-  });
+  const headers: Record<string, string> = {
+    ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+    ...authHeaders(),
+    ...(options?.headers as Record<string, string> | undefined),
+  };
+  const res = await fetch(`/api/telegram-client${path}`, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     const e: any = new Error(err.error || `HTTP ${res.status}`);
