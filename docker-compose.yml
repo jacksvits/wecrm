@@ -194,7 +194,7 @@ services:
       OLD_SITE_DB_USER: old_site
       OLD_SITE_DB_PASSWORD: ${OLD_SITE_DB_PASSWORD:?OLD_SITE_DB_PASSWORD is required}
     depends_on:
-      backend:
+      db:
         condition: service_healthy
     volumes:
       - /mnt/nfs/wecrm-uploads:/app/uploads
@@ -303,7 +303,7 @@ services:
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     depends_on:
-      - backend
+      - db
 
 volumes:
   pgdata:
