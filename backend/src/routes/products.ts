@@ -669,7 +669,7 @@ router.get('/meta/movements', async (req, res) => {
 });
 
 /**
- * GET /api/products/meta/stats/top?limit=5|10|25|50
+ * GET /api/products/meta/stats/top?limit=5|10|25|50&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
  * Виджеты «Самые продаваемые» и «Самые активные».
  * Продаваемые = расходные движения склада + заказы OZON (последние 90 дней, кэш 10 минут),
  * сопоставление заказов с товарами — по артикулу / внутреннему артикулу (как в импорте OZON).
@@ -679,11 +679,20 @@ router.get('/meta/stats/top', async (req, res) => {
   try {
     const allowed = [5, 10, 25, 50];
     const limit = allowed.includes(Number(req.query.limit)) ? Number(req.query.limit) : 10;
+    // период: YYYY-MM-DD (от — начало дня, до — конец дня, как в журнале движений)
+    const re = /^\d{4}-\d{2}-\d{2}$/;
+    const dateFrom = re.test(String(req.query.dateFrom || '')) ? String(req.query.dateFrom) : undefined;
+    const dateTo = re.test(String(req.query.dateTo || '')) ? String(req.query.dateTo) : undefined;
+    let dateCond = '';
+    if (dateFrom) dateCond += ` AND date >= '${dateFrom}T00:00:00.000'::timestamp`;
+    if (dateTo) dateCond += ` AND date <= '${dateTo}T23:59:59.999'::timestamp`;
+    const from = dateFrom ? new Date(`${dateFrom}T00:00:00.000`) : undefined;
+    const to = dateTo ? new Date(`${dateTo}T23:59:59.999`) : undefined;
 
-    // расходные движения склада по товарам
+    // расходные движения склада по товарам за выбранный период
     const outcomeRows = await prisma.$queryRawUnsafe(
       `SELECT product_id AS "productId", COUNT(*)::int AS ops, COALESCE(SUM(quantity), 0)::float AS qty
-       FROM stock_movements WHERE type = 'outcome' GROUP BY product_id`
+       FROM stock_movements WHERE type = 'outcome'${dateCond} GROUP BY product_id`
     ) as any[];
 
     // заказы OZON из кабинета текущего тенанта (не подключён/ошибка → статистика только по складу)
@@ -699,7 +708,16 @@ router.get('/meta/stats/top', async (req, res) => {
         cached = undefined;
       }
     }
-    const ozonPostings = cached?.items || [];
+    // фильтр заказов OZON по выбранному периоду (кэш остаётся на 90 дней, фильтруем в памяти)
+    const ozonPostings = (cached?.items || []).filter((p: any) => {
+      const raw = p.created_at || p.createdAt || p.in_process_at || p.shipment_date;
+      if (!raw) return true;
+      const d = new Date(raw);
+      if (isNaN(d.getTime())) return true;
+      if (from && d < from) return false;
+      if (to && d > to) return false;
+      return true;
+    });
 
     // агрегация заказов по артикулу (offer_id)
     const ozonAgg = new Map<string, { name: string; qty: number; ops: number }>();
@@ -772,7 +790,7 @@ router.get('/meta/stats/top', async (req, res) => {
     // «Самые активные»: частота изменения остатка по числу движений (все типы операций)
     const activeRows = await prisma.$queryRawUnsafe(
       `SELECT product_id AS "productId", COUNT(*)::int AS ops, COALESCE(SUM(ABS(quantity)), 0)::float AS volume
-       FROM stock_movements GROUP BY product_id ORDER BY ops DESC LIMIT ${limit}`
+       FROM stock_movements WHERE 1=1${dateCond} GROUP BY product_id ORDER BY ops DESC LIMIT ${limit}`
     ) as any[];
     const activeInfo = await prisma.product.findMany({
       where: { id: { in: (activeRows as any[]).map(r => r.productId) } },

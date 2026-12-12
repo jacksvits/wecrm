@@ -482,9 +482,14 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       const str = qs.toString();
       return fetchApi(`/api/products/meta/movements${str ? `?${str}` : ''}`);
     },
-    // Виджеты «Самые продаваемые» и «Самые активные» (limit = max из выбранных ТОПов)
-    statsTop: (limit: number): Promise<{ topSellers: TopSellerItem[]; mostActive: MostActiveItem[] }> =>
-      fetchApi(`/api/products/meta/stats/top?limit=${limit}`),
+    // Виджеты «Самые продаваемые» и «Самые активные» (limit = max из выбранных ТОПов, опционально период)
+    statsTop: (limit: number, params?: { dateFrom?: string; dateTo?: string }): Promise<{ topSellers: TopSellerItem[]; mostActive: MostActiveItem[] }> => {
+      const qs = new URLSearchParams();
+      qs.set('limit', String(limit));
+      if (params?.dateFrom) qs.set('dateFrom', params.dateFrom);
+      if (params?.dateTo) qs.set('dateTo', params.dateTo);
+      return fetchApi(`/api/products/meta/stats/top?${qs.toString()}`);
+    },
     warehouses: {
       list: (division?: 'sale' | 'production'): Promise<Warehouse[]> => fetchApi(`/api/products/meta/warehouses${division ? `?division=${division}` : ''}`),
       create: (data: Partial<Warehouse>) => fetchApi('/api/products/meta/warehouses', { method: 'POST', body: JSON.stringify(data) }),
