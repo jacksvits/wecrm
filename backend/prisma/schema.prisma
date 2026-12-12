@@ -3009,3 +3009,28 @@ model AssemblyExpenseType {
 
   @@map("assembly_expense_types")
 }
+// Встроенный клиент Telegram (MTProto): app-ключи my.telegram.org (одни на тенант)
+model TelegramClientSettings {
+  id        String   @id @default(cuid())
+  apiId     Int      @map("api_id")
+  apiHash   String   @map("api_hash")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("telegram_client_settings")
+}
+
+// Сессия MTProto пользователя CRM: у каждого пользователя свой личный аккаунт Telegram
+model TelegramClientSession {
+  id            String   @id @default(cuid())
+  userId        String   @unique @map("user_id")
+  sessionString String   @map("session_string")
+  phone         String   @default("")
+  firstName     String   @default("") @map("first_name")
+  lastName      String   @default("") @map("last_name")
+  username      String   @default("")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("telegram_client_sessions")
+}

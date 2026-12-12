@@ -53,6 +53,7 @@ import yandexMetrikaRoutes from './routes/yandex-metrika.js';
 import vkCommunitySettingsRoutes from './routes/vk-community-settings.js';
 import maxRoutes from './routes/max.js';
 import telegramRoutes from './routes/telegram.js';
+import telegramClientRoutes from './routes/telegram-client.js';
 import vpnRoutes, { syncVpnConfigOnStartup } from './routes/vpn.js';
 import yandexRoutes from './routes/yandex.js';
 import dgisRoutes from './routes/dgis.js';
@@ -330,6 +331,7 @@ app.use('/api/yandex-metrika', yandexMetrikaRoutes);
 app.use('/api/vk-community-settings', vkCommunitySettingsRoutes);
 app.use('/api/max', maxRoutes);
 app.use('/api/telegram', telegramRoutes);
+app.use('/api/telegram-client', telegramClientRoutes);
 app.use('/api/vpn', vpnRoutes);
 // Если плагин «Прокси через VPN» активен — синхронизируем конфиг sing-box
 syncVpnConfigOnStartup();

@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import { Avatar } from './Avatar';
 import { ChatImageViewer } from './ChatImageViewer';
 import { ChatRoom } from './ChatRoom';
+import { TelegramClient } from './TelegramClient';
 import { useRealtime } from '../hooks/useRealtime';
 import { useSearchParams } from 'react-router-dom';
 import { useCall } from '../context/CallContext';

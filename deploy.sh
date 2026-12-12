@@ -31,14 +31,14 @@ if [ "$TARGET" = "green" ]; then
   T_CMD="docker compose -p wecrm-green -f docker-compose.green.yml"
   T_BE_PORT=4002; T_FE_PORT=3002; T_IMG=wecrm-backend:green
 else
-  T_CMD="docker compose -p wecrm -f docker-compose.yml"
+  T_CMD="docker compose -p wecrm -f docker-compose.yml --profile blue"
   T_BE_PORT=4000; T_FE_PORT=3000; T_IMG=wecrm-backend:latest
 fi
 if [ "$ACTIVE" = "green" ]; then
   A_CMD="docker compose -p wecrm-green -f docker-compose.green.yml"
   A_BE_PORT=4002; A_FE_PORT=3002
 else
-  A_CMD="docker compose -p wecrm -f docker-compose.yml"
+  A_CMD="docker compose -p wecrm -f docker-compose.yml --profile blue"
   A_BE_PORT=4000; A_FE_PORT=3000
 fi
 

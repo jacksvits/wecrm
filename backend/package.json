@@ -38,6 +38,7 @@
     "rss-parser": "^3.13.0",
     "sanitize-html": "^2.18.1",
     "sharp": "^0.35.5",
+    "teleproto": "^1.236.0",
     "tsx": "^4.15.0",
     "undici": "^6.21.0",
     "web-push": "^3.6.7",
