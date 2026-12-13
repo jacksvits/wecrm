@@ -173,9 +173,9 @@ router.post('/verify', authMiddleware, async (req: AuthRequest, res) => {
     try {
       if (!p.client.connected) await p.client.connect();
       result = await p.client.invoke(new Api.auth.SignIn({
-        phoneNumber: p.phone,
-        phoneCode: data.code,
-        phoneCodeHash: p.phoneCodeHash,
+        phone_number: p.phone,
+        phone_code: data.code,
+        phone_code_hash: p.phoneCodeHash,
       }));
     } catch (err: any) {
       const msg = err?.errorMessage || String(err?.message || err);
