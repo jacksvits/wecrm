@@ -403,6 +403,10 @@ router.post('/dialogs/:id/messages', authMiddleware, roleGate, uploadTmp.single(
     const sendOpts: any = {};
     if (text) sendOpts.message = text;
     if (tmpPath) sendOpts.file = tmpPath;
+    if (req.body.voice === '1' && tmpPath) {
+      const { Api } = await import('teleproto/tl');
+      sendOpts.attributes = [new Api.DocumentAttributeAudio({ voice: true, duration: Math.round(Number(req.body.duration || 0)) })];
+    }
     if (!Object.keys(sendOpts).length) throw new HttpError('Пустое сообщение', 400);
     const sent: any = await client.sendMessage(peer, sendOpts);
     const mediaType = mediaTypeOf(sent?.media);

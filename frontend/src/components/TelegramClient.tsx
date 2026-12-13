@@ -37,7 +37,7 @@ async function api(path: string, options?: RequestInit) {
 
 interface TgUser { phone: string; firstName: string; lastName: string; username: string; }
 interface Dialog { id: string; name: string; username: string | null; unread: number; lastMessage: string; date: number | null; photoUrl: string | null; readOutboxMaxId: number; }
-interface TgMessage { id: number; text: string; out: boolean; date: number | null; mediaType: string | null; mediaUrl: string | null; fileName?: string | null; fileSize?: number | null; }
+interface TgMessage { id: number; text: string; out: boolean; date: number | null; mediaType: string | null; mediaUrl: string | null; fileName?: string | null; fileSize?: number | null; mime?: string | null; }
 
 const formatTime = (ts?: number | null) => {
   if (!ts) return '';
@@ -99,6 +99,36 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingVoice, setPendingVoice] = useState(false);
+  const [recording, setRecording] = useState<MediaRecorder | null>(null);
+  const [recSec, setRecSec] = useState(0);
+  const recTimer = useRef<any>(null);
+  const recChunks = useRef<Blob[]>([]);
+  const recStream = useRef<MediaStream | null>(null);
+  const toggleRecord = async () => {
+    if (recording) { try { recording.stop(); } catch { } return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recStream.current = stream;
+      const mr = new MediaRecorder(stream);
+      recChunks.current = [];
+      mr.ondataavailable = (e: BlobEvent) => { if (e.data.size) recChunks.current.push(e.data); };
+      mr.onstop = () => {
+        try { clearInterval(recTimer.current); recStream.current?.getTracks().forEach(t => t.stop()); } catch { }
+        const blob = new Blob(recChunks.current, { type: mr.mimeType || 'audio/webm' });
+        const ext = /ogg/.test(blob.type) ? 'ogg' : /mp4|aac/.test(blob.type) ? 'm4a' : 'webm';
+        const f = new File([blob], 'voice-' + Date.now() + '.' + ext, { type: blob.type });
+        setPendingFile(f);
+        setPendingVoice(true);
+        setRecording(null);
+      };
+      mr.start();
+      const startAt = Date.now();
+      setRecSec(0);
+      recTimer.current = setInterval(() => setRecSec(Math.round((Date.now() - startAt) / 1000)), 500);
+      setRecording(mr);
+    } catch { setError('Нет доступа к микрофону'); }
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   useEffect(() => {
@@ -196,6 +226,7 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
         const fd = new FormData();
         if (text.trim()) fd.append('text', text.trim());
         fd.append('file', file);
+        if (pendingVoice) { fd.append('voice', '1'); fd.append('duration', String(recSec)); }
         const res = await fetch(`/api/telegram-client/dialogs/${active.id}/messages`, { method: 'POST', headers: authHeaders(), body: fd });
         setUploadingFile(false);
         if (!res.ok) {
@@ -205,6 +236,8 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
         setText('');
         if (fileInput.current) fileInput.current.value = '';
         setPendingFile(null);
+        setPendingVoice(false);
+        setRecSec(0);
         await loadMessages(active);
       } else {
         await api(`/dialogs/${active.id}/messages`, { method: 'POST', body: JSON.stringify({ text: text.trim() }) });
@@ -332,6 +365,9 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
                   <div style={{ maxWidth: isMobile ? '85%' : '70%', padding: '8px 12px', borderRadius: 12, background: m.out ? 'var(--accent-color)' : 'rgba(128,128,128,0.16)', color: m.out ? '#fff' : 'var(--text-primary)', border: m.out ? '1px solid transparent' : '1px solid rgba(128,128,128,0.25)', fontSize: isMobile ? 16 : 14, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     {m.mediaType === 'photo' && <img src={withToken(m.mediaUrl)} alt='' style={{ maxWidth: '100%', borderRadius: 8, display: 'block', marginBottom: m.text ? 6 : 0 }} />}
                     {m.mediaType === 'video' && <video controls src={withToken(m.mediaUrl)} style={{ maxWidth: '100%', borderRadius: 8, display: 'block', marginBottom: m.text ? 6 : 0 }} />}
+                    {m.mediaType === 'file' && !!m.mime && m.mime.startsWith('audio/') && (
+                      <audio controls preload='metadata' src={withToken(m.mediaUrl)} style={{ width: '100%', minWidth: 180, display: 'block', marginBottom: m.text ? 6 : 0 }} />
+                    )}
                     {(m.mediaType === 'file' || m.mediaType === 'other') && (
                       <a href={withToken(m.mediaUrl)} target='_blank' rel='noreferrer' style={{ color: 'inherit', display: 'block', marginBottom: m.text ? 6 : 0, wordBreak: 'break-all' }}>
                         📄 {m.fileName || 'Файл'}{m.fileSize ? ` (${m.fileSize > 1048576 ? (m.fileSize / 1048576).toFixed(1) + ' МБ' : Math.round(m.fileSize / 1024) + ' КБ'})` : ''}
@@ -356,6 +392,11 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
             )}
 <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border-color)', display: 'flex', gap: 8, alignItems: 'center' }}>
               <input ref={fileInput} type='file' style={{ display: 'none' }} onChange={e => setPendingFile(e.target.files?.[0] || null)} />
+              {recording ? (
+                <button onClick={toggleRecord} title='Остановить и прикрепить голосовое' style={{ ...btnStyle, padding: '8px 12px', background: '#e53935', color: '#fff' }}>■ {recSec}с</button>
+              ) : (
+                <button onClick={toggleRecord} title='Записать голосовое' style={{ ...btnStyle, padding: '8px 12px', background: 'var(--bg-hover)', color: 'var(--text-primary)' }}>🎤</button>
+              )}
               <button onClick={() => fileInput.current?.click()} title='Прикрепить файл' style={{ ...btnStyle, padding: '8px 12px', background: 'var(--bg-hover)', color: 'var(--text-primary)' }}>📎</button>
               <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder='Сообщение…' style={{ ...inputStyle, flex: 1 }} />
               <button onClick={() => send(pendingFile || undefined)} disabled={sending || uploadingFile || (!text.trim() && !pendingFile)} style={{ ...btnStyle, opacity: sending || uploadingFile || (!text.trim() && !pendingFile) ? 0.6 : 1 }}>➤</button>
