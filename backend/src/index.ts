@@ -54,6 +54,7 @@ import vkCommunitySettingsRoutes from './routes/vk-community-settings.js';
 import maxRoutes from './routes/max.js';
 import telegramRoutes from './routes/telegram.js';
 import telegramClientRoutes from './routes/telegram-client.js';
+import { initTelegramListeners } from './lib/telegram-listener.js';
 import vpnRoutes, { syncVpnConfigOnStartup } from './routes/vpn.js';
 import yandexRoutes from './routes/yandex.js';
 import dgisRoutes from './routes/dgis.js';

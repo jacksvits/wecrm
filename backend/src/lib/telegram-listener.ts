@@ -14,14 +14,13 @@ async function loadGram(): Promise<any> {
   return { TelegramClient: mod.TelegramClient, StringSession: sess.StringSession };
 }
 
-function proxyTransport() {
+async function proxyTransport() {
   const raw = process.env.TELEGRAM_PROXY_URL || '';
   try {
     if (raw) {
       const u = new URL(raw);
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { HttpProxyTransport } = require('teleproto/network/transport/HttpProxyTransport.js');
-      return new HttpProxyTransport({ host: u.hostname, port: Number(u.port || 80) });
+      const mod: any = await import('teleproto/network/transport/HttpProxyTransport.js');
+      return new mod.HttpProxyTransport({ host: u.hostname, port: Number(u.port || 80) });
     }
   } catch { /* прямое подключение */ }
   return undefined;
@@ -34,7 +33,7 @@ export async function ensureTelegramListener(userId: string) {
   const settings = await prisma.telegramClientSettings.findFirst();
   if (!settings) return;
   const g = await loadGram();
-  const t = proxyTransport();
+  const t = await proxyTransport();
   const client = new g.TelegramClient(new g.StringSession(session.sessionString), settings.apiId, settings.apiHash, {
     connectionRetries: 3,
     ...(t ? { transport: t } : {}),
