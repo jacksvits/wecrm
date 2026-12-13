@@ -270,7 +270,7 @@ router.get('/dialogs', authMiddleware, roleGate, async (req: AuthRequest, res) =
         name,
         username: entity.username || null,
         unread: d.unreadCount || 0,
-        lastMessage: last.text || last.caption || (last.media ? '[вложение]' : ''),
+        lastMessage: last.text || last.caption || (last.media ? (last.media.photo ? '📷 Фото' : last.media.document ? `📄 ${last.media.document.attributes?.find((a: any) => a.fileName)?.fileName || 'Файл'}` : '[вложение]') : ''),
         date: toTs(last.date),
         readOutboxMaxId: d.readOutboxMaxId ?? 0,
         photoUrl: entity.photo ? `/api/telegram-client/dialog-photo/${d.id?.toString()}` : null,
@@ -302,13 +302,34 @@ router.get('/dialogs/:id/messages', authMiddleware, roleGate, async (req: AuthRe
     const messages = await client.getMessages(peer, { limit: 50 });
     const items = [] as any[];
     for (const m of messages) {
-      const mediaType = mediaTypeOf((m as any).media);
+      const media = (m as any).media;
+      let mediaType: string | null = null;
+      let fileName: string | null = null;
+      let fileSize: number | null = null;
+      let mime: string | null = null;
+      if (media) {
+        if (media.photo) {
+          mediaType = 'photo';
+          mime = 'image/jpeg';
+        } else if (media.document) {
+          const doc = media.document;
+          mime = doc.mimeType || null;
+          fileName = doc.attributes?.find((a: any) => a.fileName)?.fileName || null;
+          fileSize = doc.size ?? null;
+          mediaType = mime?.startsWith('video/') ? 'video' : 'file';
+        } else {
+          mediaType = 'other';
+        }
+      }
       items.push({
         id: m.id,
         text: (m as any).text || (m as any).caption || '',
         out: !!(m as any).out,
         date: toTs(m.date),
         mediaType,
+        fileName,
+        fileSize,
+        mime,
         mediaUrl: mediaType ? `/api/telegram-client/media/${req.params.id}/${m.id}` : null,
       });
     }
@@ -324,7 +345,11 @@ router.get('/media/:dialogId/:msgId', authMiddleware, roleGate, async (req: Auth
     const msg: any = messages[0];
     if (!msg || !msg.media) return res.status(404).json({ error: 'Медиа не найдено' });
     const buffer: Buffer = await client.downloadMedia(msg.media);
-    res.set('Content-Type', 'application/octet-stream');
+    const doc: any = msg.media.document;
+    const mime = msg.media.photo ? 'image/jpeg' : (doc?.mimeType || 'application/octet-stream');
+    const fileName = doc?.attributes?.find((a: any) => a.fileName)?.fileName || null;
+    res.set('Content-Type', mime);
+    if (fileName) res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`);
     res.set('Cache-Control', 'private, max-age=3600');
     res.send(buffer);
   } catch (err: any) { handleErr(res, err); }
