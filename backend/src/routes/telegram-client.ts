@@ -261,7 +261,8 @@ router.get('/dialogs', authMiddleware, async (req: AuthRequest, res) => {
         unread: d.unreadCount || 0,
         lastMessage: last.text || last.caption || (last.media ? '[вложение]' : ''),
         date: last.date ? Math.floor(new Date(last.date).getTime() / 1000) : null,
-        photoUrl: d.photo ? `/api/telegram-client/dialog-photo/${d.id?.toString()}` : null,
+        readOutboxMaxId: d.readOutboxMaxId ?? 0,
+        photoUrl: entity.photo ? `/api/telegram-client/dialog-photo/${d.id?.toString()}` : null,
       });
     }
     res.json(items);
@@ -319,6 +320,17 @@ router.get('/dialog-photo/:id', authMiddleware, async (req: AuthRequest, res) =>
     res.set('Content-Type', 'image/jpeg');
     res.set('Cache-Control', 'private, max-age=86400');
     res.send(photo);
+  } catch (err: any) { handleErr(res, err); }
+});
+
+
+router.post('/dialogs/:id/read', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const client = await getClient(req);
+    const peer = await client.getEntity(BigInt(req.params.id));
+    const last = await client.getMessages(peer, { limit: 1 });
+    if (last.length) await client.markAsRead(peer, (last[0] as any).id);
+    res.json({ ok: true });
   } catch (err: any) { handleErr(res, err); }
 });
 

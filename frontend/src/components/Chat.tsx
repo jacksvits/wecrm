@@ -90,6 +90,7 @@ export function Chat() {
   const [chatFilesTab, setChatFilesTab] = useState<'users' | 'files'>('users');
   // Личный чат «Telegram Web» (только сотрудникам): веб-версия через прокси tg.welans.cc
   const [tgChatOpen, setTgChatOpen] = useState(false);
+  const [tgUnread, setTgUnread] = useState(0);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [chatFiles, setChatFiles] = useState<any[] | null>(null);
@@ -467,6 +468,9 @@ export function Chat() {
                   <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-primary)' }}>Telegram Web</div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Веб-версия Telegram · личный</div>
                 </div>
+                {tgUnread > 0 && (
+                  <div style={{ marginLeft: 'auto', background: 'var(--accent-color)', color: '#fff', borderRadius: '50%', minWidth: 20, height: 20, fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px', flexShrink: 0 }}>{tgUnread}</div>
+                )}
               </div>
             )}
             {visibleChats.map(chat => {
@@ -633,7 +637,7 @@ export function Chat() {
                 </span>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {chatDisplayName(selected, user?.id, canSeeAllSupport)}
+                    {tgChatOpen ? 'Telegram Web' : chatDisplayName(selected, user?.id, canSeeAllSupport)}
                   </div>
                   {(() => {
                     // «печатает…» живёт в шапке — рядом со статусом онлайн, а не под полем ввода
@@ -698,7 +702,7 @@ export function Chat() {
                 })()}
               </div>
               {tgChatOpen ? (
-                <TelegramClient onClose={() => setTgChatOpen(false)} />
+                <TelegramClient onClose={() => setTgChatOpen(false)} onUnread={setTgUnread} />
               ) : (
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} onTypingChange={handleTypingChange} />

@@ -25,7 +25,7 @@ async function api(path: string, options?: RequestInit) {
 }
 
 interface TgUser { phone: string; firstName: string; lastName: string; username: string; }
-interface Dialog { id: string; name: string; username: string | null; unread: number; lastMessage: string; date: number | null; photoUrl: string | null; }
+interface Dialog { id: string; name: string; username: string | null; unread: number; lastMessage: string; date: number | null; photoUrl: string | null; readOutboxMaxId: number; }
 interface TgMessage { id: number; text: string; out: boolean; date: number | null; mediaType: string | null; mediaUrl: string | null; }
 
 const formatTime = (ts?: number | null) => {
@@ -50,7 +50,7 @@ const Avatar = ({ name, photoUrl, size = 40 }: { name: string; photoUrl?: string
   );
 };
 
-export function TelegramClient({ onClose }: { onClose: () => void }) {
+export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onUnread?: (n: number) => void }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -75,8 +75,12 @@ export function TelegramClient({ onClose }: { onClose: () => void }) {
   const listRef = useRef<HTMLDivElement>(null);
 
   const refreshDialogs = useCallback(async () => {
-    try { setDialogs(await api('/dialogs')); } catch { /* фоновая подгрузка */ }
-  }, []);
+    try {
+      const list: Dialog[] = await api('/dialogs');
+      setDialogs(list);
+      onUnread?.(list.reduce((s, d) => s + (d.unread || 0), 0));
+    } catch { /* фоновая подгрузка */ }
+  }, [onUnread]);
 
   const loadSession = useCallback(async () => {
     try {
@@ -105,9 +109,11 @@ export function TelegramClient({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!active) return;
     loadMessages(active);
+    // помечаем диалог прочитанным (и обновляем счётчики)
+    api(`/dialogs/${active.id}/read`, { method: 'POST' }).then(() => setTimeout(refreshDialogs, 800)).catch(() => {});
     const t = setInterval(() => loadMessages(active), 10000);
     return () => clearInterval(t);
-  }, [active, loadMessages]);
+  }, [active, loadMessages, refreshDialogs]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -264,11 +270,14 @@ export function TelegramClient({ onClose }: { onClose: () => void }) {
             <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               {messages.map(m => (
                 <div key={m.id} style={{ display: 'flex', justifyContent: m.out ? 'flex-end' : 'flex-start' }}>
-                  <div style={{ maxWidth: '70%', padding: '8px 12px', borderRadius: 12, background: m.out ? 'var(--accent-color)' : 'var(--bg-secondary)', color: m.out ? '#fff' : 'var(--text-primary)', fontSize: 14, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                  <div style={{ maxWidth: '70%', padding: '8px 12px', borderRadius: 12, background: m.out ? 'var(--accent-color)' : '#e9edf2', color: m.out ? '#fff' : 'var(--text-primary)', border: m.out ? '1px solid transparent' : '1px solid rgba(0,0,0,0.06)', fontSize: 14, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     {m.mediaType === 'photo' && <img src={m.mediaUrl!} alt='' style={{ maxWidth: '100%', borderRadius: 8, display: 'block', marginBottom: m.text ? 6 : 0 }} />}
                     {m.mediaType && m.mediaType !== 'photo' && <a href={m.mediaUrl!} target='_blank' rel='noreferrer' style={{ color: 'inherit', display: 'block', marginBottom: m.text ? 6 : 0 }}>[вложение]</a>}
                     {m.text}
-                    <div style={{ fontSize: 10, opacity: 0.7, textAlign: 'right', marginTop: 2 }}>{formatTime(m.date)}</div>
+                    <div style={{ fontSize: 10, opacity: 0.7, textAlign: 'right', marginTop: 2 }}>
+                      {formatTime(m.date)}
+                      {m.out && <span style={{ marginLeft: 4 }}>{m.id <= (dialogs.find(d => d.id === active?.id)?.readOutboxMaxId || 0) ? '✓✓' : '✓'}</span>}
+                    </div>
                   </div>
                 </div>
               ))}
