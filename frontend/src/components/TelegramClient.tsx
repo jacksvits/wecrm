@@ -8,6 +8,15 @@ import { useState, useEffect, useRef, useCallback, type CSSProperties } from 're
 const getToken = () => localStorage.getItem('token');
 // <img>/<a> не шлют X-Auth-Token — authMiddleware принимает токен и через ?token=
 const withToken = (url?: string | null): string | undefined => (url && getToken() ? `${url}${url.includes('?') ? '&' : '?'}token=${getToken()}` : undefined);
+// Браузерное уведомление о новом сообщении Telegram (если разрешено)
+function tgNotify(title: string, body: string) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const n = new Notification(title, { body: body.slice(0, 140) });
+    n.onclick = () => { try { window.focus(); } catch { } };
+    setTimeout(() => { try { n.close(); } catch { } }, 8000);
+  } catch { }
+}
 const authHeaders = (): Record<string, string> => (getToken() ? { 'X-Auth-Token': getToken()! } : {});
 
 async function api(path: string, options?: RequestInit) {
@@ -95,11 +104,29 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
   }, []);
   const listRef = useRef<HTMLDivElement>(null);
 
+  const prevUnreadRef = useRef<Record<string, number>>({});
+  const firstLoadRef = useRef(true);
+  useEffect(() => {
+    const req = () => {
+      try { if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission(); } catch { }
+    };
+    window.addEventListener('click', req, { once: true });
+    return () => window.removeEventListener('click', req);
+  }, []);
   const refreshDialogs = useCallback(async () => {
     try {
       const list: Dialog[] = await api('/dialogs');
       setDialogs(list);
       onUnread?.(list.reduce((s, d) => s + (d.unread || 0), 0));
+      // уведомления: не при первой загрузке, только когда окно в фоне или без фокуса
+      if (!firstLoadRef.current && (document.hidden || !document.hasFocus())) {
+        for (const d of list) {
+          const prev = prevUnreadRef.current[d.id] || 0;
+          if ((d.unread || 0) > prev && d.lastMessage) tgNotify(d.name, d.lastMessage);
+        }
+      }
+      firstLoadRef.current = false;
+      for (const d of list) prevUnreadRef.current[d.id] = d.unread || 0;
     } catch { /* фоновая подгрузка */ }
   }, [onUnread]);
 
