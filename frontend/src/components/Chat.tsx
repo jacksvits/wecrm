@@ -603,6 +603,7 @@ export function Chat() {
         <section style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {selected ? (
             <>
+              {!tgChatOpen && (
               <div style={{
                 display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px',
                 background: 'var(--bg-header)', borderBottom: '1px solid var(--border-color)', flexShrink: 0,
@@ -637,7 +638,7 @@ export function Chat() {
                 </span>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {tgChatOpen ? 'Telegram Web' : chatDisplayName(selected, user?.id, canSeeAllSupport)}
+                    {chatDisplayName(selected, user?.id, canSeeAllSupport)}
                   </div>
                   {(() => {
                     // «печатает…» живёт в шапке — рядом со статусом онлайн, а не под полем ввода
@@ -701,6 +702,7 @@ export function Chat() {
                   );
                 })()}
               </div>
+              )}
               {tgChatOpen ? (
                 <TelegramClient onClose={() => setTgChatOpen(false)} onUnread={setTgUnread} />
               ) : (

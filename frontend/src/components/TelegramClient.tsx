@@ -6,6 +6,8 @@
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react';
 
 const getToken = () => localStorage.getItem('token');
+// <img>/<a> не шлют X-Auth-Token — authMiddleware принимает токен и через ?token=
+const withToken = (url?: string | null) => (url && getToken() ? `${url}${url.includes('?') ? '&' : '?'}token=${getToken()}` : url);
 const authHeaders = (): Record<string, string> => (getToken() ? { 'X-Auth-Token': getToken()! } : {});
 
 async function api(path: string, options?: RequestInit) {
@@ -41,7 +43,7 @@ const formatTime = (ts?: number | null) => {
 const Avatar = ({ name, photoUrl, size = 40 }: { name: string; photoUrl?: string | null; size?: number }) => {
   const [imgErr, setImgErr] = useState(false);
   if (photoUrl && !imgErr) {
-    return <img src={photoUrl} onError={() => setImgErr(true)} alt='' style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />;
+    return <img src={withToken(photoUrl)} onError={() => setImgErr(true)} alt='' style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />;
   }
   return (
     <div style={{ width: size, height: size, borderRadius: '50%', background: 'var(--accent-color)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.4, fontWeight: 700, flexShrink: 0 }}>
@@ -72,6 +74,12 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const listRef = useRef<HTMLDivElement>(null);
 
   const refreshDialogs = useCallback(async () => {
@@ -230,7 +238,7 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
   // Основной экран: диалоги + переписка
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', background: 'var(--bg-primary)' }}>
-      <div style={{ width: 280, borderRight: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
+      <div style={{ width: isMobile ? '100%' : 280, borderRight: '1px solid var(--border-color)', display: isMobile && active ? 'none' : 'flex', flexDirection: 'column', flexShrink: 0 }}>
         <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -258,21 +266,25 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
           ))}
         </div>
       </div>
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, minWidth: 0, display: isMobile && !active ? 'none' : 'flex', flexDirection: 'column' }}>
         {!active ? (
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>Выберите диалог слева</div>
         ) : (
           <>
             <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 10 }}>
+              {isMobile && (
+                <button onClick={() => setActive(null)} aria-label='Назад к диалогам'
+                  style={{ background: 'none', border: 'none', fontSize: 22, lineHeight: 1, cursor: 'pointer', color: 'var(--text-primary)', padding: '4px 6px' }}>←</button>
+              )}
               <Avatar name={active.name} photoUrl={active.photoUrl} size={32} />
               <div style={{ fontWeight: 600, fontSize: 14 }}>{active.name}</div>
             </div>
             <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               {messages.map(m => (
                 <div key={m.id} style={{ display: 'flex', justifyContent: m.out ? 'flex-end' : 'flex-start' }}>
-                  <div style={{ maxWidth: '70%', padding: '8px 12px', borderRadius: 12, background: m.out ? 'var(--accent-color)' : '#e9edf2', color: m.out ? '#fff' : 'var(--text-primary)', border: m.out ? '1px solid transparent' : '1px solid rgba(0,0,0,0.06)', fontSize: 14, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    {m.mediaType === 'photo' && <img src={m.mediaUrl!} alt='' style={{ maxWidth: '100%', borderRadius: 8, display: 'block', marginBottom: m.text ? 6 : 0 }} />}
-                    {m.mediaType && m.mediaType !== 'photo' && <a href={m.mediaUrl!} target='_blank' rel='noreferrer' style={{ color: 'inherit', display: 'block', marginBottom: m.text ? 6 : 0 }}>[вложение]</a>}
+                  <div style={{ maxWidth: isMobile ? '85%' : '70%', padding: '8px 12px', borderRadius: 12, background: m.out ? 'var(--accent-color)' : '#e9edf2', color: m.out ? '#fff' : 'var(--text-primary)', border: m.out ? '1px solid transparent' : '1px solid rgba(0,0,0,0.06)', fontSize: isMobile ? 16 : 14, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxWidth: isMobile ? '85%' : '70%' }}>
+                    {m.mediaType === 'photo' && <img src={withToken(m.mediaUrl)} alt='' style={{ maxWidth: '100%', borderRadius: 8, display: 'block', marginBottom: m.text ? 6 : 0 }} />}
+                    {m.mediaType && m.mediaType !== 'photo' && <a href={withToken(m.mediaUrl)} target='_blank' rel='noreferrer' style={{ color: 'inherit', display: 'block', marginBottom: m.text ? 6 : 0 }}>[вложение]</a>}
                     {m.text}
                     <div style={{ fontSize: 10, opacity: 0.7, textAlign: 'right', marginTop: 2 }}>
                       {formatTime(m.date)}
