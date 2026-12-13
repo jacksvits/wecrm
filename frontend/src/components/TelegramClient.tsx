@@ -97,6 +97,7 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
   const [messages, setMessages] = useState<TgMessage[]>([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   useEffect(() => {
@@ -190,10 +191,16 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
     setSending(true); setError('');
     try {
       if (file) {
+        setUploadingFile(true);
         const fd = new FormData();
         if (text.trim()) fd.append('text', text.trim());
         fd.append('file', file);
-        await fetch(`/api/telegram-client/dialogs/${active.id}/messages`, { method: 'POST', headers: authHeaders(), body: fd });
+        const res = await fetch(`/api/telegram-client/dialogs/${active.id}/messages`, { method: 'POST', headers: authHeaders(), body: fd });
+        setUploadingFile(false);
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || ('Ошибка отправки файла (HTTP ' + res.status + ')'));
+        }
         setText('');
         if (fileInput.current) fileInput.current.value = '';
         await loadMessages(active);
@@ -344,6 +351,7 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
               <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder='Сообщение…' style={{ ...inputStyle, flex: 1 }} />
               <button onClick={() => send()} disabled={sending || !text.trim()} style={{ ...btnStyle, opacity: sending || !text.trim() ? 0.6 : 1 }}>➤</button>
             </div>
+            {(uploadingFile || sending) && <div style={{ padding: '4px 12px', color: 'var(--text-muted)', fontSize: 12 }}>{uploadingFile ? 'Отправка файла…' : 'Отправка…'}</div>}
             {error && <div style={{ padding: '6px 12px', color: '#e53935', fontSize: 12 }}>{error}</div>}
           </>
         )}
