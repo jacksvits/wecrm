@@ -1609,7 +1609,7 @@ export function TaskList() {
       >
         {" "}
         <h2 style={{ margin: 0, fontSize: 18 }}>Задачи</h2>{" "}
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
           {" "}
           {/* Переключатель вида: на телефоне — мобильно-адаптированные «Канбан» и «Календарь», на десктопе — все четыре */}
           <div
@@ -1637,6 +1637,9 @@ export function TaskList() {
               background: "var(--bg-hover)",
               color: "var(--text-primary)",
               fontSize: 14,
+              flex: isMobile ? "1 1 150px" : undefined,
+              minWidth: isMobile ? 0 : undefined,
+              maxWidth: "100%",
             }}
           >
             <option value="createdAt">По дате создания</option>
