@@ -166,40 +166,40 @@ router.post('/verify', authMiddleware, async (req: AuthRequest, res) => {
     const data = verifySchema.parse(req.body);
     const p = pending.get(req.user!.id);
     if (!p) throw new HttpError('Сначала запросите код (POST /login)', 400);
-    let password = data.password;
-    let lastErr: any = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        // CONNECT-туннель через прокси может разорваться между шагами логина — переподключаемся
-        if (!p.client.connected) await p.client.connect();
-        let flood: any = null;
-        await p.client.start({
-          phoneNumber: p.phone,
-          phoneCode: async () => data.code,
-          password: password ? async () => password : undefined,
-          phoneCodeHash: data.phoneCodeHash,
-          onError: (err: any) => {
-            console.log('[Telegram Client] start onError:', err?.errorMessage || String(err));
-            const msg = err?.errorMessage || String(err);
-            if (msg.startsWith('FLOOD_WAIT')) flood = err;
-            return !!flood; // true = прекратить ретраи teleproto
-          },
-        });
-        if (flood) {
-          const sec = Number(String(flood.errorMessage || '').replace('FLOOD_WAIT_', '')) || 300;
-          throw new HttpError(`Слишком много попыток входа. Подождите ${Math.ceil(sec / 60)} минут и повторите.`, 429);
+    const password = data.password;
+    const g2 = await loadGram();
+    const Api = (await import('teleproto/tl')).Api;
+    let result: any;
+    try {
+      if (!p.client.connected) await p.client.connect();
+      result = await p.client.invoke(new Api.auth.SignIn({
+        phoneNumber: p.phone,
+        phoneCode: data.code,
+        phoneCodeHash: p.phoneCodeHash,
+      }));
+    } catch (err: any) {
+      const msg = err?.errorMessage || String(err?.message || err);
+      if (msg === 'SESSION_PASSWORD_NEEDED') {
+        if (!password) throw new HttpError('NEED_PASSWORD', 401);
+        try {
+          const st = await getSettings();
+          result = await p.client.signInWithPassword(
+            { apiId: st!.apiId, apiHash: st!.apiHash },
+            { password: async () => password },
+          );
+        } catch (e2: any) {
+          throw new HttpError(e2?.errorMessage || 'Неверный пароль 2FA', 400);
         }
-        lastErr = null;
-        break;
-      } catch (err: any) {
-        lastErr = err;
-        const needPass = err?.errorMessage === 'SESSION_PASSWORD_NEEDED';
-        if (needPass && !password) throw new HttpError('NEED_PASSWORD', 401);
-        if (needPass && password) throw new HttpError('Неверный пароль 2FA', 400);
-        await new Promise(r => setTimeout(r, 1500));
+      } else if (msg === 'PHONE_CODE_INVALID' || msg === 'PHONE_CODE_EXPIRED') {
+        throw new HttpError('Неверный или устаревший код. Запросите код заново.', 400);
+      } else if (msg.startsWith('FLOOD_WAIT')) {
+        const sec = Number(msg.replace('FLOOD_WAIT_', '')) || 300;
+        throw new HttpError(`Слишком много попыток входа. Подождите ${Math.ceil(sec / 60)} минут и повторите.`, 429);
+      } else {
+        throw new HttpError(msg, 400);
       }
     }
-    if (lastErr) throw new HttpError(lastErr?.errorMessage || lastErr?.message || 'Ошибка входа', 400);
+    void result;
     const sessionString: string = p.client.session.save();
     const me: any = await p.client.getMe();
     const session = await prisma.telegramClientSession.upsert({
