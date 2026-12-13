@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import multer from 'multer';
 import fs from 'fs';
+import path from 'path';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { ensureTelegramListener, stopTelegramListener } from '../lib/telegram-listener.js';
@@ -387,7 +388,7 @@ const uploadTmp = multer({
     destination: '/tmp',
     filename: (_req, file, cb) => {
       // исходное расширение обязательно: без него Telegram получает файл без имени/типа
-      const ext = (require('path').extname(file.originalname || '') || '').toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 12);
+      const ext = (path.extname(file.originalname || '') || '').toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 12);
       cb(null, `tg_${Date.now()}_${Math.random().toString(36).slice(2)}${ext}`);
     },
   }),
