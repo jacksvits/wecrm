@@ -246,7 +246,11 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>личный аккаунт Telegram</div>
           </div>
-          <button onClick={logout} title='Выйти из Telegram' style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 12 }}>Выйти</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+            <button onClick={logout} title='Выйти из Telegram (отвязать аккаунт)' style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 12 }}>Выйти</button>
+            <button onClick={onClose} title='Закрыть Telegram Web' aria-label='Закрыть'
+              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 20, lineHeight: 1, padding: '0 2px' }}>×</button>
+          </div>
         </div>
         <div style={{ flex: 1, overflowY: 'auto' }}>
           {dialogs.length === 0 && <div style={{ padding: 16, color: 'var(--text-muted)', fontSize: 13 }}>Диалогов нет</div>}
