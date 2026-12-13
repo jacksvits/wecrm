@@ -698,12 +698,7 @@ export function Chat() {
                 })()}
               </div>
               {tgChatOpen ? (
-                <iframe
-                  src='https://tg.welans.cc/'
-                  title='Telegram Web'
-                  style={{ flex: 1, minHeight: 0, border: 'none', width: '100%', background: '#fff' }}
-                  allow='clipboard-read; clipboard-write'
-                />
+                <TelegramClient onClose={() => setTgChatOpen(false)} />
               ) : (
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} onTypingChange={handleTypingChange} />
