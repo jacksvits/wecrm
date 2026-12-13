@@ -10,6 +10,9 @@ import { z } from 'zod';
 import multer from 'multer';
 import fs from 'fs';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+const execFileAsync = promisify(execFile);
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { ensureTelegramListener, stopTelegramListener } from '../lib/telegram-listener.js';
@@ -403,7 +406,21 @@ router.post('/dialogs/:id/messages', authMiddleware, roleGate, uploadTmp.single(
     const text = (req.body.text || '').toString();
     const sendOpts: any = {};
     if (text) sendOpts.message = text;
-    if (tmpPath) sendOpts.file = tmpPath;
+    let oggPath: string | null = null;
+    if (tmpPath) {
+      sendOpts.file = tmpPath;
+      if (req.body.voice === '1') {
+        // голосовые должны быть ogg/opus — конвертируем записанное аудио
+        oggPath = tmpPath + '.ogg';
+        try {
+          await execFileAsync('ffmpeg', ['-y', '-i', tmpPath, '-c:a', 'libopus', '-b:a', '32k', oggPath], { timeout: 60000 });
+          sendOpts.file = oggPath;
+        } catch (e) {
+          console.log('[Telegram Client] ffmpeg-конвертация не удалась, отправляю исходник:', e);
+          oggPath = null;
+        }
+      }
+    }
     if (req.body.voice === '1' && tmpPath) {
       const { Api } = await import('teleproto/tl');
       sendOpts.attributes = [new Api.DocumentAttributeAudio({ voice: true, duration: Math.round(Number(req.body.duration || 0)) })];
@@ -418,7 +435,7 @@ router.post('/dialogs/:id/messages', authMiddleware, roleGate, uploadTmp.single(
       mediaUrl: mediaType ? `/api/telegram-client/media/${req.params.id}/${sent.id}` : null,
     });
   } catch (err: any) { handleErr(res, err); }
-  finally { if (tmpPath) { try { fs.unlinkSync(tmpPath); } catch { /* уже удалён */ } } }
+  finally { if (tmpPath) { try { fs.unlinkSync(tmpPath); } catch { } } if (oggPath) { try { fs.unlinkSync(oggPath); } catch { } } }
 });
 
 export default router;
