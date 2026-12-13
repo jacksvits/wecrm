@@ -98,6 +98,7 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   useEffect(() => {
@@ -203,6 +204,7 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
         }
         setText('');
         if (fileInput.current) fileInput.current.value = '';
+        setPendingFile(null);
         await loadMessages(active);
       } else {
         await api(`/dialogs/${active.id}/messages`, { method: 'POST', body: JSON.stringify({ text: text.trim() }) });
@@ -345,11 +347,18 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
               ))}
               {messages.length === 0 && <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Сообщений нет</div>}
             </div>
-            <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border-color)', display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input ref={fileInput} type='file' style={{ display: 'none' }} onChange={e => e.target.files?.[0] && send(e.target.files[0])} />
+                        {pendingFile && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', fontSize: 13, color: 'var(--text-primary)', borderTop: '1px solid var(--border-color)' }}>
+                <span>📎 {pendingFile.name}{pendingFile.size > 1048576 ? ' (' + (pendingFile.size / 1048576).toFixed(1) + ' МБ)' : ' (' + Math.max(1, Math.round(pendingFile.size / 1024)) + ' КБ)'}</span>
+                <button onClick={() => { setPendingFile(null); if (fileInput.current) fileInput.current.value = ''; }} aria-label='Убрать файл'
+                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 16, lineHeight: 1 }}>×</button>
+              </div>
+            )}
+<div style={{ padding: '10px 12px', borderTop: '1px solid var(--border-color)', display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input ref={fileInput} type='file' style={{ display: 'none' }} onChange={e => setPendingFile(e.target.files?.[0] || null)} />
               <button onClick={() => fileInput.current?.click()} title='Прикрепить файл' style={{ ...btnStyle, padding: '8px 12px', background: 'var(--bg-hover)', color: 'var(--text-primary)' }}>📎</button>
               <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder='Сообщение…' style={{ ...inputStyle, flex: 1 }} />
-              <button onClick={() => send()} disabled={sending || !text.trim()} style={{ ...btnStyle, opacity: sending || !text.trim() ? 0.6 : 1 }}>➤</button>
+              <button onClick={() => send(pendingFile || undefined)} disabled={sending || uploadingFile || (!text.trim() && !pendingFile)} style={{ ...btnStyle, opacity: sending || uploadingFile || (!text.trim() && !pendingFile) ? 0.6 : 1 }}>➤</button>
             </div>
             {(uploadingFile || sending) && <div style={{ padding: '4px 12px', color: 'var(--text-muted)', fontSize: 12 }}>{uploadingFile ? 'Отправка файла…' : 'Отправка…'}</div>}
             {error && <div style={{ padding: '6px 12px', color: '#e53935', fontSize: 12 }}>{error}</div>}
