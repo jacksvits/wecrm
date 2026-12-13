@@ -10,7 +10,7 @@
     "worker": "tsx src/worker.ts"
   },
   "dependencies": {
-    "@prisma/client": "^5.15.0",
+    "@prisma/client": "^5.22.0",
     "@types/compression": "^1.8.1",
     "@types/sanitize-html": "^2.16.1",
     "adm-zip": "^0.6.1",
@@ -65,7 +65,7 @@
     "@types/pg": "^8.23.1",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.5.10",
-    "prisma": "^5.15.0",
+    "prisma": "^5.22.0",
     "typescript": "^5.9.3"
   },
   "prisma": {

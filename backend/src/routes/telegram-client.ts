@@ -10,7 +10,7 @@ import { z } from 'zod';
 import multer from 'multer';
 import fs from 'fs';
 import { prisma } from '../lib/prisma.js';
-import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { authMiddleware, roleGate, AuthRequest } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -96,6 +96,17 @@ async function getClient(req: AuthRequest) {
   return client;
 }
 
+// Доступ к клиенту Telegram контролируется флагом роли canAccessTelegramClient
+async function roleGate(req: AuthRequest, res: any, next: any) {
+  try {
+    const u = await prisma.user.findUnique({ where: { id: req.user!.id }, include: { role: true } });
+    if (!u?.role?.canAccessTelegramClient) {
+      return res.status(403).json({ error: 'Доступ к Telegram Web отключён для вашей роли' });
+    }
+    next();
+  } catch (e) { next(e); }
+}
+
 function handleErr(res: any, err: any) {
   const status = err instanceof HttpError ? err.status : 500;
   if (status === 500) console.log('[Telegram Client] Ошибка:', err);
@@ -103,7 +114,7 @@ function handleErr(res: any, err: any) {
 }
 
 // --- App-ключи (apiId/apiHash) ---
-router.get('/config', authMiddleware, async (_req: AuthRequest, res) => {
+router.get('/config', authMiddleware, roleGate, async (_req: AuthRequest, res) => {
   try {
     const settings = await getSettings();
     res.json({ configured: !!settings, apiId: settings?.apiId ?? null });
@@ -111,7 +122,7 @@ router.get('/config', authMiddleware, async (_req: AuthRequest, res) => {
 });
 
 const configSchema = z.object({ apiId: z.number().int().positive(), apiHash: z.string().min(1) });
-router.post('/config', authMiddleware, async (req: AuthRequest, res) => {
+router.post('/config', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     if (req.user?.role !== 'admin') throw new HttpError('Только для администратора', 403);
     const data = configSchema.parse(req.body);
@@ -124,7 +135,7 @@ router.post('/config', authMiddleware, async (req: AuthRequest, res) => {
 });
 
 // --- Сессия пользователя: статус / логин / выход ---
-router.get('/session', authMiddleware, async (req: AuthRequest, res) => {
+router.get('/session', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     const session = await prisma.telegramClientSession.findUnique({ where: { userId: req.user!.id } });
     res.json({
@@ -135,7 +146,7 @@ router.get('/session', authMiddleware, async (req: AuthRequest, res) => {
 });
 
 const loginSchema = z.object({ phone: z.string().min(5) });
-router.post('/login', authMiddleware, async (req: AuthRequest, res) => {
+router.post('/login', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     if (req.user?.isGuest) throw new HttpError('Гостевой доступ: недоступно', 403);
     const { phone } = loginSchema.parse(req.body);
@@ -161,7 +172,7 @@ const verifySchema = z.object({
   phoneCodeHash: z.string().min(1),
   password: z.string().optional(),
 });
-router.post('/verify', authMiddleware, async (req: AuthRequest, res) => {
+router.post('/verify', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     const data = verifySchema.parse(req.body);
     const p = pending.get(req.user!.id);
@@ -229,7 +240,7 @@ router.post('/verify', authMiddleware, async (req: AuthRequest, res) => {
   } catch (err: any) { handleErr(res, err); }
 });
 
-router.delete('/session', authMiddleware, async (req: AuthRequest, res) => {
+router.delete('/session', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     const cached = clients.get(req.user!.id);
     if (cached) {
@@ -243,7 +254,7 @@ router.delete('/session', authMiddleware, async (req: AuthRequest, res) => {
 });
 
 // --- Диалоги и переписка ---
-router.get('/dialogs', authMiddleware, async (req: AuthRequest, res) => {
+router.get('/dialogs', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     const client = await getClient(req);
     const dialogs = await client.getDialogs({ limit: 100 });
@@ -276,7 +287,7 @@ function mediaTypeOf(media: any): string | null {
   return 'other';
 }
 
-router.get('/dialogs/:id/messages', authMiddleware, async (req: AuthRequest, res) => {
+router.get('/dialogs/:id/messages', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     const client = await getClient(req);
     const peer = await client.getEntity(BigInt(req.params.id));
@@ -297,7 +308,7 @@ router.get('/dialogs/:id/messages', authMiddleware, async (req: AuthRequest, res
   } catch (err: any) { handleErr(res, err); }
 });
 
-router.get('/media/:dialogId/:msgId', authMiddleware, async (req: AuthRequest, res) => {
+router.get('/media/:dialogId/:msgId', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     const client = await getClient(req);
     const peer = await client.getEntity(BigInt(req.params.dialogId));
@@ -311,7 +322,7 @@ router.get('/media/:dialogId/:msgId', authMiddleware, async (req: AuthRequest, r
   } catch (err: any) { handleErr(res, err); }
 });
 
-router.get('/dialog-photo/:id', authMiddleware, async (req: AuthRequest, res) => {
+router.get('/dialog-photo/:id', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     const client = await getClient(req);
     const entity = await client.getEntity(BigInt(req.params.id));
@@ -324,7 +335,7 @@ router.get('/dialog-photo/:id', authMiddleware, async (req: AuthRequest, res) =>
 });
 
 
-router.post('/dialogs/:id/read', authMiddleware, async (req: AuthRequest, res) => {
+router.post('/dialogs/:id/read', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
     const client = await getClient(req);
     const peer = await client.getEntity(BigInt(req.params.id));
@@ -343,7 +354,7 @@ const uploadTmp = multer({
   limits: { fileSize: 50 * 1024 * 1024 },
 });
 
-router.post('/dialogs/:id/messages', authMiddleware, uploadTmp.single('file'), async (req: AuthRequest, res) => {
+router.post('/dialogs/:id/messages', authMiddleware, roleGate, uploadTmp.single('file'), async (req: AuthRequest, res) => {
   const tmpPath = req.file?.path;
   try {
     const client = await getClient(req);

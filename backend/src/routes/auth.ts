@@ -251,7 +251,7 @@ router.get('/me', async (req, res) => {
     const decoded = jwt.verify(token, JWT_SECRET) as any;
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      include: { role: { select: { name: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canAccessSupportChat: true, canSeeAllSupportTickets: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
+      include: { role: { select: { name: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canAccessSupportChat: true, canAccessTelegramClient: true, canSeeAllSupportTickets: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
     });
     if (!user) return res.status(401).json({ error: 'User not found' });
 
@@ -298,6 +298,7 @@ router.get('/me', async (req, res) => {
       canEditContactAccesses: user.email === GUEST_EMAIL ? false : (user.role?.canEditContactAccesses ?? false),
       canDeleteContactAccesses: user.email === GUEST_EMAIL ? false : (user.role?.canDeleteContactAccesses ?? false),
       canAccessSupportChat: user.role?.canAccessSupportChat ?? false,
+      canAccessTelegramClient: user.role?.canAccessTelegramClient ?? true,
       canSeeAllSupportTickets: user.role?.canSeeAllSupportTickets ?? false,
       canEditNews: user.email === GUEST_EMAIL ? false : (user.role?.canEditNews ?? true),
       lastActiveAt: user.lastActiveAt,

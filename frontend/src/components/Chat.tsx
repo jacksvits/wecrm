@@ -457,7 +457,7 @@ export function Chat() {
                 {search.trim() ? 'Ничего не найдено' : 'Чатов пока нет'}
               </div>
             )}
-            {meStaff && (
+            {meStaff && userRole?.canAccessTelegramClient !== false && (
               <div
                 onClick={() => { setTgChatOpen(true); if (isMobile) setMobileView('chat'); }}
                 title='Веб-версия Telegram (личный, только сотрудникам)'
