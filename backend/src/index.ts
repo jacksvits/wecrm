@@ -390,6 +390,7 @@ app.get('/api/health', (_req, res) => res.json({ status: 'ok', connections: getA
 
 // Один HTTP-сервер на приложение: поверх него работают WebSocket-каналы
 // /api/push/ws (нативный Android-клиент) и /api/calls/ws (сигнальник WebRTC)
+setTimeout(() => { void initTelegramListeners(); }, 15000);
 const server = http.createServer(app);
 setupPushWs(server);
 setupCallsWs(server);
