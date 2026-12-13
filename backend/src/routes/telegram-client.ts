@@ -33,15 +33,14 @@ async function loadGram(): Promise<any> {
   return gram;
 }
 
-function proxyTransport() {
+async function proxyTransport() {
   // TELEGRAM_PROXY_URL вида http://vpn:2080 -> CONNECT-туннель к дата-центрам Telegram
   const raw = process.env.TELEGRAM_PROXY_URL || '';
   try {
     if (raw) {
       const u = new URL(raw);
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { HttpProxyTransport } = require('teleproto/network/transport/HttpProxyTransport.js');
-      return new HttpProxyTransport({ host: u.hostname, port: Number(u.port || 80) });
+      const mod: any = await import('teleproto/network/transport/HttpProxyTransport.js');
+      return new mod.HttpProxyTransport({ host: u.hostname, port: Number(u.port || 80) });
     }
   } catch (e) {
     console.log('[Telegram Client] Не удалось разобрать TELEGRAM_PROXY_URL, подключаюсь напрямую:', e);
@@ -64,11 +63,12 @@ async function buildClient(sessionString: string) {
     throw new HttpError('Клиент Telegram не настроен. Администратору: укажите API ID и API Hash (my.telegram.org) в настройках Telegram Web.', 400);
   }
   const g = await loadGram();
+  const t = await proxyTransport();
   const client = new g.TelegramClient(
     new g.StringSession(sessionString),
     settings.apiId,
     settings.apiHash,
-    { connectionRetries: 3, useWSS: false, ...(proxyTransport() ? { transport: proxyTransport() } : {}) },
+    { connectionRetries: 3, useWSS: false, ...(t ? { transport: t } : {}) },
   );
   await client.connect();
   return client;
@@ -143,9 +143,10 @@ router.post('/login', authMiddleware, async (req: AuthRequest, res) => {
     if (!settings) throw new HttpError('Клиент Telegram не настроен (нужны API ID/API Hash)', 400);
     await cancelPending(req.user!.id);
     const g = await loadGram();
+    const t = await proxyTransport();
     const client = new g.TelegramClient(new g.StringSession(''), settings.apiId, settings.apiHash, {
       connectionRetries: 3,
-      ...(proxyTransport() ? { transport: proxyTransport() } : {}),
+      ...(t ? { transport: t } : {}),
     });
     await client.connect();
     const result = await client.sendCode({ apiId: settings.apiId, apiHash: settings.apiHash, phoneNumber: phone });
