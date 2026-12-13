@@ -149,7 +149,7 @@ router.post('/login', authMiddleware, async (req: AuthRequest, res) => {
       ...(t ? { transport: t } : {}),
     });
     await client.connect();
-    const result = await client.sendCode({ apiId: settings.apiId, apiHash: settings.apiHash, phoneNumber: phone });
+    const result = await client.sendCode({ apiId: settings.apiId, apiHash: settings.apiHash }, phone);
     pending.set(req.user!.id, { client, phone });
     res.json({ phoneCodeHash: result.phoneCodeHash, phone });
   } catch (err: any) { handleErr(res, err); }
