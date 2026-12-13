@@ -91,6 +91,53 @@ export function Chat() {
   // Личный чат «Telegram Web» (только сотрудникам): веб-версия через прокси tg.welans.cc
   const [tgChatOpen, setTgChatOpen] = useState(false);
   const [tgUnread, setTgUnread] = useState(0);
+  const tgPrevUnreadRef = useRef<Record<string, number>>({});
+  const tgFirstPollRef = useRef(true);
+  const tgActiveDialogRef = useRef<string | null>(null);
+  useEffect(() => {
+    const req = () => {
+      try { if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission(); } catch { }
+    };
+    window.addEventListener('click', req, { once: true });
+    return () => window.removeEventListener('click', req);
+  }, []);
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    let timer: any;
+    const tick = async () => { try {
+      const h = { 'X-Auth-Token': token };
+      const s = await fetch('/api/telegram-client/session', { headers: h });
+      if (!s.ok) return;
+      const sj = await s.json().catch(() => null);
+      if (!sj || !sj.loggedIn) return;
+      const r = await fetch('/api/telegram-client/dialogs', { headers: h });
+      if (!r.ok) return;
+      const list = await r.json();
+      const total = (list as any[]).reduce((a: number, d: any) => a + (d.unread || 0), 0);
+      setTgUnread(total);
+      if (!tgFirstPollRef.current) {
+        const bg = document.hidden || !document.hasFocus();
+        for (const d of list as any[]) {
+          const prev = tgPrevUnreadRef.current[d.id] || 0;
+          if ((d.unread || 0) > prev && d.lastMessage && (bg || d.id !== tgActiveDialogRef.current)) {
+            try {
+              if ('Notification' in window && Notification.permission === 'granted') {
+                const n = new Notification(d.name, { body: String(d.lastMessage).slice(0, 140) });
+                n.onclick = () => { try { window.focus(); } catch { } };
+                setTimeout(() => { try { n.close(); } catch { } }, 8000);
+              }
+            } catch { }
+          }
+        }
+      }
+      tgFirstPollRef.current = false;
+      tgPrevUnreadRef.current = Object.fromEntries((list as any[]).map((d: any) => [d.id, d.unread || 0]));
+    } catch { } };
+    tick();
+    timer = setInterval(tick, 25000);
+    return () => clearInterval(timer);
+  }, []);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [chatFiles, setChatFiles] = useState<any[] | null>(null);
@@ -704,7 +751,7 @@ export function Chat() {
               </div>
               )}
               {tgChatOpen ? (
-                <TelegramClient onClose={() => setTgChatOpen(false)} onUnread={setTgUnread} />
+                <TelegramClient onClose={() => setTgChatOpen(false)} onUnread={setTgUnread} onActiveDialog={(id) => { tgActiveDialogRef.current = id; }} />
               ) : (
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <ChatRoom key={selected.id + ':' + (selected.members.find(m => m.user.id === user?.id)?.clearedAt || '')} chat={selected} wallpaper isStaff={meStaff} onlineIds={onlineIds} onChatEvent={handleRoomEvent} onUserClick={setUserInfo} onTypingChange={handleTypingChange} />

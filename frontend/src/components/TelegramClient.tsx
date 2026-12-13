@@ -74,7 +74,7 @@ const Avatar = ({ name, photoUrl, size = 40 }: { name: string; photoUrl?: string
   );
 };
 
-export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onUnread?: (n: number) => void }) {
+export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose: () => void; onUnread?: (n: number) => void; onActiveDialog?: (id: string | null) => void }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -93,7 +93,7 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
   const [dialogs, setDialogs] = useState<Dialog[]>([]);
   const [active, setActive] = useState<Dialog | null>(null);
   const [notifState, setNotifState] = useState<string>(() => ('Notification' in window ? Notification.permission : 'unsupported'));
-  useEffect(() => { activeRef.current = active; }, [active]);
+  useEffect(() => { onActiveDialog?.(active?.id ?? null); }, [active, onActiveDialog]);
   const [messages, setMessages] = useState<TgMessage[]>([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -106,9 +106,6 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
   }, []);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const prevUnreadRef = useRef<Record<string, number>>({});
-  const firstLoadRef = useRef(true);
-  const activeRef = useRef<Dialog | null>(null);
   useEffect(() => {
     const req = () => {
       try { if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission(); } catch { }
@@ -122,15 +119,6 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
       setDialogs(list);
       onUnread?.(list.reduce((s, d) => s + (d.unread || 0), 0));
       // уведомления: не при первой загрузке, только когда окно в фоне или без фокуса
-      const tgBg = document.hidden || !document.hasFocus();
-      if (!firstLoadRef.current && (tgBg || true)) {
-        for (const d of list) {
-          const prev = prevUnreadRef.current[d.id] || 0;
-          if ((d.unread || 0) > prev && d.lastMessage && (tgBg || d.id !== activeRef.current?.id)) tgNotify(d.name, d.lastMessage);
-        }
-      }
-      firstLoadRef.current = false;
-      for (const d of list) prevUnreadRef.current[d.id] = d.unread || 0;
     } catch { /* фоновая подгрузка */ }
   }, [onUnread]);
 
