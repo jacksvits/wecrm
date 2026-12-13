@@ -92,6 +92,8 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
   // переписка
   const [dialogs, setDialogs] = useState<Dialog[]>([]);
   const [active, setActive] = useState<Dialog | null>(null);
+  const [notifState, setNotifState] = useState<string>(() => ('Notification' in window ? Notification.permission : 'unsupported'));
+  useEffect(() => { activeRef.current = active; }, [active]);
   const [messages, setMessages] = useState<TgMessage[]>([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -106,6 +108,7 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
 
   const prevUnreadRef = useRef<Record<string, number>>({});
   const firstLoadRef = useRef(true);
+  const activeRef = useRef<Dialog | null>(null);
   useEffect(() => {
     const req = () => {
       try { if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission(); } catch { }
@@ -119,10 +122,11 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
       setDialogs(list);
       onUnread?.(list.reduce((s, d) => s + (d.unread || 0), 0));
       // уведомления: не при первой загрузке, только когда окно в фоне или без фокуса
-      if (!firstLoadRef.current && (document.hidden || !document.hasFocus())) {
+      const tgBg = document.hidden || !document.hasFocus();
+      if (!firstLoadRef.current && (tgBg || true)) {
         for (const d of list) {
           const prev = prevUnreadRef.current[d.id] || 0;
-          if ((d.unread || 0) > prev && d.lastMessage) tgNotify(d.name, d.lastMessage);
+          if ((d.unread || 0) > prev && d.lastMessage && (tgBg || d.id !== activeRef.current?.id)) tgNotify(d.name, d.lastMessage);
         }
       }
       firstLoadRef.current = false;
@@ -288,6 +292,8 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
             <button onClick={logout} title='Выйти из Telegram (отвязать аккаунт)' style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 12 }}>Выйти</button>
+            <button onClick={async () => { try { const p = await Notification.requestPermission(); setNotifState(p); if (p !== 'granted') alert(p === 'denied' ? 'Уведомления запрещены браузером. Разрешите их в настройках сайта.' : 'Разрешение не выдано'); } catch { } }} title='Уведомления о новых сообщениях' aria-label='Уведомления'
+              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: '0 2px' }}>{notifState === 'granted' ? '🔔' : '🔕'}</button>
             <button onClick={onClose} title='Закрыть Telegram Web' aria-label='Закрыть'
               style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 20, lineHeight: 1, padding: '0 2px' }}>×</button>
           </div>
