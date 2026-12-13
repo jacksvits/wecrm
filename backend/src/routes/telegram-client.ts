@@ -10,7 +10,7 @@ import { z } from 'zod';
 import multer from 'multer';
 import fs from 'fs';
 import { prisma } from '../lib/prisma.js';
-import { authMiddleware, roleGate, AuthRequest } from '../middleware/auth.js';
+import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 
 const router = Router();
 
