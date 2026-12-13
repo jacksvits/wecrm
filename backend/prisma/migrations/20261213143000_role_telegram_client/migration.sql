@@ -1,1 +1,1 @@
-ALTER TABLE "Role" ADD COLUMN "can_access_telegram_client" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "roles" ADD COLUMN IF NOT EXISTS "can_access_telegram_client" BOOLEAN NOT NULL DEFAULT true;
