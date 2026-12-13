@@ -172,13 +172,23 @@ router.post('/verify', authMiddleware, async (req: AuthRequest, res) => {
       try {
         // CONNECT-туннель через прокси может разорваться между шагами логина — переподключаемся
         if (!p.client.connected) await p.client.connect();
+        let flood: any = null;
         await p.client.start({
           phoneNumber: p.phone,
           phoneCode: async () => data.code,
           password: password ? async () => password : undefined,
           phoneCodeHash: data.phoneCodeHash,
-          onError: (err: any) => console.log('[Telegram Client] start onError:', err?.errorMessage || String(err)),
+          onError: (err: any) => {
+            console.log('[Telegram Client] start onError:', err?.errorMessage || String(err));
+            const msg = err?.errorMessage || String(err);
+            if (msg.startsWith('FLOOD_WAIT')) flood = err;
+            return !!flood; // true = прекратить ретраи teleproto
+          },
         });
+        if (flood) {
+          const sec = Number(String(flood.errorMessage || '').replace('FLOOD_WAIT_', '')) || 300;
+          throw new HttpError(`Слишком много попыток входа. Подождите ${Math.ceil(sec / 60)} минут и повторите.`, 429);
+        }
         lastErr = null;
         break;
       } catch (err: any) {
