@@ -11,6 +11,7 @@ import multer from 'multer';
 import fs from 'fs';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { ensureTelegramListener, stopTelegramListener } from '../lib/telegram-listener.js';
 
 const router = Router();
 
@@ -232,6 +233,7 @@ router.post('/verify', authMiddleware, roleGate, async (req: AuthRequest, res) =
       },
     });
     clients.set(req.user!.id, p.client);
+    void ensureTelegramListener(req.user!.id).catch(() => { /* слушатель поднимется позже */ });
     pending.delete(req.user!.id);
     res.json({
       loggedIn: true,
@@ -248,6 +250,7 @@ router.delete('/session', authMiddleware, roleGate, async (req: AuthRequest, res
       try { await cached.disconnect(); } catch { /* игнор */ }
       clients.delete(req.user!.id);
     }
+    void stopTelegramListener(req.user!.id);
     await prisma.telegramClientSession.deleteMany({ where: { userId: req.user!.id } });
     res.json({ loggedIn: false });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
