@@ -150,7 +150,7 @@ router.post('/login', authMiddleware, async (req: AuthRequest, res) => {
     });
     await client.connect();
     const result = await client.sendCode({ apiId: settings.apiId, apiHash: settings.apiHash }, phone);
-    pending.set(req.user!.id, { client, phone });
+    pending.set(req.user!.id, { client, phone, phoneCodeHash: result.phoneCodeHash });
     res.json({ phoneCodeHash: result.phoneCodeHash, phone });
   } catch (err: any) { handleErr(res, err); }
 });
@@ -173,9 +173,9 @@ router.post('/verify', authMiddleware, async (req: AuthRequest, res) => {
     try {
       if (!p.client.connected) await p.client.connect();
       result = await p.client.invoke(new Api.auth.SignIn({
-        phone_number: p.phone,
-        phone_code: data.code,
-        phone_code_hash: p.phoneCodeHash,
+        phoneNumber: p.phone,
+        phoneCode: data.code,
+        phoneCodeHash: p.phoneCodeHash,
       }));
     } catch (err: any) {
       const msg = err?.errorMessage || String(err?.message || err);
