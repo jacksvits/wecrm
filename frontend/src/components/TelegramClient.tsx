@@ -7,7 +7,7 @@ import { useState, useEffect, useRef, useCallback, type CSSProperties } from 're
 
 const getToken = () => localStorage.getItem('token');
 // <img>/<a> не шлют X-Auth-Token — authMiddleware принимает токен и через ?token=
-const withToken = (url?: string | null) => (url && getToken() ? `${url}${url.includes('?') ? '&' : '?'}token=${getToken()}` : url);
+const withToken = (url?: string | null): string | undefined => (url && getToken() ? `${url}${url.includes('?') ? '&' : '?'}token=${getToken()}` : undefined);
 const authHeaders = (): Record<string, string> => (getToken() ? { 'X-Auth-Token': getToken()! } : {});
 
 async function api(path: string, options?: RequestInit) {
@@ -282,7 +282,7 @@ export function TelegramClient({ onClose, onUnread }: { onClose: () => void; onU
             <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               {messages.map(m => (
                 <div key={m.id} style={{ display: 'flex', justifyContent: m.out ? 'flex-end' : 'flex-start' }}>
-                  <div style={{ maxWidth: isMobile ? '85%' : '70%', padding: '8px 12px', borderRadius: 12, background: m.out ? 'var(--accent-color)' : '#e9edf2', color: m.out ? '#fff' : 'var(--text-primary)', border: m.out ? '1px solid transparent' : '1px solid rgba(0,0,0,0.06)', fontSize: isMobile ? 16 : 14, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxWidth: isMobile ? '85%' : '70%' }}>
+                  <div style={{ maxWidth: isMobile ? '85%' : '70%', padding: '8px 12px', borderRadius: 12, background: m.out ? 'var(--accent-color)' : '#e9edf2', color: m.out ? '#fff' : 'var(--text-primary)', border: m.out ? '1px solid transparent' : '1px solid rgba(0,0,0,0.06)', fontSize: isMobile ? 16 : 14, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     {m.mediaType === 'photo' && <img src={withToken(m.mediaUrl)} alt='' style={{ maxWidth: '100%', borderRadius: 8, display: 'block', marginBottom: m.text ? 6 : 0 }} />}
                     {m.mediaType && m.mediaType !== 'photo' && <a href={withToken(m.mediaUrl)} target='_blank' rel='noreferrer' style={{ color: 'inherit', display: 'block', marginBottom: m.text ? 6 : 0 }}>[вложение]</a>}
                     {m.text}
