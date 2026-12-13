@@ -27,6 +27,12 @@ async function api(path: string, options?: RequestInit) {
   };
   const res = await fetch(`/api/telegram-client${path}`, { ...options, headers });
   if (!res.ok) {
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      const e: any = new Error('Сервер обновляется или недоступен. Повторите через минуту.');
+      e.status = res.status;
+      throw e;
+    }
     const err = await res.json().catch(() => ({}));
     const e: any = new Error(err.error || `HTTP ${res.status}`);
     e.status = res.status;
