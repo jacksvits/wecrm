@@ -33,6 +33,19 @@ interface TgMessage { id: number; text: string; out: boolean; date: number | nul
 const formatTime = (ts?: number | null) => {
   if (!ts) return '';
   const d = new Date(ts * 1000);
+  const now = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  if (d.toDateString() === now.toDateString()) return `${hh}:${mi}`;
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (d.toDateString() === yest.toDateString()) return `Вчера ${hh}:${mi}`;
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()} ${hh}:${mi}`;
+};
+
+const formatTimeLegacy = (ts?: number | null) => {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
   const today = new Date();
   const sameDay = d.toDateString() === today.toDateString();
   const hh = String(d.getHours()).padStart(2, '0');

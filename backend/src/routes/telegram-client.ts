@@ -271,7 +271,7 @@ router.get('/dialogs', authMiddleware, roleGate, async (req: AuthRequest, res) =
         username: entity.username || null,
         unread: d.unreadCount || 0,
         lastMessage: last.text || last.caption || (last.media ? '[вложение]' : ''),
-        date: last.date ? Math.floor(new Date(last.date).getTime() / 1000) : null,
+        date: toTs(last.date),
         readOutboxMaxId: d.readOutboxMaxId ?? 0,
         photoUrl: entity.photo ? `/api/telegram-client/dialog-photo/${d.id?.toString()}` : null,
       });
@@ -279,6 +279,14 @@ router.get('/dialogs', authMiddleware, roleGate, async (req: AuthRequest, res) =
     res.json(items);
   } catch (err: any) { handleErr(res, err); }
 });
+
+function toTs(v: any): number | null {
+  if (!v) return null;
+  if (v instanceof Date) return Math.floor(v.getTime() / 1000);
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n > 1e12 ? Math.floor(n / 1000) : n; // ms -> s
+}
 
 function mediaTypeOf(media: any): string | null {
   if (!media) return null;
@@ -299,7 +307,7 @@ router.get('/dialogs/:id/messages', authMiddleware, roleGate, async (req: AuthRe
         id: m.id,
         text: (m as any).text || (m as any).caption || '',
         out: !!(m as any).out,
-        date: m.date ? Math.floor(new Date(m.date).getTime() / 1000) : null,
+        date: toTs(m.date),
         mediaType,
         mediaUrl: mediaType ? `/api/telegram-client/media/${req.params.id}/${m.id}` : null,
       });
