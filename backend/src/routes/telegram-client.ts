@@ -167,20 +167,29 @@ router.post('/verify', authMiddleware, async (req: AuthRequest, res) => {
     const p = pending.get(req.user!.id);
     if (!p) throw new HttpError('Сначала запросите код (POST /login)', 400);
     let password = data.password;
-    try {
-      await p.client.start({
-        phoneNumber: p.phone,
-        phoneCode: async () => data.code,
-        password: password ? async () => password : undefined,
-        phoneCodeHash: data.phoneCodeHash,
-        onError: (err: any) => console.log('[Telegram Client] start onError:', err?.errorMessage || String(err)),
-      });
-    } catch (err: any) {
-      if (err?.errorMessage === 'SESSION_PASSWORD_NEEDED' && !password) {
-        throw new HttpError('NEED_PASSWORD', 401);
+    let lastErr: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        // CONNECT-туннель через прокси может разорваться между шагами логина — переподключаемся
+        if (!p.client.connected) await p.client.connect();
+        await p.client.start({
+          phoneNumber: p.phone,
+          phoneCode: async () => data.code,
+          password: password ? async () => password : undefined,
+          phoneCodeHash: data.phoneCodeHash,
+          onError: (err: any) => console.log('[Telegram Client] start onError:', err?.errorMessage || String(err)),
+        });
+        lastErr = null;
+        break;
+      } catch (err: any) {
+        lastErr = err;
+        const needPass = err?.errorMessage === 'SESSION_PASSWORD_NEEDED';
+        if (needPass && !password) throw new HttpError('NEED_PASSWORD', 401);
+        if (needPass && password) throw new HttpError('Неверный пароль 2FA', 400);
+        await new Promise(r => setTimeout(r, 1500));
       }
-      throw new HttpError(err?.errorMessage || err?.message || 'Ошибка входа', 400);
     }
+    if (lastErr) throw new HttpError(lastErr?.errorMessage || lastErr?.message || 'Ошибка входа', 400);
     const sessionString: string = p.client.session.save();
     const me: any = await p.client.getMe();
     const session = await prisma.telegramClientSession.upsert({
