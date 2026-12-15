@@ -423,11 +423,18 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
       .sort((a: any, b: any) => Number(a.price) - Number(b.price));
     const flaggedPrices = visiblePrices.filter((x: any) => x.priceType?.forVitrine);
     let price = (flaggedPrices.length ? flaggedPrices : visiblePrices)[0] as any;
-    // Вариативная группа: на карточке — минимальная цена среди вариантов с пометкой «от»
-    if ((p as any).variantMinPrice != null && ((p as any).variants || []).length > 1) {
-      price = { ...(price || {}), price: (p as any).variantMinPrice, priceFrom: true };
+    const pVariants: any[] = (p as any).variants || [];
+    // Вариативная группа: минимальная цена среди вариантов В НАЛИЧИИ (если все на нуле — среди всех) с пометкой «от»
+    if ((p as any).variantMinPrice != null && pVariants.length > 1) {
+      const pricedInStock = pVariants.filter(v => typeof v.price === 'number' && Number(v.stockTotal) > 0);
+      const pool = pricedInStock.length ? pricedInStock : pVariants.filter(v => typeof v.price === 'number');
+      const minP = pool.length ? Math.min(...pool.map(v => v.price)) : (p as any).variantMinPrice;
+      price = { ...(price || {}), price: minP, priceFrom: true };
     }
-    const inStock = (p.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
+    // Доступность группы — по сумме остатков всех вариантов (главная карточка может быть на нуле)
+    const inStock = pVariants.length
+      ? pVariants.reduce((s, v) => s + (Number(v.stockTotal) || 0), 0)
+      : (p.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
     // Товар без фото показываем с изображением по умолчанию из настроек дизайна
     return { product: p, price, inStock, image: ((p.images || [])[0] || (defaultProductImage ? { url: defaultProductImage } : undefined)) as any };
   }), [products, defaultProductImage]);
@@ -1271,7 +1278,11 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         // Вариативная группа: выбранный вариант переопределяет карточку целиком
         const dVariants: any[] = (d as any).variants || [];
         const dVariant = dVariants.length
-          ? (detailsVariant && dVariants.find((v: any) => v.id === detailsVariant.id)) || dVariants.find((v: any) => v.id === d.id) || dVariants[0]
+          ? (detailsVariant && dVariants.find((v: any) => v.id === detailsVariant.id)) || (() => {
+            // Дефолт: главная карточка, если в наличии; иначе первый вариант с остатком
+            const main = dVariants.find((v: any) => v.id === d.id) || dVariants[0];
+            return Number(main.stockTotal) > 0 ? main : (dVariants.find((v: any) => Number(v.stockTotal) > 0) || main);
+          })()
           : null;
         const dSrc: any = dVariant || d;
         const dImages = ((dSrc.images || []).length ? dSrc.images : d.images) || [];
