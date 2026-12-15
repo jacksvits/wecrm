@@ -1546,6 +1546,8 @@ CREATE TABLE public.variant_groups (
     id text NOT NULL,
     name text,
     key_field text NOT NULL,
+    key_fields text,
+    key_fields text,
     main_product_id text,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
@@ -6870,3 +6872,4 @@ ALTER TABLE ONLY public.products
     ADD CONSTRAINT products_variant_group_id_fkey FOREIGN KEY (variant_group_id) REFERENCES public.variant_groups(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 INSERT INTO public._prisma_migrations VALUES ('331a76f8-ba9f-4d66-b170-fa8fd0d9ed43', 'cdd970af206e5b99f4a82c3b6ce0bace51183b6648cf1ba69314adcf033f9cb4', '2026-12-15 01:00:00+00', '20261215010000_product_variant_groups', NULL, NULL, '2026-12-15 01:00:00+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('10a92fb5-dea5-4114-8e55-96cdce3307fb', '73d01acd23379f77adf6f2a0263824a5eeb85213aa0e3d92974c5c5c28186dba', '2026-12-15 12:00:00+00', '20261215120000_variant_group_multi_fields', NULL, NULL, '2026-12-15 12:00:00+00', 1);

@@ -60,7 +60,6 @@ function normalizeTags(input: unknown): string[] {
   return out;
 }
 
-
 /**
  * Аналоги: для карточек из группы подставляет остатки держателя группы —
  * снаружи у всех карточек группы единое количество («главной» карточки нет,
@@ -99,6 +98,22 @@ const VARIANT_KEY_FIELDS: Record<string, { label: string; format: (p: any) => st
 };
 const variantValueOf = (p: any, keyField: string) => (VARIANT_KEY_FIELDS[keyField] || VARIANT_KEY_FIELDS.width).format(p);
 const variantKeyLabel = (keyField: string) => (VARIANT_KEY_FIELDS[keyField] || VARIANT_KEY_FIELDS.width).label;
+
+/** Поля объединения группы (мультипараметр): JSON-массив в keyFields или одно keyField. */
+const groupKeyFields = (g: any): string[] => {
+  try {
+    const arr = g?.keyFields ? JSON.parse(String(g.keyFields)) : null;
+    if (Array.isArray(arr) && arr.length) {
+      const ok = arr.map(String).filter((f: string) => !!VARIANT_KEY_FIELDS[f]);
+      if (ok.length) return ok;
+    }
+  } catch { /* ignore */ }
+  return [VARIANT_KEY_FIELDS[g?.keyField] ? g.keyField : 'width'];
+};
+/** Значения варианта по всем полям группы. */
+const variantValuesOf = (p: any, fields: string[]) => fields.map((f) => variantValueOf(p, f));
+/** Подписи полей группы для UI. */
+const variantFieldsMeta = (fields: string[]) => fields.map((f) => ({ key: f, label: variantKeyLabel(f) }));
 
 /**
  * Витрина + вариативные группы:
@@ -145,14 +160,17 @@ const attachVariantGroups = async (products: any[], flaggedVitrineIds: Set<strin
     const groupMembers = membersByGroup.get(gid) || [];
     const mainId = group.mainProductId || groupMembers[0]?.id;
     if (p.id !== mainId) continue; // не главную карточку группы на витрине не показываем
+    const gFields = groupKeyFields(group);
     const variants = groupMembers.map((m: any) => {
       const stockTotal = (m.stocks || []).reduce((s: number, st: any) => s + Math.max((st.quantity || 0) - (st.reserved || 0), 0), 0);
       const price = pickPrice(m);
+      const vals = variantValuesOf(m, gFields);
       return {
         // Полная карточка варианта: модалка витрины переключается на неё целиком (фото, цены, склады, описание)
         ...m,
         prices: (m.prices || []).map((pr: any) => ({ ...pr, priceType: { ...pr.priceType, forVitrine: flaggedVitrineIds.has(pr.priceTypeId), forCashless: cashlessIds.has(pr.priceTypeId) } })),
-        value: variantValueOf(m, group.keyField),
+        values: vals,
+        value: vals.join(' · '),
         price: price?.price ?? null,
         priceTypeLabel: price?.label ?? null,
         stockTotal,
@@ -162,7 +180,8 @@ const attachVariantGroups = async (products: any[], flaggedVitrineIds: Set<strin
     result.push({
       ...p,
       variants,
-      variantKeyLabel: variantKeyLabel(group.keyField),
+      variantKeyLabel: gFields.map(variantKeyLabel).join(' + '),
+      variantFields: variantFieldsMeta(gFields),
       variantMinPrice: prices.length ? Math.min(...prices) : null,
     });
   }
@@ -284,7 +303,6 @@ router.get('/meta/map-config', async (_req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-
 
 router.use(authMiddleware);
 
@@ -895,7 +913,6 @@ router.get('/meta/stats/top', async (req, res) => {
   }
 });
 
-
 /* ============ ВКонтакте: импорт и синхронизация ============ */
 
 /**
@@ -1490,15 +1507,18 @@ router.get('/variants/groups/for/:productId', async (req, res) => {
       include: { products: { where: { isActive: true }, include: { stocks: true }, orderBy: { name: 'asc' } } },
     });
     if (!group) return res.json(null);
+    const gFields = groupKeyFields(group);
     res.json({
       id: group.id,
       name: group.name,
       keyField: group.keyField,
-      keyLabel: variantKeyLabel(group.keyField),
+      keyFields: gFields,
+      keyLabel: gFields.map(variantKeyLabel).join(' + '),
       mainProductId: group.mainProductId,
       products: group.products.map((m: any) => ({
         id: m.id, name: m.name, sku: m.sku, article: m.article,
-        variantValue: variantValueOf(m, group.keyField),
+        variantValues: variantValuesOf(m, gFields),
+        variantValue: variantValuesOf(m, gFields).join(' · '),
         stockTotal: (m.stocks || []).reduce((s: number, st: any) => s + Math.max((st.quantity || 0) - (st.reserved || 0), 0), 0),
         unit: m.unit, division: m.division, onVitrine: m.onVitrine,
       })),
@@ -1513,7 +1533,13 @@ router.get('/variants/groups/for/:productId', async (req, res) => {
 router.post('/variants/groups', async (req, res) => {
   try {
     const { keyField, productIds, mainProductId, name } = req.body || {};
-    if (!VARIANT_KEY_FIELDS[String(keyField)]) return res.status(400).json({ error: 'Недопустимое поле объединения' });
+    let keyFields: string[] = [];
+    if (Array.isArray((req.body || {}).keyFields)) {
+      keyFields = [...new Set((req.body.keyFields as any[]).map(String).filter((f: string) => !!VARIANT_KEY_FIELDS[f]))];
+    } else if (VARIANT_KEY_FIELDS[String(keyField)]) {
+      keyFields = [String(keyField)];
+    }
+    if (!keyFields.length || keyFields.length > 4) return res.status(400).json({ error: 'Выберите от 1 до 4 полей объединения' });
     const ids = Array.from(new Set((Array.isArray(productIds) ? productIds : []).map(String))).filter(Boolean);
     if (ids.length < 2) return res.status(400).json({ error: 'В группе должно быть минимум 2 товара' });
     const products = await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, variantGroupId: true, division: true } });
@@ -1522,8 +1548,17 @@ router.post('/variants/groups', async (req, res) => {
     if (new Set(products.map(p => p.division || 'sale')).size > 1) return res.status(400).json({ error: 'Нельзя объединять товары разных контуров' });
     const main = mainProductId && ids.includes(mainProductId) ? String(mainProductId) : ids[0];
     const group = await prisma.variantGroup.create({
-      data: { keyField: String(keyField), name: name ? String(name).slice(0, 200) : null, mainProductId: main },
+      data: { keyField: keyFields[0], keyFields: keyFields.length > 1 ? JSON.stringify(keyFields) : null, name: name ? String(name).slice(0, 200) : null, mainProductId: main },
     });
+    // Дубли комбинаций значений внутри группы запрещены
+    const full = await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, width: true, height: true, depth: true, weight: true, brand: true, unit: true, sku: true } });
+    const seen = new Map<string, string>();
+    for (const m of full) {
+      const combo = variantValuesOf(m, keyFields).join(' · ');
+      const prev = seen.get(combo);
+      if (prev) return res.status(400).json({ error: `Комбинация «${combo}» повторяется у карточек «${prev}» и «${m.name}»` });
+      seen.set(combo, m.name);
+    }
     await prisma.product.updateMany({ where: { id: { in: ids } }, data: { variantGroupId: group.id } });
     res.status(201).json({ id: group.id });
   } catch (err: any) {
@@ -1538,9 +1573,15 @@ router.patch('/variants/groups/:id', async (req, res) => {
     const group = await prisma.variantGroup.findUnique({ where: { id: req.params.id }, include: { products: { select: { id: true } } } });
     if (!group) return res.status(404).json({ error: 'Группа не найдена' });
     const data: any = {};
-    if (req.body.keyField !== undefined) {
+    if (Array.isArray(req.body.keyFields)) {
+      const kf = [...new Set((req.body.keyFields as any[]).map(String).filter((f: string) => !!VARIANT_KEY_FIELDS[f]))];
+      if (!kf.length || kf.length > 4) return res.status(400).json({ error: 'Выберите от 1 до 4 полей объединения' });
+      data.keyField = kf[0];
+      data.keyFields = kf.length > 1 ? JSON.stringify(kf) : null;
+    } else if (req.body.keyField !== undefined) {
       if (!VARIANT_KEY_FIELDS[String(req.body.keyField)]) return res.status(400).json({ error: 'Недопустимое поле объединения' });
       data.keyField = String(req.body.keyField);
+      data.keyFields = null;
     }
     if (req.body.mainProductId !== undefined) {
       if (!group.products.some(p => p.id === String(req.body.mainProductId))) {
@@ -1587,6 +1628,16 @@ router.post('/variants/groups/:id/members', async (req, res) => {
     }
     const gdiv = group.products[0]?.division || 'sale';
     if (products.some(p => (p.division || 'sale') !== gdiv)) return res.status(400).json({ error: 'Нельзя объединять товары разных контуров' });
+    // Дубли комбинаций значений внутри группы запрещены
+    const gFields = groupKeyFields(group);
+    const all = await prisma.product.findMany({ where: { OR: [{ variantGroupId: group.id }, { id: { in: ids } }] }, select: { id: true, name: true, width: true, height: true, depth: true, weight: true, brand: true, unit: true, sku: true } });
+    const seen = new Map<string, string>();
+    for (const m of all) {
+      const combo = variantValuesOf(m, gFields).join(' · ');
+      const prev = seen.get(combo);
+      if (prev) return res.status(400).json({ error: `Комбинация «${combo}» повторяется у карточек «${prev}» и «${m.name}»` });
+      seen.set(combo, m.name);
+    }
     await prisma.product.updateMany({ where: { id: { in: ids } }, data: { variantGroupId: group.id } });
     res.json({ ok: true });
   } catch (err: any) {
@@ -1957,7 +2008,6 @@ router.post('/bulk-category', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-
 
 /* ============ Изображения ============ */
 
@@ -2738,7 +2788,7 @@ router.post('/import-xls/preview', async (req, res) => {
 router.post('/import-xls/apply', async (req, res) => {
   try {
     const user = (req as any).user;
-    const { priceTypeId, updates, creates, createCategoryId, variantKeyField } = req.body || {};
+    const { priceTypeId, updates, creates, createCategoryId, variantKeyField, variantKeyFields: variantKeyFieldsBody } = req.body || {};
     const priceType = await prisma.priceType.findUnique({ where: { id: priceTypeId } });
     if (!priceType) return res.status(400).json({ error: 'Вид цены не найден' });
     if (priceType.kind === 'dependent') return res.status(400).json({ error: 'Зависимый вид цен вычисляется автоматически — импорт в него недоступен. Импортируйте в базовый вид цен.' });
@@ -2754,7 +2804,11 @@ router.post('/import-xls/apply', async (req, res) => {
     }
 
     // Вариативные группы из файла (опционально): u.variantGroupName / c.variantGroupName
-    const vKeyField = VARIANT_KEY_FIELDS[String(variantKeyField)] ? String(variantKeyField) : 'width';
+    const vKeyFields: string[] = Array.isArray(variantKeyFieldsBody)
+      ? [...new Set((variantKeyFieldsBody as any[]).map(String).filter((f: string) => !!VARIANT_KEY_FIELDS[f]))].slice(0, 4)
+      : [];
+    const vKeyField = vKeyFields[0] || (VARIANT_KEY_FIELDS[String(variantKeyField)] ? String(variantKeyField) : 'width');
+    const vKeyFieldsJson = vKeyFields.length > 1 ? JSON.stringify(vKeyFields) : null;
     const variantGroupsCache = new Map<string, string>();
     const attachToVariantGroup = async (productId: string, groupName?: any) => {
       const gname = String(groupName ?? '').trim().slice(0, 200);
@@ -2764,7 +2818,7 @@ router.post('/import-xls/apply', async (req, res) => {
         const existing = await prisma.variantGroup.findFirst({ where: { name: gname } });
         if (existing) gid = existing.id;
         else {
-          const g = await prisma.variantGroup.create({ data: { name: gname, keyField: vKeyField, mainProductId: productId } });
+          const g = await prisma.variantGroup.create({ data: { name: gname, keyField: vKeyField, keyFields: vKeyFieldsJson, mainProductId: productId } });
           gid = g.id;
         }
         variantGroupsCache.set(gname, gid);

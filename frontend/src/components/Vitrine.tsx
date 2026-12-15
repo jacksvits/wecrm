@@ -512,7 +512,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   const availableVariantValues = useMemo(() => {
     const counts = new Map<string, number>();
     for (const c of baseCards) {
-      for (const v of ((c.product as any).variants || [])) counts.set(v.value, (counts.get(v.value) || 0) + 1);
+      for (const v of ((c.product as any).variants || [])) for (const val of (Array.isArray(v.values) && v.values.length ? v.values : [v.value])) counts.set(val, (counts.get(val) || 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ru', { numeric: true }));
   }, [baseCards]);
@@ -530,7 +530,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     }
     if (activeVariantValue) {
       // Фильтр по варианту: остаются группы, где есть карточка с таким значением
-      list = list.filter((c) => (((c.product as any).variants) || []).some((v: any) => v.value === activeVariantValue));
+      list = list.filter((c) => (((c.product as any).variants) || []).some((v: any) => (Array.isArray(v.values) && v.values.length ? v.values : [v.value]).includes(activeVariantValue)));
     }
     if (sort === 'name-asc' || sort === 'name-desc') {
       list = [...list].sort((a, b) => {
@@ -1344,32 +1344,56 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                       ))}
                     </div>
                   )}
-                  {dVariants.length > 0 && (
-                    <div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
-                        {(d as any).variantKeyLabel || 'Вариант'}
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {dVariants.map((v: any) => {
-                          const active = (dVariant?.id || d.id) === v.id;
-                          const out = Number(v.stockTotal) <= 0;
+                  {dVariants.length > 0 && (() => {
+                    const dims: { key: string; label: string }[] = (d as any).variantFields?.length
+                      ? (d as any).variantFields
+                      : [{ key: 'value', label: (d as any).variantKeyLabel || 'Вариант' }];
+                    const valuesOf = (v: any): string[] => (Array.isArray(v.values) && v.values.length ? v.values : [v.value]);
+                    const cur = valuesOf(dVariant || d);
+                    const pickDim = (fi: number, opt: string) => {
+                      const target =
+                        dVariants.find((v: any) => valuesOf(v).every((val: string, i: number) => (i === fi ? val === opt : val === cur[i]))) ||
+                        dVariants.find((v: any) => valuesOf(v)[fi] === opt);
+                      if (target) setDetailsVariant(target);
+                    };
+                    return (
+                      <div style={{ display: 'grid', gap: 10 }}>
+                        {dims.map((f: any, fi: number) => {
+                          const opts = [...new Set(dVariants.map((v: any) => valuesOf(v)[fi] ?? ''))].filter(Boolean) as string[];
+                          if (!opts.length) return null;
                           return (
-                            <button key={v.id} type="button" onClick={() => setDetailsVariant(v)}
-                              title={out ? 'Нет в наличии' : `В наличии: ${fmtQty(v.stockTotal)} ${v.unit}`}
-                              style={{
-                                padding: '6px 12px', borderRadius: 10, fontSize: 13, fontWeight: active ? 600 : 500, cursor: 'pointer',
-                                border: active ? '2px solid #007AFF' : '1px solid var(--border-color)',
-                                background: active ? '#007AFF' : 'var(--bg-card)',
-                                color: active ? '#fff' : out ? 'var(--text-muted)' : 'var(--text-primary)',
-                                opacity: out && !active ? 0.65 : 1,
-                              }}>
-                              {v.value}{v.price != null ? ` · ${fmtMoney(v.price)} ₽` : ''}{out ? ' · нет' : ''}
-                            </button>
+                            <div key={f.key + fi}>
+                              <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
+                                {f.label}
+                              </div>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                {opts.map((opt: string) => {
+                                  const active = cur[fi] === opt;
+                                  const target =
+                                    dVariants.find((v: any) => valuesOf(v).every((val: string, i: number) => (i === fi ? val === opt : val === cur[i]))) ||
+                                    dVariants.find((v: any) => valuesOf(v)[fi] === opt);
+                                  const out = !dVariants.some((v: any) => valuesOf(v)[fi] === opt && Number(v.stockTotal) > 0);
+                                  return (
+                                    <button key={opt} type="button" onClick={() => pickDim(fi, opt)}
+                                      title={out ? 'Нет в наличии' : target ? `В наличии: ${fmtQty(target.stockTotal)} ${target.unit}` : ''}
+                                      style={{
+                                        padding: '6px 12px', borderRadius: 10, fontSize: 13, fontWeight: active ? 600 : 500, cursor: 'pointer',
+                                        border: active ? '2px solid #007AFF' : '1px solid var(--border-color)',
+                                        background: active ? '#007AFF' : 'var(--bg-card)',
+                                        color: active ? '#fff' : out ? 'var(--text-muted)' : 'var(--text-primary)',
+                                        opacity: out && !active ? 0.65 : 1,
+                                      }}>
+                                      {opt}{target?.price != null ? ` · ${fmtMoney(target.price)} ₽` : ''}{dims.length === 1 && out ? ' · нет' : ''}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>
                       {dMainPrice

@@ -1635,6 +1635,7 @@ model VariantGroup {
   id            String    @id @default(cuid())
   name          String?
   keyField      String    @map("key_field")
+  keyFields     String?   @map("key_fields")
   mainProductId String?   @unique @map("main_product_id")
   mainProduct   Product?  @relation("VariantMain", fields: [mainProductId], references: [id], onDelete: SetNull)
   products      Product[] @relation("VariantMembers")

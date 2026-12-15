@@ -1990,7 +1990,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
   const [variantInfo, setVariantInfo] = useState<any>(null);
   const [variantBusy, setVariantBusy] = useState(false);
   const [variantErr, setVariantErr] = useState('');
-  const [variantKeyField, setVariantKeyField] = useState('width');
+  const [variantKeyFields, setVariantKeyFields] = useState<string[]>(['width']);
   const [variantFields, setVariantFields] = useState<{ key: string; label: string }[]>([]);
   const [variantQuery, setVariantQuery] = useState('');
   const [variantSel, setVariantSel] = useState('');
@@ -2508,9 +2508,20 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 {!variantInfo && (
-                  <select value={variantKeyField} onChange={e => setVariantKeyField(e.target.value)} style={{ ...inputStyle, width: 'auto' }} title="Поле объединения">
-                    {variantFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
-                  </select>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }} title="Поля объединения — можно выбрать несколько">
+                    {variantFields.map(f => {
+                      const on = variantKeyFields.includes(f.key);
+                      return (
+                        <button key={f.key} type="button"
+                          onClick={() => setVariantKeyFields(prev => on ? prev.filter(k => k !== f.key) : [...prev, f.key])}
+                          style={{
+                            padding: '5px 11px', borderRadius: 9, fontSize: 12, cursor: 'pointer', fontWeight: on ? 600 : 400,
+                            border: on ? '2px solid #007AFF' : '1px solid var(--border-color)',
+                            background: on ? '#007AFF' : 'var(--bg-card)', color: on ? '#fff' : 'var(--text-primary)',
+                          }}>{f.label}</button>
+                      );
+                    })}
+                  </div>
                 )}
                 <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
                   <input value={variantQuery} onChange={e => { setVariantQuery(e.target.value); setVariantSel(''); }} placeholder="Найти карточку по названию или артикулу…" style={{ ...inputStyle, width: '100%' }} />
@@ -2535,10 +2546,10 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
                     catch (e: any) { setVariantErr(e.message || 'Ошибка'); } finally { setVariantBusy(false); }
                   }}>Добавить</button>
                 ) : (
-                  <button type="button" disabled={!variantSel || variantBusy} style={{ ...btnPrimary, opacity: !variantSel || variantBusy ? 0.6 : 1 }} onClick={async () => {
+                  <button type="button" disabled={!variantSel || variantBusy || variantKeyFields.length === 0} style={{ ...btnPrimary, opacity: !variantSel || variantBusy || variantKeyFields.length === 0 ? 0.6 : 1 }} onClick={async () => {
                     setVariantBusy(true); setVariantErr('');
                     try {
-                      await api.products.variantGroupCreate({ keyField: variantKeyField, productIds: [(product as Product).id, variantSel], mainProductId: (product as Product).id });
+                      await api.products.variantGroupCreate({ keyFields: variantKeyFields, productIds: [(product as Product).id, variantSel], mainProductId: (product as Product).id });
                       setVariantSel(''); setVariantQuery(''); await refreshVariants();
                     } catch (e: any) { setVariantErr(e.message || 'Ошибка'); } finally { setVariantBusy(false); }
                   }}>Создать группу</button>
@@ -4141,7 +4152,7 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
   const [colArticle, setColArticle] = useState<number | ''>('');
   const [colPrice, setColPrice] = useState<number | ''>('');
   const [colVariantGroup, setColVariantGroup] = useState<number | ''>('');
-  const [variantKeyField, setVariantKeyField] = useState('width');
+  const [variantKeyFields, setVariantKeyFields] = useState<string[]>(['width']);
   const [variantFields, setVariantFields] = useState<{ key: string; label: string }[]>([]);
   useEffect(() => { api.products.variantFields().then(setVariantFields).catch(() => {}); }, []);
   const [priceTypeId, setPriceTypeId] = useState('');
@@ -4199,7 +4210,7 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
       const groupByRow = colVariantGroup === '' ? null : new Map(rows.map(r => [r.row, cellText(r.cells[colVariantGroup as number]).trim()]));
       const res = await api.products.importXlsApply({
         priceTypeId: effectivePriceTypeId,
-        variantKeyField,
+        variantKeyFields,
         updates: (matched || []).map(m => ({ productId: m.productId, price: m.newPrice, ...(groupByRow ? { variantGroupName: groupByRow.get(m.row) } : {}) })),
         creates: creates.map(c => ({ name: c.name, article: c.article, price: c.price, ...(groupByRow ? { variantGroupName: groupByRow.get(c.row) } : {}) })),
         createCategoryId: creates.length ? createCategoryId : undefined,
@@ -4283,12 +4294,23 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
                   </select>
                 </label>
                 {colVariantGroup !== '' && (
-                  <label style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    Поле объединения
-                    <select value={variantKeyField} onChange={e => setVariantKeyField(e.target.value)} style={{ ...inputStyle, width: 'auto' }}>
-                      {variantFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
-                    </select>
-                  </label>
+                  <div style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    Поля объединения (можно несколько)
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {variantFields.map(f => {
+                        const on = variantKeyFields.includes(f.key);
+                        return (
+                          <button key={f.key} type="button"
+                            onClick={() => setVariantKeyFields(prev => on ? prev.filter(k => k !== f.key) : [...prev, f.key])}
+                            style={{
+                              padding: '5px 11px', borderRadius: 9, fontSize: 12, cursor: 'pointer', fontWeight: on ? 600 : 400,
+                              border: on ? '2px solid #007AFF' : '1px solid var(--border-color)',
+                              background: on ? '#007AFF' : 'var(--bg-card)', color: on ? '#fff' : 'var(--text-primary)',
+                            }}>{f.label}</button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
                 <label style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
                   Подсветка изменений &gt; %
