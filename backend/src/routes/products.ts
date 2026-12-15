@@ -113,7 +113,10 @@ const attachVariantGroups = async (products: any[], flaggedVitrineIds: Set<strin
   const members = await prisma.product.findMany({
     where: { variantGroupId: { in: groupIds }, isActive: true },
     include: {
-      stocks: { where: { warehouse: { isActive: true } } },
+      stocks: {
+        where: { warehouse: { isActive: true } },
+        include: { warehouse: { select: { name: true, address: true, workSchedule: true, phone: true } } },
+      },
       prices: { include: { priceType: { select: { label: true, sortOrder: true } } } },
       images: { orderBy: { sortOrder: 'asc' } },
     },
@@ -146,9 +149,13 @@ const attachVariantGroups = async (products: any[], flaggedVitrineIds: Set<strin
       const stockTotal = (m.stocks || []).reduce((s: number, st: any) => s + Math.max((st.quantity || 0) - (st.reserved || 0), 0), 0);
       const price = pickPrice(m);
       return {
-        id: m.id, value: variantValueOf(m, group.keyField), name: m.name, sku: m.sku,
-        price: price?.price ?? null, priceTypeLabel: price?.label ?? null,
-        stockTotal, unit: m.unit, images: (m.images || []).slice(0, 5),
+        // Полная карточка варианта: модалка витрины переключается на неё целиком (фото, цены, склады, описание)
+        ...m,
+        prices: (m.prices || []).map((pr: any) => ({ ...pr, priceType: { ...pr.priceType, forVitrine: flaggedVitrineIds.has(pr.priceTypeId), forCashless: cashlessIds.has(pr.priceTypeId) } })),
+        value: variantValueOf(m, group.keyField),
+        price: price?.price ?? null,
+        priceTypeLabel: price?.label ?? null,
+        stockTotal,
       };
     });
     const prices = variants.map((v: any) => v.price).filter((x: any) => typeof x === 'number');

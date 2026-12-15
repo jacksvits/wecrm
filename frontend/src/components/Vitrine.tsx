@@ -1268,23 +1268,25 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
 
       {details && (() => {
         const d = details;
-        const dImages = d.images || [];
-        const dImage = dImages[detailsImage] || dImages[0] || (defaultProductImage ? { url: defaultProductImage } : undefined);
-        // На витрине показываем только цены с включённой опцией «на витрине»;
-        // если ни одна не отмечена — показываем все (обратная совместимость)
-        const dPricesFlagged = (d.prices || []).filter((x: any) => x.priceType?.forVitrine);
-        // Нулевая цена = не выводить её у карточки; сначала — самая минимальная цена
-        const dPrices = (dPricesFlagged.length ? dPricesFlagged : (d.prices || []))
-          .filter((x: any) => Number(x.price) > 0)
-          .sort((a: any, b: any) => Number(a.price) - Number(b.price));
-        const dMainPrice = dPrices[0];
-        const dInStock = (d.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
-        // Вариативная группа: выбранный вариант переопределяет цену и остаток карточки
+        // Вариативная группа: выбранный вариант переопределяет карточку целиком
         const dVariants: any[] = (d as any).variants || [];
         const dVariant = dVariants.length
           ? (detailsVariant && dVariants.find((v: any) => v.id === detailsVariant.id)) || dVariants.find((v: any) => v.id === d.id) || dVariants[0]
           : null;
+        const dSrc: any = dVariant || d;
+        const dImages = ((dSrc.images || []).length ? dSrc.images : d.images) || [];
+        const dImage = dImages[detailsImage] || dImages[0] || (defaultProductImage ? { url: defaultProductImage } : undefined);
+        // На витрине показываем только цены с включённой опцией «на витрине»;
+        // если ни одна не отмечена — показываем все (обратная совместимость)
+        const dPricesFlagged = (dSrc.prices || []).filter((x: any) => x.priceType?.forVitrine);
+        // Нулевая цена = не выводить её у карточки; сначала — самая минимальная цена
+        const dPrices = (dPricesFlagged.length ? dPricesFlagged : (dSrc.prices || []))
+          .filter((x: any) => Number(x.price) > 0)
+          .sort((a: any, b: any) => Number(a.price) - Number(b.price));
+        const dMainPrice = dPrices[0];
+        const dInStock = (dSrc.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
         const dEffStock = dVariant ? Number(dVariant.stockTotal) : dInStock;
+        const dDescription = dSrc.description || d.description;
         const dCategory = categories.find((c) => c.id === d.categoryId);
         return (
           <div className="vitrine-details-overlay reserve-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
@@ -1292,7 +1294,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
             <div className="vitrine-details-modal" style={{ background: 'var(--bg-card)', borderRadius: 14, padding: 20, width: '100%', maxWidth: 920, maxHeight: '90vh', overflowY: 'auto', border: '1px solid var(--border-color)' }}
               onClick={(e) => e.stopPropagation()}>
               <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
-                <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3 }}>{d.name}</div>
+                <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3 }}>{dSrc.name}</div>
                 <button type="button" onClick={() => setDetails(null)}
                   style={{ border: 'none', background: 'transparent', fontSize: 15, cursor: 'pointer', color: 'var(--text-muted)', padding: 4, flexShrink: 0 }}>✕</button>
               </div>
@@ -1317,10 +1319,10 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   )}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-                  {(d.sku || d.barcode || dCategory) && (
+                  {(dSrc.sku || dSrc.barcode || dCategory) && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: 'var(--text-muted)' }}>
-                      {d.sku && <div>Артикул: <span style={{ color: 'var(--text-primary)' }}>{d.sku}</span></div>}
-                      {d.barcode && <div>Штрихкод: <span style={{ color: 'var(--text-primary)' }}>{d.barcode}</span></div>}
+                      {dSrc.sku && <div>Артикул: <span style={{ color: 'var(--text-primary)' }}>{dSrc.sku}</span></div>}
+                      {dSrc.barcode && <div>Штрихкод: <span style={{ color: 'var(--text-primary)' }}>{dSrc.barcode}</span></div>}
                       {dCategory && <div>Категория: <span style={{ color: 'var(--text-primary)' }}>{dCategory.name}</span></div>}
                     </div>
                   )}
@@ -1359,11 +1361,11 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   )}
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {dVariant && dVariant.price != null
-                        ? `${fmtMoney(dVariant.price)} ₽`
+                      {dMainPrice
+                        ? `${dMainPrice.priceFrom ? 'от ' : ''}${fmtMoney(dMainPrice.price)} ₽`
                         : dVariants.length > 1 && (d as any).variantMinPrice != null
                           ? `от ${fmtMoney((d as any).variantMinPrice)} ₽`
-                          : dMainPrice ? `${dMainPrice.priceFrom ? 'от ' : ''}${fmtMoney(dMainPrice.price)} ₽` : 'Договорная'}
+                          : 'Договорная'}
                     </span>
                     {d.kind !== 'service' && (
                       <span style={{ fontSize: 13, fontWeight: 500, color: dEffStock > 0 ? '#16a34a' : 'var(--text-muted)' }}>
@@ -1382,9 +1384,9 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                     </div>
                   )}
                   {/* Склады с нулевым доступным остатком не показываем */}
-                  {(d.stocks || []).filter((s: any) => Math.max(Number(s.quantity || 0) - Number(s.reserved || 0), 0) > 0).length > 0 && d.kind !== 'service' && (
+                  {(dSrc.stocks || []).filter((s: any) => Math.max(Number(s.quantity || 0) - Number(s.reserved || 0), 0) > 0).length > 0 && d.kind !== 'service' && (
                     <div style={{ border: '1px solid var(--border-color)', borderRadius: 10, overflow: 'hidden' }}>
-                      {(d.stocks || []).filter((s: any) => Math.max(Number(s.quantity || 0) - Number(s.reserved || 0), 0) > 0).map((s: any) => (
+                      {(dSrc.stocks || []).filter((s: any) => Math.max(Number(s.quantity || 0) - Number(s.reserved || 0), 0) > 0).map((s: any) => (
                         <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '7px 12px', fontSize: 13, borderBottom: '1px solid var(--border-color)' }}>
                           <button type="button" onClick={() => setWarehouseInfo(s.warehouse || { name: 'Склад' })}
                             style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontSize: 13, textAlign: 'left', color: '#007AFF' }}
@@ -1397,10 +1399,10 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                       ))}
                     </div>
                   )}
-                  {d.description && (
+                  {dDescription && (
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>Описание</div>
-                      <div className="rich-text" style={{ fontSize: 14, color: 'var(--text-primary)' }} dangerouslySetInnerHTML={{ __html: safeHtml(d.description) }} />
+                      <div className="rich-text" style={{ fontSize: 14, color: 'var(--text-primary)' }} dangerouslySetInnerHTML={{ __html: safeHtml(dDescription) }} />
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 4, flexWrap: 'nowrap', alignItems: 'center' }}>
