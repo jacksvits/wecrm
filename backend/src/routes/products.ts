@@ -87,6 +87,81 @@ async function applySharedStocks(products: any[]): Promise<any[]> {
   });
 }
 
+// ===== Вариативные группы: поля объединения карточек =====
+const VARIANT_KEY_FIELDS: Record<string, { label: string; format: (p: any) => string }> = {
+  width:  { label: 'Ширина',      format: (p: any) => (p.width  != null ? `${p.width} мм` : '—') },
+  height: { label: 'Высота',      format: (p: any) => (p.height != null ? `${p.height} мм` : '—') },
+  depth:  { label: 'Глубина',     format: (p: any) => (p.depth  != null ? `${p.depth} мм` : '—') },
+  weight: { label: 'Вес',         format: (p: any) => (p.weight != null ? `${p.weight} кг` : '—') },
+  brand:  { label: 'Бренд',       format: (p: any) => p.brand || '—' },
+  unit:   { label: 'Ед. изм.',    format: (p: any) => p.unit || '—' },
+  sku:    { label: 'Артикул SKU', format: (p: any) => p.sku || '—' },
+};
+const variantValueOf = (p: any, keyField: string) => (VARIANT_KEY_FIELDS[keyField] || VARIANT_KEY_FIELDS.width).format(p);
+const variantKeyLabel = (keyField: string) => (VARIANT_KEY_FIELDS[keyField] || VARIANT_KEY_FIELDS.width).label;
+
+/**
+ * Витрина + вариативные группы:
+ * - показываем только главную карточку группы, остальные скрываем;
+ * - к главной прикрепляем variants[] (id/value/price/stockTotal/unit) и variantMinPrice («от X ₽»).
+ */
+const attachVariantGroups = async (products: any[], flaggedVitrineIds: Set<string>, cashlessIds: Set<string>) => {
+  const groupIds = Array.from(new Set(products.map((p: any) => p.variantGroupId).filter(Boolean))) as string[];
+  if (!groupIds.length) return products;
+  const groups = await prisma.variantGroup.findMany({ where: { id: { in: groupIds } } });
+  const groupById = new Map(groups.map((g: any) => [g.id, g]));
+  const members = await prisma.product.findMany({
+    where: { variantGroupId: { in: groupIds }, isActive: true },
+    include: {
+      stocks: { where: { warehouse: { isActive: true } } },
+      prices: { include: { priceType: { select: { label: true, sortOrder: true } } } },
+      images: { orderBy: { sortOrder: 'asc' } },
+    },
+    orderBy: { name: 'asc' },
+  });
+  await attachDependentPrices(members as any);
+  const membersByGroup = new Map<string, any[]>();
+  for (const m of members as any[]) {
+    const arr = membersByGroup.get(m.variantGroupId) || [];
+    arr.push(m);
+    membersByGroup.set(m.variantGroupId, arr);
+  }
+  const pickPrice = (p: any) => {
+    const visible = (p.prices || []).filter((pr: any) => flaggedVitrineIds.has(pr.priceTypeId));
+    const cash = visible.filter((pr: any) => !cashlessIds.has(pr.priceTypeId));
+    const pool = cash.length ? cash : visible;
+    if (!pool.length) return null;
+    const best = pool.reduce((a: any, b: any) => (a.price <= b.price ? a : b));
+    return { price: best.price, label: best.priceType?.label };
+  };
+  const result: any[] = [];
+  for (const p of products) {
+    const gid = (p as any).variantGroupId;
+    const group = gid ? groupById.get(gid) : null;
+    if (!group) { result.push(p); continue; }
+    const groupMembers = membersByGroup.get(gid) || [];
+    const mainId = group.mainProductId || groupMembers[0]?.id;
+    if (p.id !== mainId) continue; // не главную карточку группы на витрине не показываем
+    const variants = groupMembers.map((m: any) => {
+      const stockTotal = (m.stocks || []).reduce((s: number, st: any) => s + Math.max((st.quantity || 0) - (st.reserved || 0), 0), 0);
+      const price = pickPrice(m);
+      return {
+        id: m.id, value: variantValueOf(m, group.keyField), name: m.name, sku: m.sku,
+        price: price?.price ?? null, priceTypeLabel: price?.label ?? null,
+        stockTotal, unit: m.unit, images: (m.images || []).slice(0, 5),
+      };
+    });
+    const prices = variants.map((v: any) => v.price).filter((x: any) => typeof x === 'number');
+    result.push({
+      ...p,
+      variants,
+      variantKeyLabel: variantKeyLabel(group.keyField),
+      variantMinPrice: prices.length ? Math.min(...prices) : null,
+    });
+  }
+  return result;
+};
+
 /**
  * GET /api/products/vitrine
  * Витрина магазина: активные позиции с отметкой «На витрине», с ценами, остатками и фото.
@@ -118,6 +193,8 @@ router.get('/vitrine', async (_req, res) => {
     }));
     // Аналоги: у всех карточек группы — единый остаток держателя
     products = await applySharedStocks(products);
+    // Вариативные группы: на витрине — только главная карточка, с вариантами внутри
+    products = await attachVariantGroups(products, flaggedVitrineIds, cashlessIds);
     res.json(await withPriceFrom(products));
   } catch (err: any) {
     console.error('[products:vitrine]', err);
@@ -1388,6 +1465,217 @@ router.delete('/analogs/:productId', async (req, res) => {
   }
 });
 
+// ===== Вариативные группы товаров =====
+
+// GET /api/products/variants/fields — доступные поля объединения
+router.get('/variants/fields', async (_req, res) => {
+  res.json(Object.entries(VARIANT_KEY_FIELDS).map(([key, v]) => ({ key, label: v.label })));
+});
+
+// GET /api/products/variants/groups/for/:productId — группа товара (или null)
+router.get('/variants/groups/for/:productId', async (req, res) => {
+  try {
+    const product = await prisma.product.findUnique({ where: { id: req.params.productId }, select: { id: true, variantGroupId: true } });
+    if (!product) return res.status(404).json({ error: 'Товар не найден' });
+    if (!product.variantGroupId) return res.json(null);
+    const group = await prisma.variantGroup.findUnique({
+      where: { id: product.variantGroupId },
+      include: { products: { where: { isActive: true }, include: { stocks: true }, orderBy: { name: 'asc' } } },
+    });
+    if (!group) return res.json(null);
+    res.json({
+      id: group.id,
+      name: group.name,
+      keyField: group.keyField,
+      keyLabel: variantKeyLabel(group.keyField),
+      mainProductId: group.mainProductId,
+      products: group.products.map((m: any) => ({
+        id: m.id, name: m.name, sku: m.sku, article: m.article,
+        variantValue: variantValueOf(m, group.keyField),
+        stockTotal: (m.stocks || []).reduce((s: number, st: any) => s + Math.max((st.quantity || 0) - (st.reserved || 0), 0), 0),
+        unit: m.unit, division: m.division, onVitrine: m.onVitrine,
+      })),
+    });
+  } catch (err: any) {
+    console.error('[products:variants:for]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/products/variants/groups — создать группу
+router.post('/variants/groups', async (req, res) => {
+  try {
+    const { keyField, productIds, mainProductId, name } = req.body || {};
+    if (!VARIANT_KEY_FIELDS[String(keyField)]) return res.status(400).json({ error: 'Недопустимое поле объединения' });
+    const ids = Array.from(new Set((Array.isArray(productIds) ? productIds : []).map(String))).filter(Boolean);
+    if (ids.length < 2) return res.status(400).json({ error: 'В группе должно быть минимум 2 товара' });
+    const products = await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, variantGroupId: true, division: true } });
+    if (products.length !== ids.length) return res.status(400).json({ error: 'Часть товаров не найдена' });
+    if (products.some(p => p.variantGroupId)) return res.status(400).json({ error: 'Один из товаров уже состоит в группе вариантов' });
+    if (new Set(products.map(p => p.division || 'sale')).size > 1) return res.status(400).json({ error: 'Нельзя объединять товары разных контуров' });
+    const main = mainProductId && ids.includes(mainProductId) ? String(mainProductId) : ids[0];
+    const group = await prisma.variantGroup.create({
+      data: { keyField: String(keyField), name: name ? String(name).slice(0, 200) : null, mainProductId: main },
+    });
+    await prisma.product.updateMany({ where: { id: { in: ids } }, data: { variantGroupId: group.id } });
+    res.status(201).json({ id: group.id });
+  } catch (err: any) {
+    console.error('[products:variants:create]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/products/variants/groups/:id — поле объединения / главная карточка / название
+router.patch('/variants/groups/:id', async (req, res) => {
+  try {
+    const group = await prisma.variantGroup.findUnique({ where: { id: req.params.id }, include: { products: { select: { id: true } } } });
+    if (!group) return res.status(404).json({ error: 'Группа не найдена' });
+    const data: any = {};
+    if (req.body.keyField !== undefined) {
+      if (!VARIANT_KEY_FIELDS[String(req.body.keyField)]) return res.status(400).json({ error: 'Недопустимое поле объединения' });
+      data.keyField = String(req.body.keyField);
+    }
+    if (req.body.mainProductId !== undefined) {
+      if (!group.products.some(p => p.id === String(req.body.mainProductId))) {
+        return res.status(400).json({ error: 'Главная карточка должна быть участником группы' });
+      }
+      data.mainProductId = String(req.body.mainProductId);
+    }
+    if (req.body.name !== undefined) data.name = req.body.name ? String(req.body.name).slice(0, 200) : null;
+    await prisma.variantGroup.update({ where: { id: group.id }, data });
+    res.json({ ok: true });
+  } catch (err: any) {
+    console.error('[products:variants:update]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/products/variants/groups/:id — разгруппировать
+router.delete('/variants/groups/:id', async (req, res) => {
+  try {
+    const group = await prisma.variantGroup.findUnique({ where: { id: req.params.id } });
+    if (!group) return res.status(404).json({ error: 'Группа не найдена' });
+    await prisma.$transaction(async (tx) => {
+      await tx.product.updateMany({ where: { variantGroupId: group.id }, data: { variantGroupId: null } });
+      await tx.variantGroup.delete({ where: { id: group.id } });
+    });
+    res.json({ ok: true });
+  } catch (err: any) {
+    console.error('[products:variants:delete]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/products/variants/groups/:id/members — добавить товары в группу
+router.post('/variants/groups/:id/members', async (req, res) => {
+  try {
+    const group = await prisma.variantGroup.findUnique({ where: { id: req.params.id }, include: { products: { select: { division: true } } } });
+    if (!group) return res.status(404).json({ error: 'Группа не найдена' });
+    const ids = Array.from(new Set((Array.isArray(req.body?.productIds) ? req.body.productIds : []).map(String))).filter(Boolean);
+    if (!ids.length) return res.status(400).json({ error: 'Не выбраны товары' });
+    const products = await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, variantGroupId: true, division: true } });
+    if (products.length !== ids.length) return res.status(400).json({ error: 'Часть товаров не найдена' });
+    if (products.some(p => p.variantGroupId && p.variantGroupId !== group.id)) {
+      return res.status(400).json({ error: 'Один из товаров уже состоит в другой группе вариантов' });
+    }
+    const gdiv = group.products[0]?.division || 'sale';
+    if (products.some(p => (p.division || 'sale') !== gdiv)) return res.status(400).json({ error: 'Нельзя объединять товары разных контуров' });
+    await prisma.product.updateMany({ where: { id: { in: ids } }, data: { variantGroupId: group.id } });
+    res.json({ ok: true });
+  } catch (err: any) {
+    console.error('[products:variants:add-members]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/products/variants/groups/:id/members/:productId — отвязать товар от группы
+router.delete('/variants/groups/:id/members/:productId', async (req, res) => {
+  try {
+    const group = await prisma.variantGroup.findUnique({ where: { id: req.params.id }, include: { products: { select: { id: true } } } });
+    if (!group) return res.status(404).json({ error: 'Группа не найдена' });
+    const member = group.products.find(p => p.id === req.params.productId);
+    if (!member) return res.status(400).json({ error: 'Товар не состоит в этой группе' });
+    if (group.products.length <= 2) return res.status(400).json({ error: 'В группе минимум 2 товара — разгруппируйте её целиком' });
+    await prisma.$transaction(async (tx) => {
+      await tx.product.update({ where: { id: member.id }, data: { variantGroupId: null } });
+      if (group.mainProductId === member.id) {
+        const rest = group.products.filter(p => p.id !== member.id);
+        await tx.variantGroup.update({ where: { id: group.id }, data: { mainProductId: rest[0]?.id || null } });
+      }
+    });
+    res.json({ ok: true });
+  } catch (err: any) {
+    console.error('[products:variants:remove-member]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/products/variants/groups/:id/price — массовое изменение цены всех вариантов
+router.post('/variants/groups/:id/price', async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { priceTypeId, mode, value } = req.body || {};
+    const num = Number(value);
+    if (!['percent', 'fixed'].includes(String(mode)) || !Number.isFinite(num)) {
+      return res.status(400).json({ error: 'Укажите режим (percent|fixed) и числовое значение' });
+    }
+    const group = await prisma.variantGroup.findUnique({ where: { id: req.params.id }, include: { products: { select: { id: true } } } });
+    if (!group) return res.status(404).json({ error: 'Группа не найдена' });
+    const priceType = await prisma.priceType.findUnique({ where: { id: String(priceTypeId) } });
+    if (!priceType) return res.status(400).json({ error: 'Вид цены не найден' });
+    if (priceType.kind === 'dependent') return res.status(400).json({ error: 'Зависимый вид цен вычисляется автоматически — меняйте базовый' });
+    const memberIds = group.products.map(p => p.id);
+    const existing = await prisma.productPrice.findMany({ where: { priceTypeId: priceType.id, productId: { in: memberIds } } });
+    const oldByProduct = new Map(existing.map(e => [e.productId, e.price]));
+    let changed = 0;
+    await prisma.$transaction(async (tx) => {
+      for (const pid of memberIds) {
+        const oldPrice = oldByProduct.get(pid) ?? 0;
+        let next: number;
+        if (mode === 'percent') {
+          if (oldPrice <= 0) continue; // не от чего считать процент
+          next = oldPrice * (1 + num / 100);
+        } else {
+          next = oldPrice + num;
+        }
+        next = Math.max(Math.round(next * 100) / 100, 0);
+        await tx.productPrice.upsert({
+          where: { productId_priceTypeId: { productId: pid, priceTypeId: priceType.id } },
+          create: { productId: pid, priceTypeId: priceType.id, price: next },
+          update: { price: next },
+        });
+        await tx.priceHistory.create({
+          data: { productId: pid, priceTypeId: priceType.id, oldPrice, newPrice: next, userId: user?.id, source: 'bulk-variant' },
+        });
+        changed++;
+      }
+    });
+    res.json({ ok: true, changed });
+  } catch (err: any) {
+    console.error('[products:variants:set-price]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/products/variants/groups/:id/price-history — история цен по всем вариантам группы
+router.get('/variants/groups/:id/price-history', async (req, res) => {
+  try {
+    const group = await prisma.variantGroup.findUnique({ where: { id: req.params.id }, include: { products: { select: { id: true, name: true } } } });
+    if (!group) return res.status(404).json({ error: 'Группа не найдена' });
+    const nameById = new Map(group.products.map(p => [p.id, p.name]));
+    const history = await prisma.priceHistory.findMany({
+      where: { productId: { in: group.products.map(p => p.id) } },
+      include: { priceType: { select: { label: true } }, user: { select: { name: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    res.json(history.map(h => ({ ...h, productName: nameById.get(h.productId) || '' })));
+  } catch (err: any) {
+    console.error('[products:variants:price-history]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/products/:id/purchase-price — указанная закупочная цена (вид цен «Закупочная»);
 // фолбэк — цена последнего прихода (source сообщает, что именно показано)
 router.get('/:id/purchase-price', async (req, res) => {
@@ -2196,6 +2484,44 @@ router.post('/:id/movements', async (req, res) => {
       return m;
     });
 
+    // Уведомление «товар закончился»: нулевой суммарный остаток карточки (не чаще раза в день).
+    // Для вариантов срабатывает на конкретную карточку-вариант.
+    if (type === 'outcome' || type === 'adjust') {
+      try {
+        const balances = await prisma.stockBalance.findMany({ where: { productId: balanceProductId }, select: { quantity: true, reserved: true } });
+        const total = balances.reduce((s, b) => s + Math.max((b.quantity || 0) - (b.reserved || 0), 0), 0);
+        if (total <= 0) {
+          const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+          const already = await prisma.notification.findFirst({
+            where: { entityType: 'product', entityId: product.id, type: 'system', createdAt: { gte: dayStart }, title: { startsWith: 'Закончился товар' } },
+            select: { id: true },
+          });
+          if (!already) {
+            const recipients = await prisma.user.findMany({
+              where: { OR: [{ stockAccess: true }, { role: { is: { stockAccess: true } } }] },
+              select: { id: true },
+            });
+            if (recipients.length) {
+              const variantNote = product.variantGroupId ? ' (вариант товарной группы)' : '';
+              await prisma.notification.createMany({
+                data: recipients.map(r => ({
+                  userId: r.id,
+                  type: 'system',
+                  title: `Закончился товар: ${product.name}`,
+                  body: `Остаток «${product.name}»${variantNote} стал 0 ${product.unit || 'шт'}. Проверьте склад и пополните запас.`,
+                  entityType: 'product',
+                  entityId: product.id,
+                  url: '/products',
+                })),
+              });
+            }
+          }
+        }
+      } catch (notifyErr) {
+        console.error('[products:movement:notify]', notifyErr);
+      }
+    }
+
     res.status(201).json(movement);
   } catch (err: any) {
     console.error('[products:movement]', err);
@@ -2405,7 +2731,7 @@ router.post('/import-xls/preview', async (req, res) => {
 router.post('/import-xls/apply', async (req, res) => {
   try {
     const user = (req as any).user;
-    const { priceTypeId, updates, creates, createCategoryId } = req.body || {};
+    const { priceTypeId, updates, creates, createCategoryId, variantKeyField } = req.body || {};
     const priceType = await prisma.priceType.findUnique({ where: { id: priceTypeId } });
     if (!priceType) return res.status(400).json({ error: 'Вид цены не найден' });
     if (priceType.kind === 'dependent') return res.status(400).json({ error: 'Зависимый вид цен вычисляется автоматически — импорт в него недоступен. Импортируйте в базовый вид цен.' });
@@ -2419,6 +2745,26 @@ router.post('/import-xls/apply', async (req, res) => {
       if (!categoryNode) return res.status(400).json({ error: 'Категория не найдена' });
       categoryPath = await categoryPathString(categoryNode.id);
     }
+
+    // Вариативные группы из файла (опционально): u.variantGroupName / c.variantGroupName
+    const vKeyField = VARIANT_KEY_FIELDS[String(variantKeyField)] ? String(variantKeyField) : 'width';
+    const variantGroupsCache = new Map<string, string>();
+    const attachToVariantGroup = async (productId: string, groupName?: any) => {
+      const gname = String(groupName ?? '').trim().slice(0, 200);
+      if (!gname) return;
+      let gid = variantGroupsCache.get(gname);
+      if (!gid) {
+        const existing = await prisma.variantGroup.findFirst({ where: { name: gname } });
+        if (existing) gid = existing.id;
+        else {
+          const g = await prisma.variantGroup.create({ data: { name: gname, keyField: vKeyField, mainProductId: productId } });
+          gid = g.id;
+        }
+        variantGroupsCache.set(gname, gid);
+      }
+      const p = await prisma.product.findUnique({ where: { id: productId }, select: { variantGroupId: true } });
+      if (p && !p.variantGroupId) await prisma.product.update({ where: { id: productId }, data: { variantGroupId: gid } });
+    };
 
     let updated = 0;
     const cleanUpdates = (Array.isArray(updates) ? updates : []).filter(u => u && u.productId && Number.isFinite(Number(u.price)));
@@ -2447,6 +2793,9 @@ router.post('/import-xls/apply', async (req, res) => {
           updated++;
         }
       });
+      for (const u of chunk) {
+        if ((u as any).variantGroupName) await attachToVariantGroup(u.productId, (u as any).variantGroupName);
+      }
     }
 
     let created = 0;
@@ -2471,6 +2820,7 @@ router.post('/import-xls/apply', async (req, res) => {
         await prisma.priceHistory.create({
           data: { productId: product.id, priceTypeId, oldPrice: 0, newPrice: Number(c.price), userId: user?.id, source: 'import-xls' },
         });
+        if ((c as any).variantGroupName) await attachToVariantGroup(product.id, (c as any).variantGroupName);
         created++;
       } catch (err: any) {
         if (err.code === 'P2002') errors.push(`${String(c.name).slice(0, 60)}: артикул уже занят`);

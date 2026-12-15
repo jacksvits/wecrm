@@ -1539,6 +1539,20 @@ CREATE TABLE public.product_analog_groups (
 
 
 --
+-- Name: variant_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.variant_groups (
+    id text NOT NULL,
+    name text,
+    key_field text NOT NULL,
+    main_product_id text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+--
 -- Name: product_categories; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1662,7 +1676,8 @@ CREATE TABLE public.products (
     sync_to_yandex_market boolean DEFAULT false NOT NULL,
     yandex_market_offer_id text,
     yandex_market_synced_at timestamp(3) without time zone,
-    sync_to_drom_baza boolean DEFAULT false NOT NULL
+    sync_to_drom_baza boolean DEFAULT false NOT NULL,
+    variant_group_id text
 );
 
 
@@ -6836,3 +6851,22 @@ ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_goods_type" TEXT;
 
 \unrestrict MBuL9glSbP6wRiUeLfTz9h4cNB8VB2Wbyk2OGyjchmnJc31tJdgeCe82S0r9D5F
 
+--
+-- Name: variant_groups constraints/indexes (20261215010000_product_variant_groups)
+--
+
+ALTER TABLE ONLY public.variant_groups
+    ADD CONSTRAINT variant_groups_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.variant_groups
+    ADD CONSTRAINT variant_groups_main_product_id_key UNIQUE (main_product_id);
+
+CREATE INDEX products_variant_group_id_idx ON public.products USING btree (variant_group_id);
+
+ALTER TABLE ONLY public.variant_groups
+    ADD CONSTRAINT variant_groups_main_product_id_fkey FOREIGN KEY (main_product_id) REFERENCES public.products(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_variant_group_id_fkey FOREIGN KEY (variant_group_id) REFERENCES public.variant_groups(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+INSERT INTO public._prisma_migrations VALUES ('331a76f8-ba9f-4d66-b170-fa8fd0d9ed43', 'cdd970af206e5b99f4a82c3b6ce0bace51183b6648cf1ba69314adcf033f9cb4', '2026-12-15 01:00:00+00', '20261215010000_product_variant_groups', NULL, NULL, '2026-12-15 01:00:00+00', 1);

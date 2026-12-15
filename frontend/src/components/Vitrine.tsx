@@ -21,6 +21,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   // Выбранные теги — фильтр показа витрины (мультивыбор: товар подходит по любому из тегов)
   const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [activeVariantValue, setActiveVariantValue] = useState<string | null>(null);
   // Сортировка каталога: по названию / по цене, по возрастанию / убыванию
   const [sort, setSort] = useState<'name-asc' | 'name-desc' | 'price-asc' | 'price-desc'>('name-asc');
   // Вид каталога: карточки (как раньше) / список — выбор сохраняется в localStorage
@@ -106,6 +107,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   // Информация о складе (карточка товара): карта, адрес, график, телефон
   const [warehouseInfo, setWarehouseInfo] = useState<any | null>(null);
   const [detailsImage, setDetailsImage] = useState(0);
+  const [detailsVariant, setDetailsVariant] = useState<any>(null);
   // Корзина (localStorage) — оформление продажи/реализации
   const [cart, setCart] = useState<any[]>(() => {
     try { return JSON.parse(localStorage.getItem('wecrm_vitrine_cart') || '[]'); } catch { return []; }
@@ -420,7 +422,11 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     const visiblePrices = (p.prices || []).filter((x: any) => Number(x.price) > 0)
       .sort((a: any, b: any) => Number(a.price) - Number(b.price));
     const flaggedPrices = visiblePrices.filter((x: any) => x.priceType?.forVitrine);
-    const price = (flaggedPrices.length ? flaggedPrices : visiblePrices)[0] as any;
+    let price = (flaggedPrices.length ? flaggedPrices : visiblePrices)[0] as any;
+    // Вариативная группа: на карточке — минимальная цена среди вариантов с пометкой «от»
+    if ((p as any).variantMinPrice != null && ((p as any).variants || []).length > 1) {
+      price = { ...(price || {}), price: (p as any).variantMinPrice, priceFrom: true };
+    }
     const inStock = (p.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
     // Товар без фото показываем с изображением по умолчанию из настроек дизайна
     return { product: p, price, inStock, image: ((p.images || [])[0] || (defaultProductImage ? { url: defaultProductImage } : undefined)) as any };
@@ -495,6 +501,15 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ru'));
   }, [baseCards]);
 
+  // Значения вариантов в показанных карточках — фильтр «только 50 мм» по всем группам
+  const availableVariantValues = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of baseCards) {
+      for (const v of ((c.product as any).variants || [])) counts.set(v.value, (counts.get(v.value) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ru', { numeric: true }));
+  }, [baseCards]);
+
   const toggleTag = (tag: string) => {
     setActiveTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
   };
@@ -505,6 +520,10 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
       const sel = new Set(activeTags);
       // Мультивыбор: остаются карточки с любым из выбранных тегов
       list = list.filter((c) => (c.product.tags || []).some(t => sel.has(t)));
+    }
+    if (activeVariantValue) {
+      // Фильтр по варианту: остаются группы, где есть карточка с таким значением
+      list = list.filter((c) => (((c.product as any).variants) || []).some((v: any) => v.value === activeVariantValue));
     }
     if (sort === 'name-asc' || sort === 'name-desc') {
       list = [...list].sort((a, b) => {
@@ -587,8 +606,18 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     </ul>
   );
 
-  const addToReserve = (p: Product) => {
+  const addToReserve = (p: Product, variant?: any) => {
     if (!user) { window.location.href = '/'; return; }
+    // Вариант товара — отдельная позиция резерва (свой productId, имя «Товар · значение»)
+    if (variant) {
+      const maxQtyV = Number(variant.stockTotal) || 0;
+      setReserveList(prev => {
+        const ex = prev.find(i => i.productId === variant.id);
+        if (ex) return prev.map(i => (i.productId === variant.id ? { ...i, quantity: Math.min(i.quantity + 1, i.maxQty) } : i));
+        return [...prev, { productId: variant.id, name: `${p.name} · ${variant.value}`, unit: variant.unit || p.unit, imageUrl: p.images?.[0]?.url || defaultProductImage || '', price: variant.price ?? 0, quantity: 1, maxQty: maxQtyV }];
+      });
+      return;
+    }
     // Нулевая цена не участвует: берём самую минимальную ненулевую цену
     const visiblePrices = (p.prices || []).filter((x: any) => Number(x.price) > 0)
       .sort((a: any, b: any) => Number(a.price) - Number(b.price));
@@ -604,10 +633,21 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
 
   const openDetails = (p: Product) => {
     setDetailsImage(0);
+    setDetailsVariant(null);
     setDetails(p);
   };
 
-  const addToCart = (p: Product) => {
+  const addToCart = (p: Product, variant?: any) => {
+    // Вариант товара — отдельная позиция корзины (свой productId, имя «Товар · значение»)
+    if (variant) {
+      const maxQtyV = Number(variant.stockTotal) || 0;
+      setCart(prev => {
+        const ex = prev.find(i => i.productId === variant.id);
+        if (ex) return prev.map(i => (i.productId === variant.id ? { ...i, quantity: Math.min(i.quantity + 1, i.maxQty) } : i));
+        return [...prev, { productId: variant.id, name: `${p.name} · ${variant.value}`, unit: variant.unit || p.unit, imageUrl: p.images?.[0]?.url || defaultProductImage || '', price: variant.price ?? 0, quantity: 1, maxQty: maxQtyV }];
+      });
+      return;
+    }
     // Гость тоже может наполнять корзину — оформление заказа потребует входа
     // Нулевая цена не участвует: берём самую минимальную ненулевую цену
     const visiblePrices = (p.prices || []).filter((x: any) => Number(x.price) > 0)
@@ -1024,6 +1064,27 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               )}
             </div>
           )}
+          {availableVariantValues.length > 0 && (
+            // Фильтр по значению варианта: остаются группы, где есть такой вариант
+            <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+              <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>Варианты:</span>
+              {availableVariantValues.map(([v, n]) => {
+                const active = activeVariantValue === v;
+                return (
+                  <button key={v} type="button" onClick={() => setActiveVariantValue(active ? null : v)} title="Фильтровать по значению варианта"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 12, fontSize: 12, fontWeight: 500, border: active ? '1px solid #007AFF' : '1px solid var(--border-color)', background: active ? '#007AFF' : 'var(--bg-card)', color: active ? '#fff' : 'var(--text-primary)', cursor: 'pointer' }}>
+                    {v} <span style={{ opacity: 0.7, fontSize: 11 }}>{n}</span>
+                  </button>
+                );
+              })}
+              {activeVariantValue && (
+                <button type="button" onClick={() => setActiveVariantValue(null)}
+                  style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', fontSize: 12, cursor: 'pointer', padding: '3px 6px' }}>
+                  Сбросить
+                </button>
+              )}
+            </div>
+          )}
           {filteredCards.length === 0 && (
             <div style={{ gridColumn: '1 / -1', padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
               По запросу «{effectiveSearch.trim()}» ничего не найдено
@@ -1218,6 +1279,12 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
           .sort((a: any, b: any) => Number(a.price) - Number(b.price));
         const dMainPrice = dPrices[0];
         const dInStock = (d.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
+        // Вариативная группа: выбранный вариант переопределяет цену и остаток карточки
+        const dVariants: any[] = (d as any).variants || [];
+        const dVariant = dVariants.length
+          ? (detailsVariant && dVariants.find((v: any) => v.id === detailsVariant.id)) || dVariants.find((v: any) => v.id === d.id) || dVariants[0]
+          : null;
+        const dEffStock = dVariant ? Number(dVariant.stockTotal) : dInStock;
         const dCategory = categories.find((c) => c.id === d.categoryId);
         return (
           <div className="vitrine-details-overlay reserve-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
@@ -1264,13 +1331,43 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                       ))}
                     </div>
                   )}
+                  {dVariants.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
+                        {(d as any).variantKeyLabel || 'Вариант'}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {dVariants.map((v: any) => {
+                          const active = (dVariant?.id || d.id) === v.id;
+                          const out = Number(v.stockTotal) <= 0;
+                          return (
+                            <button key={v.id} type="button" onClick={() => setDetailsVariant(v)}
+                              title={out ? 'Нет в наличии' : `В наличии: ${fmtQty(v.stockTotal)} ${v.unit}`}
+                              style={{
+                                padding: '6px 12px', borderRadius: 10, fontSize: 13, fontWeight: active ? 600 : 500, cursor: 'pointer',
+                                border: active ? '2px solid #007AFF' : '1px solid var(--border-color)',
+                                background: active ? '#007AFF' : 'var(--bg-card)',
+                                color: active ? '#fff' : out ? 'var(--text-muted)' : 'var(--text-primary)',
+                                opacity: out && !active ? 0.65 : 1,
+                              }}>
+                              {v.value}{v.price != null ? ` · ${fmtMoney(v.price)} ₽` : ''}{out ? ' · нет' : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {dMainPrice ? `${dMainPrice.priceFrom ? 'от ' : ''}${fmtMoney(dMainPrice.price)} ₽` : 'Договорная'}
+                      {dVariant && dVariant.price != null
+                        ? `${fmtMoney(dVariant.price)} ₽`
+                        : dVariants.length > 1 && (d as any).variantMinPrice != null
+                          ? `от ${fmtMoney((d as any).variantMinPrice)} ₽`
+                          : dMainPrice ? `${dMainPrice.priceFrom ? 'от ' : ''}${fmtMoney(dMainPrice.price)} ₽` : 'Договорная'}
                     </span>
                     {d.kind !== 'service' && (
-                      <span style={{ fontSize: 13, fontWeight: 500, color: dInStock > 0 ? '#16a34a' : 'var(--text-muted)' }}>
-                        {dInStock > 0 ? `В наличии: ${fmtQty(dInStock)} ${d.unit}` : 'Нет в наличии'}
+                      <span style={{ fontSize: 13, fontWeight: 500, color: dEffStock > 0 ? '#16a34a' : 'var(--text-muted)' }}>
+                        {dEffStock > 0 ? `В наличии: ${fmtQty(dEffStock)} ${dVariant?.unit || d.unit}` : 'Нет в наличии'}
                       </span>
                     )}
                   </div>
@@ -1311,8 +1408,8 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                       onClick={() => setDetails(null)}>Закрыть</button>
                     {d.kind !== 'service' && (
                       <button type="button" className="btn-action" style={{ flex: 1, minWidth: 0, justifyContent: 'center', borderRadius: 12, padding: '10px 8px', fontWeight: 600, whiteSpace: 'nowrap' }}
-                        disabled={dInStock <= 0}
-                        onClick={() => { addToReserve(d); setDetails(null); setPaymentMethod('postpone'); setReserveOpen(true); }}>
+                        disabled={dEffStock <= 0}
+                        onClick={() => { addToReserve(d, dVariant || undefined); setDetails(null); setPaymentMethod('postpone'); setReserveOpen(true); }}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                           <path d="M9 12l2 2 4-4"/>
@@ -1327,8 +1424,8 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                       </button>
                     ) : (
                       <button type="button" className="btn-action-cart" style={{ flex: 1, minWidth: 0, justifyContent: 'center', borderRadius: 12, padding: '10px 8px', fontWeight: 600, whiteSpace: 'nowrap' }}
-                        disabled={d.kind !== 'service' && dInStock <= 0}
-                        onClick={() => { addToCart(d); setDetails(null); setCartOpen(true); }}>
+                        disabled={d.kind !== 'service' && dEffStock <= 0}
+                        onClick={() => { addToCart(d, dVariant || undefined); setDetails(null); setCartOpen(true); }}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <circle cx="9" cy="21" r="1"/>
                           <circle cx="20" cy="21" r="1"/>

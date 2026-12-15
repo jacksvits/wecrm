@@ -1986,6 +1986,49 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
   const [analogQuery, setAnalogQuery] = useState('');
   const [analogBusy, setAnalogBusy] = useState(false);
   const [analogErr, setAnalogErr] = useState('');
+  // ===== Вариативность: группа карточек по полю (ширина, бренд и т.п.) =====
+  const [variantInfo, setVariantInfo] = useState<any>(null);
+  const [variantBusy, setVariantBusy] = useState(false);
+  const [variantErr, setVariantErr] = useState('');
+  const [variantKeyField, setVariantKeyField] = useState('width');
+  const [variantFields, setVariantFields] = useState<{ key: string; label: string }[]>([]);
+  const [variantQuery, setVariantQuery] = useState('');
+  const [variantSel, setVariantSel] = useState('');
+  const [variantCandidates, setVariantCandidates] = useState<Product[]>([]);
+  const [vPriceTypes, setVPriceTypes] = useState<PriceType[]>([]);
+  const [variantPriceTypeId, setVariantPriceTypeId] = useState('');
+  const [variantPriceMode, setVariantPriceMode] = useState<'percent' | 'fixed'>('percent');
+  const [variantPriceValue, setVariantPriceValue] = useState('');
+  const [variantHistory, setVariantHistory] = useState<any[]>([]);
+  const refreshVariants = async () => {
+    if (product === 'new') return;
+    const selfId = product.id;
+    try {
+      const info = await api.products.variantGroupFor(selfId);
+      setVariantInfo(info);
+      if (info) {
+        try { setVariantHistory(await api.products.variantGroupPriceHistory(info.id)); } catch { setVariantHistory([]); }
+      } else {
+        setVariantHistory([]);
+      }
+      const list = await api.products.list({ division });
+      const memberIds = new Set((info?.products || []).map((m: any) => m.id));
+      setVariantCandidates(list.filter(x => x.id !== selfId && !(x as any).variantGroupId && !memberIds.has(x.id)));
+    } catch { setVariantInfo(null); }
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { refreshVariants(); }, []);
+  useEffect(() => {
+    api.products.variantFields().then(setVariantFields).catch(() => {});
+    api.products.priceTypes.list().then((l: PriceType[]) => setVPriceTypes(l.filter(t => t.isActive && (t as any).kind !== 'dependent'))).catch(() => {});
+  }, []);
+  const variantFiltered = useMemo(() => {
+    const q = variantQuery.trim().toLowerCase();
+    if (variantSel) return [];
+    return variantCandidates
+      .filter(p => !q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q) || ((p as any).article || '').toLowerCase().includes(q))
+      .slice(0, 20);
+  }, [variantQuery, variantSel, variantCandidates]);
   const refreshAnalogs = () => {
     if (product === 'new') return;
     const selfId = product.id;
@@ -2385,6 +2428,125 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
           )}
             </>);
           })()}
+          {/* ===== Вариативность: объединение карточек по полю ===== */}
+          {!isNew && (
+            <div style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: '12px 14px', marginTop: 8 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
+                Вариативность{variantInfo ? ` · поле «${variantInfo.keyLabel}» · ${variantInfo.products.length} карточки` : ' · не в группе'}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
+                Карточки группы объединяются по значению поля. На витрине видна только главная карточка — выбор варианта меняет цену и остаток.
+              </div>
+              {variantInfo && (
+                <>
+                  {variantInfo.products.map((m: any) => (
+                    <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '3px 0', flexWrap: 'wrap' }}>
+                      <span style={{ flex: 1, minWidth: 200 }}>
+                        <b>{m.variantValue}</b> · {m.name}
+                        {m.id === variantInfo.mainProductId && <span style={{ color: '#16a34a', marginLeft: 6 }}>← главная</span>}
+                        <span style={{ color: 'var(--text-muted)', marginLeft: 6 }}>остаток {m.stockTotal} {m.unit}</span>
+                      </span>
+                      {m.id !== variantInfo.mainProductId && (
+                        <button type="button" disabled={variantBusy} style={btnGhost} onClick={async () => {
+                          setVariantBusy(true); setVariantErr('');
+                          try { await api.products.variantGroupUpdate(variantInfo.id, { mainProductId: m.id }); await refreshVariants(); }
+                          catch (e: any) { setVariantErr(e.message || 'Ошибка'); } finally { setVariantBusy(false); }
+                        }}>Сделать главной</button>
+                      )}
+                      <button type="button" disabled={variantBusy} style={btnGhost} onClick={async () => {
+                        setVariantBusy(true); setVariantErr('');
+                        try { await api.products.variantGroupRemoveMember(variantInfo.id, m.id); await refreshVariants(); }
+                        catch (e: any) { setVariantErr(e.message || 'Ошибка'); } finally { setVariantBusy(false); }
+                      }}>Отвязать</button>
+                    </div>
+                  ))}
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em', borderBottom: '1px solid var(--border-color)', paddingBottom: 6, margin: '12px 0 8px' }}>Цена для всех вариантов</div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select value={variantPriceTypeId} onChange={e => setVariantPriceTypeId(e.target.value)} style={{ ...inputStyle, width: 'auto' }}>
+                      <option value="">Вид цены…</option>
+                      {vPriceTypes.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+                    </select>
+                    <select value={variantPriceMode} onChange={e => setVariantPriceMode(e.target.value as any)} style={{ ...inputStyle, width: 'auto' }}>
+                      <option value="percent">Изменить на %</option>
+                      <option value="fixed">Изменить на ₽</option>
+                    </select>
+                    <input type="number" value={variantPriceValue} onChange={e => setVariantPriceValue(e.target.value)} placeholder="Значение" style={{ ...inputStyle, width: 110 }} />
+                    <button type="button" disabled={variantBusy || !variantPriceTypeId || variantPriceValue === ''} style={{ ...btnPrimary, opacity: variantBusy || !variantPriceTypeId || variantPriceValue === '' ? 0.6 : 1 }} onClick={async () => {
+                      setVariantBusy(true); setVariantErr('');
+                      try {
+                        await api.products.variantGroupSetPrice(variantInfo.id, { priceTypeId: variantPriceTypeId, mode: variantPriceMode, value: Number(variantPriceValue) });
+                        setVariantPriceValue('');
+                        await refreshVariants(); onSaved();
+                      } catch (e: any) { setVariantErr(e.message || 'Ошибка'); } finally { setVariantBusy(false); }
+                    }}>Применить ко всем</button>
+                  </div>
+                  {variantHistory.length > 0 && (
+                    <div style={{ marginTop: 10 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em', borderBottom: '1px solid var(--border-color)', paddingBottom: 6, marginBottom: 6 }}>История цен группы</div>
+                      <div style={{ maxHeight: 140, overflowY: 'auto' }}>
+                        {variantHistory.slice(0, 15).map((h: any) => (
+                          <div key={h.id} style={{ fontSize: 12, padding: '2px 0', color: 'var(--text-primary)' }}>
+                            {new Date(h.createdAt).toLocaleString('ru-RU')} · {h.productName} · {h.priceType?.label}: {h.oldPrice} → {h.newPrice} ₽
+                            <span style={{ color: 'var(--text-muted)' }}> ({h.user?.name || (h.source === 'bulk-variant' ? 'групповое изменение' : h.source || 'система')})</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div style={{ marginTop: 10 }}>
+                    <button type="button" disabled={variantBusy} style={{ ...btnGhost, color: '#dc2626' }} onClick={async () => {
+                      if (!confirm('Разгруппировать? Все карточки станут самостоятельными и вернутся на витрину.')) return;
+                      setVariantBusy(true); setVariantErr('');
+                      try { await api.products.variantGroupDelete(variantInfo.id); setVariantInfo(null); setVariantHistory([]); onSaved(); }
+                      catch (e: any) { setVariantErr(e.message || 'Ошибка'); } finally { setVariantBusy(false); }
+                    }}>Разгруппировать</button>
+                  </div>
+                </>
+              )}
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em', borderBottom: '1px solid var(--border-color)', paddingBottom: 6, margin: '12px 0 8px' }}>
+                {variantInfo ? 'Добавить карточку в группу' : 'Создать группу вариантов'}
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                {!variantInfo && (
+                  <select value={variantKeyField} onChange={e => setVariantKeyField(e.target.value)} style={{ ...inputStyle, width: 'auto' }} title="Поле объединения">
+                    {variantFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+                  </select>
+                )}
+                <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
+                  <input value={variantQuery} onChange={e => { setVariantQuery(e.target.value); setVariantSel(''); }} placeholder="Найти карточку по названию или артикулу…" style={{ ...inputStyle, width: '100%' }} />
+                  {variantQuery.trim() && !variantSel && (
+                    <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, maxHeight: 200, overflowY: 'auto', zIndex: 20, boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
+                      {variantFiltered.map(p => (
+                        <div key={p.id} onClick={() => { setVariantSel(p.id); setVariantQuery(`${p.name}${p.sku ? ' (' + p.sku + ')' : ''}`); }}
+                          onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                          onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                          style={{ padding: '9px 12px', cursor: 'pointer', fontSize: 13, borderBottom: '1px solid var(--border-color)' }}>
+                          {p.name}{p.sku ? ` (${p.sku})` : ''}
+                        </div>
+                      ))}
+                      {!variantFiltered.length && <div style={{ padding: '10px 12px', color: 'var(--text-muted)', fontSize: 13 }}>Ничего не найдено</div>}
+                    </div>
+                  )}
+                </div>
+                {variantInfo ? (
+                  <button type="button" disabled={!variantSel || variantBusy} style={{ ...btnPrimary, opacity: !variantSel || variantBusy ? 0.6 : 1 }} onClick={async () => {
+                    setVariantBusy(true); setVariantErr('');
+                    try { await api.products.variantGroupAddMembers(variantInfo.id, [variantSel]); setVariantSel(''); setVariantQuery(''); await refreshVariants(); }
+                    catch (e: any) { setVariantErr(e.message || 'Ошибка'); } finally { setVariantBusy(false); }
+                  }}>Добавить</button>
+                ) : (
+                  <button type="button" disabled={!variantSel || variantBusy} style={{ ...btnPrimary, opacity: !variantSel || variantBusy ? 0.6 : 1 }} onClick={async () => {
+                    setVariantBusy(true); setVariantErr('');
+                    try {
+                      await api.products.variantGroupCreate({ keyField: variantKeyField, productIds: [(product as Product).id, variantSel], mainProductId: (product as Product).id });
+                      setVariantSel(''); setVariantQuery(''); await refreshVariants();
+                    } catch (e: any) { setVariantErr(e.message || 'Ошибка'); } finally { setVariantBusy(false); }
+                  }}>Создать группу</button>
+                )}
+              </div>
+              {variantErr && <div style={{ color: '#ff3b30', fontSize: 12, marginTop: 6 }}>{variantErr}</div>}
+            </div>
+          )}
           <label style={{ fontSize: 14, fontWeight: 500 }}>Теги</label>
           <TagInput value={form.tags} onChange={tags => setForm({ ...form, tags })} suggestions={tagSuggestions} />
           <label style={{ fontSize: 14, fontWeight: 500 }}>Бренд</label>
@@ -3978,6 +4140,10 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
   const [colName, setColName] = useState<number | ''>('');
   const [colArticle, setColArticle] = useState<number | ''>('');
   const [colPrice, setColPrice] = useState<number | ''>('');
+  const [colVariantGroup, setColVariantGroup] = useState<number | ''>('');
+  const [variantKeyField, setVariantKeyField] = useState('width');
+  const [variantFields, setVariantFields] = useState<{ key: string; label: string }[]>([]);
+  useEffect(() => { api.products.variantFields().then(setVariantFields).catch(() => {}); }, []);
   const [priceTypeId, setPriceTypeId] = useState('');
   const [threshold, setThreshold] = useState(30);
   const [busy, setBusy] = useState(false);
@@ -4029,10 +4195,13 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
     setBusy(true); setError('');
     try {
       const creates = [...selectedUnmatched].map(i => unmatched[i]).filter(Boolean);
+      // Столбец «Группа вариантов» (необязателен): строка -> имя группы
+      const groupByRow = colVariantGroup === '' ? null : new Map(rows.map(r => [r.row, cellText(r.cells[colVariantGroup as number]).trim()]));
       const res = await api.products.importXlsApply({
         priceTypeId: effectivePriceTypeId,
-        updates: (matched || []).map(m => ({ productId: m.productId, price: m.newPrice })),
-        creates: creates.map(c => ({ name: c.name, article: c.article, price: c.price })),
+        variantKeyField,
+        updates: (matched || []).map(m => ({ productId: m.productId, price: m.newPrice, ...(groupByRow ? { variantGroupName: groupByRow.get(m.row) } : {}) })),
+        creates: creates.map(c => ({ name: c.name, article: c.article, price: c.price, ...(groupByRow ? { variantGroupName: groupByRow.get(c.row) } : {}) })),
         createCategoryId: creates.length ? createCategoryId : undefined,
       });
       setResult(res);
@@ -4106,6 +4275,21 @@ function ImportXlsModal({ categories, priceTypes, onClose, onDone }: { categorie
                     {activePriceTypes.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                   </select>
                 </label>
+                <label style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  Группа вариантов (необязательно)
+                  <select value={colVariantGroup} onChange={e => setColVariantGroup(e.target.value === '' ? '' : Number(e.target.value))} style={{ ...inputStyle, width: 'auto' }}>
+                    <option value="">—</option>
+                    {columns.map((c, i) => <option key={i} value={i}>{c}</option>)}
+                  </select>
+                </label>
+                {colVariantGroup !== '' && (
+                  <label style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    Поле объединения
+                    <select value={variantKeyField} onChange={e => setVariantKeyField(e.target.value)} style={{ ...inputStyle, width: 'auto' }}>
+                      {variantFields.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+                    </select>
+                  </label>
+                )}
                 <label style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 4 }}>
                   Подсветка изменений &gt; %
                   <input type="number" min={0} value={threshold} onChange={e => setThreshold(Number(e.target.value) || 0)} style={{ ...inputStyle, width: 90 }} />

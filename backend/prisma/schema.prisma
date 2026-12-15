@@ -1631,6 +1631,19 @@ model DgisSettings {
   @@map("dgis_settings")
 }
 
+model VariantGroup {
+  id            String    @id @default(cuid())
+  name          String?
+  keyField      String    @map("key_field")
+  mainProductId String?   @unique @map("main_product_id")
+  mainProduct   Product?  @relation("VariantMain", fields: [mainProductId], references: [id], onDelete: SetNull)
+  products      Product[] @relation("VariantMembers")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@map("variant_groups")
+}
+
 model Product {
   id          String   @id @default(cuid())
   sku         String?  @unique
@@ -1664,6 +1677,9 @@ model Product {
   // снаружи все карточки равноправны.
   analogGroupId String?  @map("analog_group_id")
   analogGroup   ProductAnalogGroup? @relation(fields: [analogGroupId], references: [id], onDelete: SetNull)
+  variantGroupId String?  @map("variant_group_id")
+  variantGroup   VariantGroup? @relation("VariantMembers", fields: [variantGroupId], references: [id], onDelete: SetNull)
+  mainVariantGroup VariantGroup? @relation("VariantMain")
   syncToVk    Boolean  @default(false) @map("sync_to_vk")
   vkItemId    Int?     @unique @map("vk_item_id")
   // «OZON Seller»: выгружать позицию в маркетплейс OZON
