@@ -6,9 +6,7 @@ import * as novofon from "../lib/novofon.js";
 import {
   notifyRoleUsers,
   createNotification,
-  notifyTaskAssignees,
-  notifyTaskCurators,
-  notifyTaskCreator,
+  notifyTaskAudience,
 } from "../lib/notifications.js";
 import { sendPushToRoleUsers } from "../lib/push.js";
 import { broadcast, CHANNELS } from "../lib/events.js";
@@ -1033,10 +1031,8 @@ async function addCallDiscussionEntry(
         body: `${label} от ${opts.callerId} — информация добавлена в обсуждение задачи "${task.title}"`,
         url: "/tasks/" + task.id,
       };
-      await notifyTaskAssignees(task.id, payload, authorId);
-      await notifyTaskCurators(task.id, payload, authorId);
-      await notifyTaskCreator(task.id, payload);
-      await notifyRoleUsers(["admin"], payload, authorId);
+      // Одно уведомление на получателя, даже если он и участник задачи, и админ
+      await notifyTaskAudience(task.id, payload, { excludeUserId: authorId, roleNames: ["admin"] });
     }
   } catch (notifyErr) {
     console.error(
@@ -1144,10 +1140,8 @@ async function postRecordComment(
         body: `Добавлена запись разговора к задаче "${task.title}"`,
         url: "/tasks/" + task.id,
       };
-      await notifyTaskAssignees(task.id, payload, authorId);
-      await notifyTaskCurators(task.id, payload, authorId);
-      await notifyTaskCreator(task.id, payload);
-      await notifyRoleUsers(["admin"], payload, authorId);
+      // Одно уведомление на получателя, даже если он и участник задачи, и админ
+      await notifyTaskAudience(task.id, payload, { excludeUserId: authorId, roleNames: ["admin"] });
     }
   } catch (notifyErr) {
     console.error("[Novofon] Failed to send notifications:", notifyErr);

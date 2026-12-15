@@ -52,7 +52,7 @@ export async function ensureTelegramListener(userId: string) {
       } catch { /* имя не критично */ }
       const media: any = m.media;
       const text = m.text || m.caption || (media ? (media.photo ? '📷 Фото' : media.document ? '📄 Файл' : '[вложение]') : 'Новое сообщение');
-      await sendPushToUser(userId, { title: name, body: String(text).slice(0, 140), kind: 'chat', url: '/chat' });
+      await sendPushToUser(userId, { title: 'Новое сообщение из Telegram', body: `${name}: ${String(text).slice(0, 130)}`, kind: 'chat', url: '/chat' });
     } catch (e: any) {
       console.log('[TG Push] handler error:', e?.errorMessage || e?.toString());
     }

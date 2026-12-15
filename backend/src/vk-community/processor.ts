@@ -4,7 +4,7 @@ import { taskDirFor, taskUploadUrlPrefix } from '../lib/task-dir.js';
 import { processAutoReply } from '../lib/auto-reply.js';
 import { postHandlerGreeting } from '../lib/handler-messages.js';
 import { broadcast, CHANNELS } from '../lib/events.js';
-import { notifyTaskAssignees, notifyTaskCurators, notifyTaskCreator, notifyRoleUsers, formatExternalMessageNotifyBody, formatExternalNewTaskNotifyBody } from '../lib/notifications.js';
+import { notifyTaskAudience, formatExternalMessageNotifyBody, formatExternalNewTaskNotifyBody } from '../lib/notifications.js';
 import { getDefaultTaskAssigneeIds, getDefaultTaskCuratorIds } from '../lib/task-defaults.js';
 import fs from 'fs';
 import path from 'path';
@@ -478,10 +478,8 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
           };
           const excludeUserId = settings.defaultCreatorId || latestTask.creatorId;
 
-          await notifyTaskAssignees(taskForNotify.id, notifyPayload, excludeUserId);
-          await notifyTaskCurators(taskForNotify.id, notifyPayload, excludeUserId);
-          await notifyTaskCreator(taskForNotify.id, notifyPayload);
-          await notifyRoleUsers(['admin'], notifyPayload, excludeUserId);
+          // Одно уведомление на получателя, даже если он и участник задачи, и админ
+          await notifyTaskAudience(taskForNotify.id, notifyPayload, { excludeUserId, roleNames: ['admin'] });
           console.log(`[VK Processor] Notifications sent for task ${latestTask.id}`);
         }
       } catch (notifyErr) {
@@ -614,10 +612,8 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
               url: '/tasks/' + taskForNotify.id,
             };
 
-            await notifyTaskAssignees(taskForNotify.id, notifyPayload, creatorId);
-            await notifyTaskCurators(taskForNotify.id, notifyPayload, creatorId);
-            await notifyTaskCreator(taskForNotify.id, notifyPayload);
-            await notifyRoleUsers(['admin'], notifyPayload, creatorId);
+            // Одно уведомление на получателя, даже если он и участник задачи, и админ
+            await notifyTaskAudience(taskForNotify.id, notifyPayload, { excludeUserId: creatorId, roleNames: ['admin'] });
             console.log(`[VK Processor] Notifications sent for new task ${task.id}`);
           }
         } catch (notifyErr) {

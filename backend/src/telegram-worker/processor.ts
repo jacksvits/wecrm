@@ -1,4 +1,4 @@
-import { prisma } from '../lib/prisma.js' ; import { telegramFetch, TELEGRAM_API_BASE } from '../lib/telegram-api.js' ; import { processAutoReply } from '../lib/auto-reply.js' ; import { notifyTaskAssignees, notifyTaskCurators, notifyTaskCreator, notifyRoleUsers, formatExternalMessageNotifyBody, formatExternalNewTaskNotifyBody } from '../lib/notifications.js' ; import { getDefaultTaskAssigneeIds, getDefaultTaskCuratorIds } from '../lib/task-defaults.js' ; import { taskDirFor, taskUploadUrlPrefix } from '../lib/task-dir.js' ; import { uploadsRoot, tenantUploadPrefix } from '../lib/tenant.js' ; import { broadcast, CHANNELS } from '../lib/events.js' ; import { postHandlerGreeting } from '../lib/handler-messages.js' ; import fs from 'fs' ; import path from 'path' ; import { randomUUID } from 'crypto' ; const UPLOAD_DIR = '/app/uploads' ; export interface TelegramMessage { id: string ; chat_id: string ; user_id: string ; text: string ; sender_name?: string ; sender_username?: string ; sender_avatar?: string ; sender_description?: string ; attachments?: TelegramAttachment[] ; } export interface TelegramAttachment { type: 'photo' | 'document' | 'voice' | 'video' | 'audio' | 'sticker' ; file_id: string ; file_name?: string ; mime_type?: string ; } // Скачивание аватарки профиля Telegram в /app/uploads/avatars (общий NFS-том,
+import { prisma } from '../lib/prisma.js' ; import { telegramFetch, TELEGRAM_API_BASE } from '../lib/telegram-api.js' ; import { processAutoReply } from '../lib/auto-reply.js' ; import { notifyTaskAudience, formatExternalMessageNotifyBody, formatExternalNewTaskNotifyBody } from '../lib/notifications.js' ; import { getDefaultTaskAssigneeIds, getDefaultTaskCuratorIds } from '../lib/task-defaults.js' ; import { taskDirFor, taskUploadUrlPrefix } from '../lib/task-dir.js' ; import { uploadsRoot, tenantUploadPrefix } from '../lib/tenant.js' ; import { broadcast, CHANNELS } from '../lib/events.js' ; import { postHandlerGreeting } from '../lib/handler-messages.js' ; import fs from 'fs' ; import path from 'path' ; import { randomUUID } from 'crypto' ; const UPLOAD_DIR = '/app/uploads' ; export interface TelegramMessage { id: string ; chat_id: string ; user_id: string ; text: string ; sender_name?: string ; sender_username?: string ; sender_avatar?: string ; sender_description?: string ; attachments?: TelegramAttachment[] ; } export interface TelegramAttachment { type: 'photo' | 'document' | 'voice' | 'video' | 'audio' | 'sticker' ; file_id: string ; file_name?: string ; mime_type?: string ; } // Скачивание аватарки профиля Telegram в /app/uploads/avatars (общий NFS-том,
 // отдаётся статикой как /uploads/avatars/<file>)
 async function fetchTelegramAvatar(botToken: string, telegramUserId: string): Promise<string | null> {
   try {
@@ -27,10 +27,7 @@ export async function processTelegramMessage(msg: TelegramMessage, settings: any
           const senderName = msg.sender_name || 'Клиент' ;
           const notifyPayload = { title: 'Новое сообщение из Telegram', body: formatExternalMessageNotifyBody(senderName, taskWithRelations, commentText), url: '/tasks/' + taskWithRelations.id } ;
           const excludeId = taskWithRelations.creatorId ;
-          await notifyTaskAssignees(taskWithRelations.id, notifyPayload, excludeId) ;
-          await notifyTaskCurators(taskWithRelations.id, notifyPayload, excludeId) ;
-          await notifyTaskCreator(taskWithRelations.id, notifyPayload) ;
-          await notifyRoleUsers(['admin'], notifyPayload, excludeId) ;
+          await notifyTaskAudience(taskWithRelations.id, notifyPayload, { excludeUserId: excludeId, roleNames: ['admin'] }) ;
           console.log('[Telegram Processor] Notifications sent for task', latestTask.id) ;
         }
       } catch (notifyErr) { console.error('[Telegram Processor] Failed to send notifications for task', latestTask.id, ':', notifyErr) } } else { const creatorId = settings.defaultCreatorId ; if (!creatorId) { console.warn('[Telegram Processor] No default creator configured, skipping message', msg.id) ; return ; } console.log('[Telegram Processor] Creating new task for Telegram chat', chatId) ; try {
@@ -57,10 +54,7 @@ const taskDir = taskDirFor(task.ticketNumber || task.id, task.createdAt) ; if (!
           if (taskForNotify) {
             const authorName = msg.sender_name || 'Клиент' ;
             const notifyPayload = { title: 'Новая задача из Telegram', body: formatExternalNewTaskNotifyBody(authorName, taskForNotify), url: '/tasks/' + taskForNotify.id } ;
-            await notifyTaskAssignees(taskForNotify.id, notifyPayload, creatorId) ;
-            await notifyTaskCurators(taskForNotify.id, notifyPayload, creatorId) ;
-            await notifyTaskCreator(taskForNotify.id, notifyPayload) ;
-            await notifyRoleUsers(['admin'], notifyPayload, creatorId) ;
+            await notifyTaskAudience(taskForNotify.id, notifyPayload, { excludeUserId: creatorId, roleNames: ['admin'] }) ;
             console.log('[Telegram Processor] Notifications sent for new task', task.id) ;
           }
         } catch (notifyErr) { console.error('[Telegram Processor] Failed to send notifications for new task', task.id, ':', notifyErr) }

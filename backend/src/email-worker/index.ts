@@ -4,8 +4,8 @@ import { prisma } from '../lib/prisma.js';
 import { uploadsRoot, tenantUploadPrefix } from '../lib/tenant.js';
 import { postHandlerGreeting } from '../lib/handler-messages.js';
 import { normalizeEmailDescription, normalizeEmailDescriptionHtml } from '../lib/email-description.js';
-import { notifyTaskAssignees, notifyTaskCurators, notifyTaskCreator, notifyRoleUsers } from '../lib/notifications.js';
-import { sendPushToRoleUsers, sendPushToTaskAssignees, sendPushToTaskCurators } from '../lib/push.js';
+import { notifyTaskAudience } from '../lib/notifications.js';
+import { sendPushToRoleUsers } from '../lib/push.js';
 import { getDefaultTaskAssigneeIds, getDefaultTaskCuratorIds } from '../lib/task-defaults.js';
 import { broadcast, CHANNELS } from '../lib/events.js';
 import { resolveContactAuto } from '../lib/contact-dedup.js';
@@ -448,14 +448,20 @@ export class EmailWorker {
               body: `Создана задача из письма: ${cleanTitle}`,
               url: '/tasks/' + task.id,
             };
-            sendPushToTaskAssignees(task.id, assigneePayload, creatorId).catch(() => {});
-            sendPushToTaskCurators(task.id, assigneePayload, creatorId).catch(() => {});
-            await notifyTaskAssignees(task.id, assigneePayload, creatorId);
-            await notifyTaskCurators(task.id, assigneePayload, creatorId);
-            // Push уведомления админам и менеджерам
+            // In-app + push исполнителям и кураторам — одно уведомление на человека.
+            // Пуш раньше отправлялся дважды: явно здесь и ещё раз внутри createNotification —
+            // теперь push идёт только из createNotification.
+            // Админам/менеджерам, не участвующим в задаче, — отдельный текст rolePayload,
+            // их push отправлен отдельной строкой ниже (sendPushForRoles: false).
+            await notifyTaskAudience(task.id, assigneePayload, {
+              excludeUserId: creatorId,
+              roleNames: ['admin', 'manager'],
+              rolePayload,
+              notifyCreator: false,
+              sendPushForRoles: false,
+            });
+            // Push уведомления админам и менеджерам (in-app — внутри notifyTaskAudience выше)
             sendPushToRoleUsers(['admin', 'manager'], rolePayload, 'task', creatorId).catch(() => {});
-            // IN-APP уведомления админам и менеджерам (push отправлен отдельно выше)
-            await notifyRoleUsers(['admin', 'manager'], rolePayload, creatorId, false);
             // Обновление списка задач в реальном времени
             broadcast(CHANNELS.TASKS, { action: 'create', entity: 'task', id: task.id });
             console.log(`[EmailWorker] Notifications sent for new task ${task.id}`);
@@ -530,10 +536,8 @@ export class EmailWorker {
                   url: '/tasks/' + taskForNotify.id,
                 };
                 const excludeUserId = creatorId;
-                await notifyTaskAssignees(taskForNotify.id, notifyPayload, excludeUserId);
-                await notifyTaskCurators(taskForNotify.id, notifyPayload, excludeUserId);
-                await notifyTaskCreator(taskForNotify.id, notifyPayload);
-                await notifyRoleUsers(['admin'], notifyPayload, excludeUserId);
+                // Одно уведомление на получателя, даже если он и участник задачи, и админ
+                await notifyTaskAudience(taskForNotify.id, notifyPayload, { excludeUserId, roleNames: ['admin'] });
               }
             } catch (notifyErr) {
               console.error(`[EmailWorker] Failed to send comment notifications for task ${task.id}:`, notifyErr);

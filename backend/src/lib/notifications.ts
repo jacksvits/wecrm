@@ -168,3 +168,84 @@ export function formatExternalNewTaskNotifyBody(
   const num = task.ticketNumber ? '#' + task.ticketNumber + ' ' : '';
   return `${authorName} создал задачу ${num}"${task.title}"`;
 }
+
+// Единая рассылка уведомления по аудитории задачи: исполнители, кураторы,
+// создатель и (опционально) пользователи ролей. Каждый получатель получает
+// РОВНО ОДНО уведомление, даже если он состоит сразу в нескольких группах
+// (например, исполнитель и админ) — иначе на одно событие приходят дубли.
+// excludeUserId исключает получателя из всех групп, кроме создателя задачи
+// (совместимость с прежними notifyTaskAssignees/Curators/RoleUsers).
+// rolePayload — отдельный текст для ролевой рассылки (если не задан — payload).
+export async function notifyTaskAudience(
+  taskId: string,
+  payload: { title: string; body: string; url?: string },
+  opts: {
+    excludeUserId?: string;
+    roleNames?: string[];
+    rolePayload?: { title: string; body: string; url?: string };
+    notifyCreator?: boolean;
+    sendPush?: boolean;
+    sendPushForRoles?: boolean;
+  } = {}
+) {
+  const {
+    excludeUserId,
+    roleNames = [],
+    rolePayload,
+    notifyCreator = true,
+    sendPush = true,
+    sendPushForRoles = sendPush,
+  } = opts;
+  const [assignees, curators, task] = await Promise.all([
+    prisma.taskAssignee.findMany({ where: { taskId }, select: { userId: true } }),
+    prisma.taskCurator.findMany({ where: { taskId }, select: { userId: true } }),
+    prisma.task.findUnique({ where: { id: taskId }, select: { creatorId: true } }),
+  ]);
+  const memberTargets = new Set<string>();
+  for (const a of assignees) memberTargets.add(a.userId);
+  for (const c of curators) memberTargets.add(c.userId);
+  if (notifyCreator && task?.creatorId) memberTargets.add(task.creatorId);
+  memberTargets.delete(excludeUserId || '');
+  const results = await Promise.all(
+    [...memberTargets].map(uid =>
+      createNotification({
+        userId: uid,
+        type: 'task',
+        title: payload.title,
+        body: payload.body,
+        entityType: 'task',
+        entityId: taskId,
+        url: payload.url,
+        sendPush,
+      })
+    )
+  );
+  if (roleNames.length) {
+    const roleUsers = await prisma.user.findMany({
+      where: { role: { name: { in: roleNames } } },
+      include: { role: true },
+    });
+    const roleTargets = new Set(
+      roleUsers.filter(u => u.role && u.role.notifyOnNewTask !== false).map(u => u.id)
+    );
+    roleTargets.delete(excludeUserId || '');
+    // Участники задачи уже получили уведомление — дубли им не шлём
+    for (const uid of memberTargets) roleTargets.delete(uid);
+    const rp = rolePayload || payload;
+    await Promise.all(
+      [...roleTargets].map(uid =>
+        createNotification({
+          userId: uid,
+          type: 'task',
+          title: rp.title,
+          body: rp.body,
+          entityType: 'task',
+          entityId: taskId,
+          url: rp.url,
+          sendPush: sendPushForRoles,
+        })
+      )
+    );
+  }
+  return results;
+}
