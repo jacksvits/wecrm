@@ -78,16 +78,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 initNativePush();
 
 if ('serviceWorker' in navigator) {
-  // Новый SW активировался и захватил контроль (skipWaiting + clients.claim в sw.js) —
-  // перезагружаем страницу, чтобы вкладка получила свежий код вместо устаревшего бандла
-  let refreshing = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    // Не перезагружаем страницу посередине первичного рендера (на iOS PWA это
-    // приводило к повторному скачиванию бандла и чёрному экрану)
-    if (refreshing || document.readyState !== 'complete') return;
-    refreshing = true;
-    window.location.reload();
-  });
+  // Без window.location.reload() по controllerchange: в iOS PWA программная перезагрузка
+  // сразу после skipWaiting/clients.claim при первом запуске вешает WebView (чёрный экран).
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js')
       .then(reg => console.log('[PWA] SW registered:', reg.scope))
