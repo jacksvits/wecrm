@@ -159,7 +159,7 @@ router.post('/register', rejectBlockedIp, rateLimit({ prefix: 'register', window
   }
 });
 
-router.post('/login', rejectBlockedIp, rateLimit({ prefix: 'login', windowMs: 15 * 60_000, max: 12, key: (req) => String(req.body?.login || '').toLowerCase().slice(0, 100) }), async (req, res) => {
+router.post('/login', rejectBlockedIp, rateLimit({ prefix: 'login-ip-fail', windowMs: 15 * 60_000, max: 30, onlyFailures: true }), rateLimit({ prefix: 'login', windowMs: 15 * 60_000, max: 12, key: (req) => String(req.body?.login || '').toLowerCase().slice(0, 100) }), async (req, res) => {
   try {
     const data = loginSchema.parse(req.body);
 
@@ -357,7 +357,7 @@ const publicUser = (user: any, roleName: string, allowedPages: string[]) => {
 };
 
 // Мультиаккаунтность: администратор быстро переходит под аккаунт другого пользователя
-router.post('/impersonate', authMiddleware, adminOnly, async (req: AuthRequest, res) => {
+router.post('/impersonate', authMiddleware, adminOnly, rateLimit({ prefix: 'impersonate', windowMs: 60_000, max: 30 }), async (req: AuthRequest, res) => {
   try {
     const { userId } = z.object({ userId: z.string().min(1) }).parse(req.body);
     if (userId === req.user!.id) return res.status(400).json({ error: 'Вы уже в своём аккаунте' });

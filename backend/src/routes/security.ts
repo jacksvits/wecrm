@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { BlockList, isIP } from 'net';
 import { authMiddleware } from '../middleware/auth.js';
 import { getClientIp, ipMatchesRules, normalizeIpAddress, normalizeIpRule, rateLimit } from '../lib/security.js';
-import { IP_BLOCKED_MESSAGE, isIpBlacklisted } from '../lib/ip-access.js';
+import { IP_BLOCKED_MESSAGE, invalidateIpAccessCache, isIpBlacklisted } from '../lib/ip-access.js';
 import { platformPrisma } from '../lib/tenant.js';
 import { requirePlatformAdmin } from './platform.js';
 
@@ -248,6 +248,7 @@ router.post('/ip-rules', authMiddleware, requirePlatformAdmin, async (req, res) 
       await tx.ipAccessRule.deleteMany({ where: { ipAddress, listType: listType === 'white' ? 'black' : 'white' } });
       return tx.ipAccessRule.create({ data: { ipAddress, listType } });
     });
+    invalidateIpAccessCache();
     res.status(201).json(item);
   } catch (err: any) {
     if (err?.code === 'P2002') return res.status(409).json({ error: 'Этот адрес или диапазон уже есть в выбранном списке' });
@@ -278,6 +279,7 @@ router.delete('/ip-rules/:id', authMiddleware, requirePlatformAdmin, async (req,
   try {
     const result = await (platformPrisma as any).ipAccessRule.deleteMany({ where: { id: String(req.params.id) } });
     if (!result.count) return res.status(404).json({ error: 'Запись не найдена' });
+    invalidateIpAccessCache();
     res.json({ ok: true });
   } catch (err: any) {
     console.error('[security] ip-rules delete:', err?.message || err);

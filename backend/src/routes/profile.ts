@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { getLinkedContact, linkUserToContactByPhone, normalizePhone } from '../lib/contact-link.js';
+import { rateLimit } from '../lib/security.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -162,7 +163,7 @@ router.patch('/', async (req: any, res) => {
 });
 
 
-router.post('/change-password', async (req: any, res) => {
+router.post('/change-password', rateLimit({ prefix: 'change-password', windowMs: 15 * 60_000, max: 10, onlyFailures: true }), async (req: any, res) => {
   try {
     const data = passwordSchema.parse(req.body);
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
