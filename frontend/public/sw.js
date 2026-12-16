@@ -170,19 +170,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Assets (JS/CSS from Vite с хэшем в имени) — cache first: повторные открытия
-  // и перезагрузки мгновенны и не зависят от кратковременных обрывов сети
-  if (url.pathname.startsWith('/assets/')) {
-    event.respondWith(cacheFirstWithNetworkFallback(event.request));
-    return;
-  }
-  if (url.pathname.match(/\.(js|css)$/)) {
-    event.respondWith(networkFirstWithCacheFallback(event.request));
-    return;
-  }
-
-  // Other static files — cache first
-  event.respondWith(cacheFirstWithNetworkFallback(event.request));
+  // Статику (JS/CSS/изображения/шрифты) SW не перехватывает: у неё есть штатный
+  // HTTP-кэш браузера (immutable), а перехват module-скриптов через Cache API
+  // на iOS WebKit приводил к тому, что бандл скачивался (200), но не исполнялся.
+  return;
 });
 
 async function networkFirstWithCacheFallback(request) {

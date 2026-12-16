@@ -5,8 +5,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 // Каждая сборка меняет версию в sw.js — браузер видит новый SW,
-// активирует его (skipWaiting + clients.claim), main.tsx ловит controllerchange
-// и перезагружает вкладку со свежим бандлом
+// активирует его (skipWaiting + clients.claim) и очищает старые кэши
 function versionServiceWorker(): Plugin {
   return {
     name: 'version-sw',
