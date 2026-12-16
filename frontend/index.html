@@ -94,14 +94,16 @@
       function showSplash() {
         try { sessionStorage.setItem('wecrm-splash-shown', '1'); } catch (e) {}
 
-        var videoDone = false, videoStarted = false, appReady = false, hidden = false;
+        // React мог смонтироваться до завершения fetch('/api/branding') — читаем готовность из window,
+        // иначе сигнал __wecrmSplashCheck теряется и заставка висит до таймаута.
+        var videoDone = false, appReady = !!window.__wecrmAppReady, hidden = false;
         el.hidden = false;
 
         function hideNow() {
           if (hidden) return;
           hidden = true;
           el.classList.add('hide');
-          setTimeout(function () { el.remove(); }, 600);
+          setTimeout(function () { el.remove(); }, 400);
         }
         function tryHide() {
           if (hidden || !videoDone || !appReady) return;
@@ -110,24 +112,21 @@
         // React сигнализирует о готовности через __wecrmSplashCheck (см. AuthContext)
         window.__wecrmSplashCheck = function () {
           appReady = true;
-          // Если приложение готово, а видео ещё не начало играть (медленная сеть) —
-          // не держим пользователя на чёрном экране
-          setTimeout(function () {
-            if (!videoStarted) { videoDone = true; tryHide(); }
-          }, 2500);
+          // Даём видео не более 1.5 с на старт, затем открываем готовое приложение
+          setTimeout(function () { videoDone = true; tryHide(); }, 1500);
           tryHide();
         };
+        if (appReady) {
+          setTimeout(function () { videoDone = true; tryHide(); }, 800);
+        }
         video.addEventListener('playing', function () {
-          videoStarted = true;
           var loader = document.getElementById('wecrm-splash-loader');
           if (loader) loader.style.display = 'none';
         });
-        // Видео проигрывается один раз — после 'ended' фейд к приложению
         video.addEventListener('ended', function () {
           videoDone = true;
           tryHide();
         });
-        // Фолбэки: ошибка видео или лимит времени — не блокируем вход
         video.addEventListener('error', function () {
           videoDone = true;
           tryHide();
@@ -135,9 +134,9 @@
         setTimeout(function () {
           videoDone = true;
           tryHide();
-        }, 6000);
-        // Абсолютный предел: заставка не держится дольше 8 секунд
-        setTimeout(hideNow, 8000);
+        }, 4000);
+        // Абсолютный предел: заставка не держится дольше 5 секунд
+        setTimeout(hideNow, 5000);
         var p = video.play();
         if (p && p.catch) p.catch(function () {
           videoDone = true; tryHide();

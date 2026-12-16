@@ -67,7 +67,9 @@ if ('serviceWorker' in navigator) {
   // перезагружаем страницу, чтобы вкладка получила свежий код вместо устаревшего бандла
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) return;
+    // Не перезагружаем страницу посередине первичного рендера (на iOS PWA это
+    // приводило к повторному скачиванию бандла и чёрному экрану)
+    if (refreshing || document.readyState !== 'complete') return;
     refreshing = true;
     window.location.reload();
   });

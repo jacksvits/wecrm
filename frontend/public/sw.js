@@ -105,7 +105,15 @@ self.addEventListener('fetch', (event) => {
         .then((res) => {
           // Сервер отвечает (в т.ч. честная 404/403 и редиректы 3xx) — показываем его страницу;
           // в офлайн-фолбэк уходим только при 5xx или отсутствии ответа
-          if (res && res.status < 500) return res;
+          if (res && res.status < 500) {
+            if (res.status === 200 && !event.request.url.includes('/auth-bridge')) {
+              try {
+                const clone = res.clone();
+                event.waitUntil(caches.open(CACHE_NAME).then((c) => c.put('/index.html', clone)).catch(() => {}));
+              } catch (e) {}
+            }
+            return res;
+          }
           throw new Error('Network failed for navigation');
         })
         .catch(async () => {
@@ -162,8 +170,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Assets (JS/CSS from Vite) — network first with cache fallback
-  if (url.pathname.startsWith('/assets/') || url.pathname.match(/\.(js|css)$/)) {
+  // Assets (JS/CSS from Vite с хэшем в имени) — cache first: повторные открытия
+  // и перезагрузки мгновенны и не зависят от кратковременных обрывов сети
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(cacheFirstWithNetworkFallback(event.request));
+    return;
+  }
+  if (url.pathname.match(/\.(js|css)$/)) {
     event.respondWith(networkFirstWithCacheFallback(event.request));
     return;
   }
