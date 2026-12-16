@@ -113,7 +113,7 @@ import scheduleRoutes from './routes/schedule.js';
 import tenantSupportRoutes from './routes/tenant-support.js';
 import { tenantMiddleware } from './middleware/tenant.js';
 import { runTenantLoops } from './lib/tenant-loop.js';
-import { apiFloodLimit } from './lib/security.js';
+import { apiFloodLimit, getClientIp, rateLimit } from './lib/security.js';
 import { rejectBlockedIp } from './lib/ip-access.js';
 dotenv.config();
 
@@ -230,6 +230,16 @@ app.use('/api/tochka-acquiring/webhook', express.text({ type: () => true, limit:
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use('/api', rejectBlockedIp);
+// Приём клиентских JS-ошибок (ErrorBoundary / сбой ленивых чанков) в серверный журнал
+app.post('/api/client-error', rateLimit({ prefix: 'client-error', windowMs: 60_000, max: 20 }), (req, res) => {
+  const message = String(req.body?.message || '').slice(0, 500);
+  const stack = String(req.body?.stack || '').slice(0, 3000);
+  const extra = String(req.body?.extra || '').slice(0, 2000);
+  const url = String(req.body?.url || '').slice(0, 500);
+  const userAgent = String(req.body?.userAgent || req.headers['user-agent'] || '').slice(0, 300);
+  console.error('[client-error]', JSON.stringify({ ip: getClientIp(req), url, message, stack, extra, userAgent }));
+  res.status(204).end();
+});
 // NFS смонтирован целиком: каталог backup содержит SQL-дампы и не должен
 // попадать в публичную статическую раздачу ни под каким URL.
 const denyPrivateStorage = (req: express.Request, res: express.Response, next: express.NextFunction) => {

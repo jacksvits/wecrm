@@ -8,6 +8,19 @@ import './index.css';
 import { loadBranding } from './lib/branding';
 import { initNativePush } from './lib/nativePush';
 import { initSeo } from './lib/seo';
+import { AppErrorBoundary, reportClientError } from './components/AppErrorBoundary';
+
+const CHUNK_RELOAD_KEY = 'wecrm-chunk-reload';
+function handleChunkLoadError(msg: string) {
+  if (!/dynamically imported module|ChunkLoadError|Importing a module script failed/i.test(msg)) return;
+  reportClientError('chunk-load-error', msg);
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+    if (Date.now() - last < 30_000) return;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+  } catch { /* ignore */ }
+  window.location.reload();
+}
 
 // Загружаем кастомный брендинг (иконка PWA/favicon, логотип) до первого рендера
 loadBranding();
@@ -21,6 +34,7 @@ initSeo();
 window.addEventListener('error', (e) => {
   const msg = e.message || '';
   const filename = e.filename || '';
+  handleChunkLoadError(msg);
   if (
     msg.includes('startTime') ||
     msg.includes('Cannot read properties of undefined') ||
@@ -38,7 +52,8 @@ window.addEventListener('error', (e) => {
 
 // Защита от unhandledrejection с аналогичными ошибками
 window.addEventListener('unhandledrejection', (e) => {
-  const msg = String(e.reason || '');
+  const msg = String(e.reason?.message || e.reason || '');
+  handleChunkLoadError(msg);
   if (
     msg.includes('startTime') ||
     msg.includes('gosuslugi') ||
@@ -54,7 +69,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <><SplashScreen /><App /></>
+        <AppErrorBoundary><SplashScreen /><App /></AppErrorBoundary>
       </AuthProvider>
     </BrowserRouter>
   </React.StrictMode>,
