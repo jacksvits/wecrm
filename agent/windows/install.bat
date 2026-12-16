@@ -3,10 +3,11 @@ REM ===================================================================
 REM  WeCRM Agent (WeAGENT) - Windows service installer (Windows 10)
 REM  Run as Administrator!
 REM  Usage: install.bat [serverUrl] [contactId] - params skip prompts
-REM  Python 3.13 installs automatically from bundled installer if absent
+REM  Requires WeAGENT.exe (build it with build-exe.bat) in this folder.
+REM  No Python needed on the target PC.
 REM ===================================================================
 echo ==========================================
-echo  WeAGENT - WeCRM Agent installer
+echo  WeAGENT - WeCRM Agent installer (portable exe)
 echo  Run as Administrator!
 echo ==========================================
 echo.
@@ -24,7 +25,7 @@ exit /b 1
 :setup
 set "SERVER=%~1"
 set "CONTACT=%~2"
-set "PY=python"
+set "TARGET=%ProgramFiles%\WeAGENT"
 
 if "%SERVER%"=="" set /p "SERVER=WeCRM server URL [https://welans.cc]: "
 if "%SERVER%"=="" set "SERVER=https://welans.cc"
@@ -33,59 +34,59 @@ if "%CONTACT%"=="" set /p "CONTACT=Contact ID from client card, format 000-000-0
 echo %CONTACT%|findstr /r "^[0-9][0-9][0-9]-[0-9][0-9][0-9]-[0-9][0-9][0-9]$" >nul
 if errorlevel 1 goto bad_id
 
-where python >nul 2>&1
-if errorlevel 1 goto install_python
-goto have_python
+if not exist "%~dp0WeAGENT.exe" goto no_exe
 
-:install_python
-if not exist "%~dp0python-3.13.17-amd64.exe" goto no_python
-echo.
-echo Python not found. Installing bundled Python 3.13...
-start "" /wait "%~dp0python-3.13.17-amd64.exe" /quiet InstallAllUsers=0 PrependPath=1 Include_test=0
-if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe" set "PY=%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
-"%PY%" --version >nul 2>&1
-if errorlevel 1 goto no_python
-goto have_python
-
-:have_python
 echo.
 echo Server:   %SERVER%
 echo Contact:  %CONTACT%
-"%PY%" --version
+echo Target:   %TARGET%
 echo.
 
-echo [1/6] Installing pywin32...
-"%PY%" -m pip install --upgrade pywin32
+echo [1/6] Removing old WecrmAgent service (if present)...
+sc query WecrmAgent >nul 2>&1
+if not errorlevel 1 (
+    if exist "%TARGET%\WeAGENT.exe" "%TARGET%\WeAGENT.exe" stop >nul 2>&1
+    if exist "%TARGET%\WeAGENT.exe" "%TARGET%\WeAGENT.exe" remove >nul 2>&1
+    timeout /t 3 /nobreak >nul
+)
+
+echo [2/6] Copying WeAGENT.exe to %TARGET%...
+if not exist "%TARGET%" mkdir "%TARGET%"
+copy /y "%~dp0WeAGENT.exe" "%TARGET%\WeAGENT.exe" >nul
 if errorlevel 1 goto fail
 
-echo [2/6] pywin32 post-install (needed for services)...
-"%PY%" -c "import sys, os, subprocess; s=os.path.join(os.path.dirname(sys.executable),'Scripts','pywin32_postinstall.py'); subprocess.call([sys.executable, s, '-install'])"
-
-echo [3/6] Writing config to registry and desktop shortcut...
-"%PY%" -c "import winreg; k=winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE,r'SOFTWARE\WeCRM\Agent',0,winreg.KEY_SET_VALUE|winreg.KEY_WOW64_64KEY); winreg.SetValueEx(k,'ServerUrl',0,winreg.REG_SZ,r'%SERVER%'); winreg.SetValueEx(k,'ContactKey',0,winreg.REG_SZ,r'%CONTACT%')"
+echo [3/6] Writing config to registry...
+reg add "HKLM\SOFTWARE\WeCRM\Agent" /v ServerUrl /t REG_SZ /d "%SERVER%" /f >nul
 if errorlevel 1 goto fail
-"%PY%" -c "import os; from pathlib import Path; s=r'%SERVER%'.rstrip('/'); desk=Path(os.environ.get('PUBLIC', r'C:\Users\Public'))/'Desktop'; desk.mkdir(parents=True, exist_ok=True); (desk/'WeLANS \u0422\u0435\u0445 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0430.url').write_text('[InternetShortcut]\nURL='+s+'\nIconFile='+s+'/favicon.ico\nIconIndex=0\n', encoding='ascii')"
+reg add "HKLM\SOFTWARE\WeCRM\Agent" /v ContactKey /t REG_SZ /d "%CONTACT%" /f >nul
+if errorlevel 1 goto fail
+echo Desktop shortcut created.
+set "SHORTCUT=%PUBLIC%\Desktop\WeLANS Tech Support.url"
+> "%SHORTCUT%" echo [InternetShortcut]
+>> "%SHORTCUT%" echo URL=%SERVER%
+>> "%SHORTCUT%" echo IconFile=%SERVER%/favicon.ico
+>> "%SHORTCUT%" echo IconIndex=0
 
 echo [4/6] Installing WecrmAgent service...
-cd /d "%~dp0"
-"%PY%" agent.py install
+cd /d "%TARGET%"
+"%TARGET%\WeAGENT.exe" install
 if errorlevel 1 goto fail
 
 echo [5/6] Auto-restart on failure + autostart...
 sc failure WecrmAgent reset= 0 actions= restart/5000/restart/10000/restart/30000
 sc config WecrmAgent start= auto
 sc description WecrmAgent "Reports computer and system information to WeCRM"
-"%PY%" agent.py start
+"%TARGET%\WeAGENT.exe" start
 if errorlevel 1 goto svc_fail
 
 echo [6/6] Sending first test report...
-"%PY%" agent.py debug
+"%TARGET%\WeAGENT.exe" debug
 if errorlevel 1 goto svc_fail
 
 echo.
 echo ==========================================
 echo  Done! Service WecrmAgent is running.
-echo  Desktop shortcut WeCRM created.
+echo  Desktop shortcut created.
 echo  Check the Devices tab on contact %CONTACT%
 echo  in CRM in about a minute.
 echo ==========================================
@@ -97,8 +98,9 @@ echo.
 echo [ERROR] Service was installed but did not start or report.
 echo Diagnostics:
 echo   1) sc query WecrmAgent
-echo   2) python agent.py debug   (shows the exact error)
+echo   2) "%TARGET%\WeAGENT.exe" debug   (shows the exact error)
 echo   3) Event Viewer - Windows Logs - Application
+echo   4) Log: C:\ProgramData\WeCRM\agent.log
 pause
 exit /b 1
 
@@ -107,10 +109,10 @@ echo [ERROR] Contact ID must look like 000-000-000
 pause
 exit /b 1
 
-:no_python
-echo [ERROR] Python not found and bundled installer is missing/broken.
-echo Install Python 3.9+ from https://python.org
-echo and check "Add python.exe to PATH" during setup.
+:no_exe
+echo [ERROR] WeAGENT.exe not found next to install.bat.
+echo Build it on the build machine: build-exe.bat (needs Python).
+echo Then copy dist\WeAGENT.exe here and run install.bat again.
 pause
 exit /b 1
 

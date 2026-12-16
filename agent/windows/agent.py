@@ -7,7 +7,8 @@ WeCRM Agent — служба Windows 10 для передачи информац
 и периодически отправляет в CRM. Работает как системная служба (LocalSystem),
 запускается автоматически, автоматически перезапускается при сбое.
 
-Зависимости: Python 3.9+ (python.org), pywin32 (ставится install.bat).
+Зависимости: pywin32 (в сборке WeAGENT.exe — уже внутри, Python на целевом ПК
+не нужен; сборка — build-exe.bat, PyInstaller onefile).
 
 Конфигурация (HKLM\SOFTWARE\WeCRM\Agent):
   ServerUrl   — https://welans.cc (или поддомен организации)
@@ -36,7 +37,7 @@ import win32serviceutil
 import win32event
 import servicemanager
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
 SERVICE_NAME = "WecrmAgent"
 SERVICE_DISPLAY = "WeCRM Agent (устройства клиентов)"
 
