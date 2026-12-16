@@ -75,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Сигнал видео-заставке: приложение прошло инициализацию и готово к показу
   useEffect(() => {
     if (!loading) {
+      (window as any).__wecrmTrace?.('auth-ready', 'hasUser=' + !!user);
       (window as any).__wecrmAppReady = true;
       (window as any).__wecrmSplashCheck?.();
     }

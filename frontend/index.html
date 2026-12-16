@@ -61,6 +61,20 @@
     <div id="wecrm-splash-loader">Загрузка WeCRM…</div>
   </div>
   <script>
+    window.__wecrmTrace = function (stage, info) {
+      try {
+        var body = JSON.stringify({ message: 'trace:' + stage, stack: String(info || '').slice(0, 1500), url: location.href, userAgent: navigator.userAgent });
+        if (navigator.sendBeacon) { if (navigator.sendBeacon('/api/client-error', new Blob([body], { type: 'application/json' }))) return; }
+        fetch('/api/client-error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () {});
+      } catch (e) {}
+    };
+    window.__wecrmTrace('html-inline');
+    window.addEventListener('error', function (e) {
+      window.__wecrmTrace('window-error', (e.message || 'resource') + ' @ ' + (e.filename || (e.target && e.target.src) || '') + ':' + (e.lineno || 0));
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+      window.__wecrmTrace('unhandled-rejection', e.reason && (e.reason.stack || e.reason.message) || String(e.reason));
+    });
     (function () {
       var el = document.getElementById('wecrm-splash');
       var video = document.getElementById('wecrm-splash-video');
@@ -82,6 +96,7 @@
       // Опция «Показывать заставку» и своё видео из настроек дизайна.
       // Фолбэк: при недоступности API заставка показывается как раньше (дефолтное видео).
       function start(splashEnabled, splashUrl) {
+        window.__wecrmTrace('branding-start', 'enabled=' + splashEnabled + ' appReady=' + !!window.__wecrmAppReady);
         if (!splashEnabled) {
           if (el) el.remove();
           window.__wecrmAppReady = true;
@@ -101,6 +116,7 @@
 
         function hideNow() {
           if (hidden) return;
+          window.__wecrmTrace('splash-hide');
           hidden = true;
           el.classList.add('hide');
           setTimeout(function () { el.remove(); }, 400);

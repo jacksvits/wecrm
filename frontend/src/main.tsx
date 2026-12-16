@@ -65,6 +65,7 @@ window.addEventListener('unhandledrejection', (e) => {
   }
 });
 
+(window as any).__wecrmTrace?.('react-entry');
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
