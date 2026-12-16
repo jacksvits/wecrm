@@ -46,7 +46,7 @@ const passwordSchema = z.object({
 router.get('/', async (req: any, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.user!.id },
-    include: { role: { select: { name: true, allowedPages: true } } },
+    include: { role: { select: { name: true, isEmployee: true, allowedPages: true } } },
   });
   if (!user) return res.status(404).json({ error: 'User not found' });
   const linkedContact = await getLinkedContact(user.id);
@@ -60,6 +60,7 @@ router.get('/', async (req: any, res) => {
     phone: user.phone,
     linkedContact,
     role: user.role?.name || 'user',
+    isEmployee: user.role?.isEmployee === true || user.role?.name === 'admin',
     allowedPages: user.role?.allowedPages || [],
     mobileNav: user.mobileNav || [],
     timezone: user.timezone ?? null,
@@ -128,7 +129,7 @@ router.patch('/', async (req: any, res) => {
     const user = await prisma.user.update({
       where: { id: req.user!.id },
       data,
-      include: { role: { select: { name: true, allowedPages: true } } },
+      include: { role: { select: { name: true, isEmployee: true, allowedPages: true } } },
     });
     const linkedContact = await getLinkedContact(user.id);
     res.json({
@@ -141,6 +142,7 @@ router.patch('/', async (req: any, res) => {
       phone: user.phone,
       linkedContact,
       role: user.role?.name || 'user',
+      isEmployee: user.role?.isEmployee === true || user.role?.name === 'admin',
       allowedPages: user.role?.allowedPages || [],
       mobileNav: user.mobileNav || [],
     timezone: user.timezone ?? null,

@@ -1,12 +1,15 @@
 /**
- * Серверный слушатель MTProto: держит подключение Telegram для каждого
- * залогиненного пользователя CRM и отправляет Web Push (VAPID) о новых
- * сообщениях — работает даже когда CRM закрыта.
+ * Единый менеджер MTProto-подключений Telegram (teleproto/GramJS).
+ * У каждого пользователя CRM — строго ОДНО подключение на процесс:
+ * его совместно используют Telegram Web и слушатель push-уведомлений.
+ * Параллельные подключения с одним sessionString вызывают AUTH_KEY_DUPLICATED.
  */
 import { prisma } from './prisma.js';
 import { sendPushToUser } from './push.js';
 
-const listeners = new Map<string, any>();
+const clients = new Map<string, any>();
+const inflight = new Map<string, Promise<any>>();
+const pushAttached = new WeakSet<object>();
 
 async function loadGram(): Promise<any> {
   const mod = await import('teleproto');
@@ -26,19 +29,9 @@ async function proxyTransport() {
   return undefined;
 }
 
-export async function ensureTelegramListener(userId: string) {
-  if (listeners.has(userId)) return;
-  const session = await prisma.telegramClientSession.findUnique({ where: { userId } });
-  if (!session) return;
-  const settings = await prisma.telegramClientSettings.findFirst();
-  if (!settings) return;
-  const g = await loadGram();
-  const t = await proxyTransport();
-  const client = new g.TelegramClient(new g.StringSession(session.sessionString), settings.apiId, settings.apiHash, {
-    connectionRetries: 3,
-    ...(t ? { transport: t } : {}),
-  });
-  await client.connect();
+function attachPushHandler(client: any, userId: string) {
+  if (pushAttached.has(client)) return;
+  pushAttached.add(client);
   client.addEventHandler(async (event: any) => {
     try {
       const upd = event?.update || event;
@@ -57,13 +50,67 @@ export async function ensureTelegramListener(userId: string) {
       console.log('[TG Push] handler error:', e?.errorMessage || e?.toString());
     }
   });
-  listeners.set(userId, client);
-  console.log(`[TG Push] Listener started for user ${userId}`);
+}
+
+export async function getSharedTelegramClient(userId: string): Promise<any> {
+  const existing = clients.get(userId);
+  if (existing) {
+    try { if (existing.connected) return existing; } catch { /* переподключим */ }
+    clients.delete(userId);
+  }
+  const running = inflight.get(userId);
+  if (running) return running;
+
+  const init = (async () => {
+    const session = await prisma.telegramClientSession.findUnique({ where: { userId } });
+    if (!session) {
+      const err: any = new Error('Вы не авторизованы в Telegram');
+      err.status = 401;
+      throw err;
+    }
+    const settings = await prisma.telegramClientSettings.findFirst();
+    if (!settings) {
+      const err: any = new Error('Клиент Telegram не настроен. Администратору: укажите API ID и API Hash (my.telegram.org) в настройках Telegram Web.');
+      err.status = 400;
+      throw err;
+    }
+    const g = await loadGram();
+    const t = await proxyTransport();
+    const client = new g.TelegramClient(new g.StringSession(session.sessionString), settings.apiId, settings.apiHash, {
+      connectionRetries: 3,
+      useWSS: false,
+      ...(t ? { transport: t } : {}),
+    });
+    await client.connect();
+    attachPushHandler(client, userId);
+    clients.set(userId, client);
+    return client;
+  })();
+  inflight.set(userId, init);
+  try {
+    return await init;
+  } finally {
+    inflight.delete(userId);
+  }
+}
+
+export function registerSharedTelegramClient(userId: string, client: any) {
+  clients.set(userId, client);
+  attachPushHandler(client, userId);
+}
+
+export async function disconnectSharedTelegramClient(userId: string) {
+  const c = clients.get(userId);
+  clients.delete(userId);
+  if (c) { try { await c.disconnect(); } catch { /* ignore */ } }
+}
+
+export async function ensureTelegramListener(userId: string) {
+  await getSharedTelegramClient(userId);
 }
 
 export async function stopTelegramListener(userId: string) {
-  const c = listeners.get(userId);
-  if (c) { try { await c.disconnect(); } catch { /* ignore */ } listeners.delete(userId); }
+  await disconnectSharedTelegramClient(userId);
 }
 
 export async function initTelegramListeners() {
@@ -72,7 +119,7 @@ export async function initTelegramListeners() {
     for (const s of sessions) {
       try { await ensureTelegramListener(s.userId); } catch (e: any) { console.log('[TG Push] init listener failed:', s.userId, e?.message); }
     }
-    console.log(`[TG Push] Init done: ${listeners.size} listeners`);
+    console.log(`[TG Push] Init done: ${clients.size} listeners`);
   } catch (e: any) {
     console.log('[TG Push] Init error:', e?.message);
   }

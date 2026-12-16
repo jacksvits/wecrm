@@ -55,8 +55,12 @@ export function TaskList() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  // Пользователь с контактом, привязанным по телефону, видит задачи контакта
-  const hasContactLink = !!(user as any)?.linkedContact;
+  // Внешний клиент с привязанным контактом видит все задачи контакта (включая завершённые);
+  // для сотрудников и админов действует их настройка профиля «Скрывать выполненные задачи»
+  const isStaff = (user as any)?.role === 'admin'
+    || (user as any)?.isEmployee === true
+    || (typeof (user as any)?.role === 'object' && (user as any)?.role?.isEmployee === true);
+  const hasContactLink = !!(user as any)?.linkedContact && !isStaff;
   // Гостевой доступ: создание задач недоступно
   const isGuest = (user as any)?.isGuest === true;
   const canEditTask = (task: Task) => isAdmin || task.creatorId === user?.id || (task.curators || []).some(c => c.id === user?.id);

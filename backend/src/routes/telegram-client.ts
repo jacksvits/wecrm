@@ -15,7 +15,7 @@ import { promisify } from 'util';
 const execFileAsync = promisify(execFile);
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
-import { ensureTelegramListener, stopTelegramListener } from '../lib/telegram-listener.js';
+import { getSharedTelegramClient, registerSharedTelegramClient, disconnectSharedTelegramClient } from '../lib/telegram-listener.js';
 
 const router = Router();
 
@@ -53,30 +53,11 @@ async function proxyTransport() {
   return undefined; // напрямую (если провайдер не блокирует Telegram)
 }
 
-// Клиенты в памяти: userId -> TelegramClient (prisma уже tenant-scoped)
-const clients = new Map<string, any>();
 // Ожидающие завершения логина: userId -> { client, phone }
 const pending = new Map<string, any>();
 
 async function getSettings() {
   return prisma.telegramClientSettings.findFirst();
-}
-
-async function buildClient(sessionString: string) {
-  const settings = await getSettings();
-  if (!settings) {
-    throw new HttpError('Клиент Telegram не настроен. Администратору: укажите API ID и API Hash (my.telegram.org) в настройках Telegram Web.', 400);
-  }
-  const g = await loadGram();
-  const t = await proxyTransport();
-  const client = new g.TelegramClient(
-    new g.StringSession(sessionString),
-    settings.apiId,
-    settings.apiHash,
-    { connectionRetries: 3, useWSS: false, ...(t ? { transport: t } : {}) },
-  );
-  await client.connect();
-  return client;
 }
 
 async function cancelPending(userId: string) {
@@ -89,16 +70,11 @@ async function cancelPending(userId: string) {
 
 async function getClient(req: AuthRequest) {
   if (req.user?.isGuest) throw new HttpError('Гостевой доступ: недоступно', 403);
-  const userId = req.user!.id;
-  const cached = clients.get(userId);
-  if (cached) {
-    try { if (cached.connected) return cached; } catch { clients.delete(userId); }
+  try {
+    return await getSharedTelegramClient(req.user!.id);
+  } catch (err: any) {
+    throw new HttpError(err?.message || 'Ошибка подключения к Telegram', err?.status || 500);
   }
-  const session = await prisma.telegramClientSession.findUnique({ where: { userId } });
-  if (!session) throw new HttpError('Вы не авторизованы в Telegram', 401);
-  const client = await buildClient(session.sessionString);
-  clients.set(userId, client);
-  return client;
 }
 
 // Доступ к клиенту Telegram контролируется флагом роли canAccessTelegramClient
@@ -236,8 +212,7 @@ router.post('/verify', authMiddleware, roleGate, async (req: AuthRequest, res) =
         username: me.username || '',
       },
     });
-    clients.set(req.user!.id, p.client);
-    void ensureTelegramListener(req.user!.id).catch(() => { /* слушатель поднимется позже */ });
+    registerSharedTelegramClient(req.user!.id, p.client);
     pending.delete(req.user!.id);
     res.json({
       loggedIn: true,
@@ -248,13 +223,11 @@ router.post('/verify', authMiddleware, roleGate, async (req: AuthRequest, res) =
 
 router.delete('/session', authMiddleware, roleGate, async (req: AuthRequest, res) => {
   try {
-    const cached = clients.get(req.user!.id);
+    const cached = await getSharedTelegramClient(req.user!.id).catch(() => null);
     if (cached) {
       try { await cached.logOut(); } catch { /* сессия могла быть уже недействительна */ }
-      try { await cached.disconnect(); } catch { /* игнор */ }
-      clients.delete(req.user!.id);
     }
-    void stopTelegramListener(req.user!.id);
+    await disconnectSharedTelegramClient(req.user!.id);
     await prisma.telegramClientSession.deleteMany({ where: { userId: req.user!.id } });
     res.json({ loggedIn: false });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
@@ -400,13 +373,13 @@ const uploadTmp = multer({
 
 router.post('/dialogs/:id/messages', authMiddleware, roleGate, uploadTmp.single('file'), async (req: AuthRequest, res) => {
   const tmpPath = req.file?.path;
+  let oggPath: string | null = null;
   try {
     const client = await getClient(req);
     const peer = await client.getEntity(BigInt(req.params.id));
     const text = (req.body.text || '').toString();
     const sendOpts: any = {};
     if (text) sendOpts.message = text;
-    let oggPath: string | null = null;
     if (tmpPath) {
       sendOpts.file = tmpPath;
       if (req.body.voice === '1') {

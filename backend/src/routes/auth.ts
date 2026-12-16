@@ -116,7 +116,7 @@ router.post('/register', rejectBlockedIp, rateLimit({ prefix: 'register', window
         name: data.name,
         roleId: defaultRole.id,
       },
-      include: { role: { select: { name: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
+      include: { role: { select: { name: true, isEmployee: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
     });
 
     const roleName = user.role?.name || 'user';
@@ -138,6 +138,7 @@ router.post('/register', rejectBlockedIp, rateLimit({ prefix: 'register', window
         phone: user.phone,
         linkedContact: await getLinkedContact(user.id),
         role: roleName,
+        isEmployee: (user as any).role?.isEmployee === true || roleName === 'admin',
         roleId: user.roleId,
         allowedPages,
         mobileNav: user.mobileNav || [],
@@ -166,13 +167,13 @@ router.post('/login', rejectBlockedIp, rateLimit({ prefix: 'login-ip-fail', wind
     // Try to find by email first, then by username
     let user = await prisma.user.findUnique({
       where: { email: data.login },
-      include: { role: { select: { name: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
+      include: { role: { select: { name: true, isEmployee: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
     });
 
     if (!user) {
       user = await prisma.user.findUnique({
         where: { username: data.login },
-        include: { role: { select: { name: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
+        include: { role: { select: { name: true, isEmployee: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
       });
     }
 
@@ -206,6 +207,7 @@ router.post('/login', rejectBlockedIp, rateLimit({ prefix: 'login-ip-fail', wind
         phone: user.phone,
         linkedContact: await getLinkedContact(user.id),
         role: roleName,
+        isEmployee: (user as any).role?.isEmployee === true || roleName === 'admin',
         roleId: user.roleId,
         allowedPages,
         mobileNav: user.mobileNav || [],
@@ -251,7 +253,7 @@ router.get('/me', async (req, res) => {
     const decoded = jwt.verify(token, JWT_SECRET) as any;
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      include: { role: { select: { name: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canAccessSupportChat: true, canAccessTelegramClient: true, canSeeAllSupportTickets: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
+      include: { role: { select: { name: true, isEmployee: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canAccessSupportChat: true, canAccessTelegramClient: true, canSeeAllSupportTickets: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
     });
     if (!user) return res.status(401).json({ error: 'User not found' });
 
@@ -267,6 +269,7 @@ router.get('/me', async (req, res) => {
       username: user.username,
       name: user.name,
       role: user.role?.name || 'user',
+      isEmployee: user.role?.isEmployee === true || user.role?.name === 'admin',
       roleId: user.roleId,
       avatar: user.avatar,
       emails: user.emails,
@@ -337,6 +340,7 @@ const publicUser = (user: any, roleName: string, allowedPages: string[]) => {
     username: user.username,
     name: user.name,
     role: roleName,
+    isEmployee: user.role?.isEmployee === true || roleName === 'admin',
     roleId: user.roleId,
     avatar: user.avatar,
     allowedPages,
@@ -363,7 +367,7 @@ router.post('/impersonate', authMiddleware, adminOnly, rateLimit({ prefix: 'impe
     if (userId === req.user!.id) return res.status(400).json({ error: 'Вы уже в своём аккаунте' });
     const target = await prisma.user.findUnique({
       where: { id: userId },
-      include: { role: { select: { name: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
+      include: { role: { select: { name: true, isEmployee: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
     });
     if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
     const { token, roleName, allowedPages } = issueToken(target, req.user!.id);
@@ -390,7 +394,7 @@ router.post('/stop-impersonation', authMiddleware, async (req: AuthRequest, res)
     if (!impersonatorId) return res.status(400).json({ error: 'Нет активного переключения аккаунта' });
     const admin = await prisma.user.findUnique({
       where: { id: impersonatorId },
-      include: { role: { select: { name: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
+      include: { role: { select: { name: true, isEmployee: true, allowedPages: true, showFinancesTab: true, stockAccess: true, canChangeTaskStatus: true, allowedTaskStatuses: true, canCreateNews: true, canEditNews: true, canHandleSpam: true, showCalendarMetric: true, canReadContactAccesses: true, canEditContactAccesses: true, canDeleteContactAccesses: true } } },
     });
     if (!admin) return res.status(401).json({ error: 'User not found' });
     const { token, roleName, allowedPages } = issueToken(admin);
