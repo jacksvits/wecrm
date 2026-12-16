@@ -42,10 +42,23 @@
       width: 100%; height: 100%;
       object-fit: cover; /* обрезка по ширине экрана */
     }
+    #wecrm-splash-loader {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      color: #fff; font: 500 14px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      pointer-events: none;
+    }
+    #wecrm-splash-loader::before {
+      content: ''; width: 34px; height: 34px; border-radius: 50%;
+      border: 3px solid rgba(255,255,255,0.25); border-top-color: #00b300;
+      animation: wecrm-splash-spin 0.9s linear infinite;
+    }
+    @keyframes wecrm-splash-spin { to { transform: rotate(360deg); } }
   </style>
   <div id="wecrm-splash" hidden>
     <video id="wecrm-splash-video"
            autoplay muted playsinline preload="auto"></video>
+    <div id="wecrm-splash-loader">Загрузка WeCRM…</div>
   </div>
   <script>
     (function () {
@@ -81,20 +94,34 @@
       function showSplash() {
         try { sessionStorage.setItem('wecrm-splash-shown', '1'); } catch (e) {}
 
-        var videoDone = false, appReady = false, hidden = false;
+        var videoDone = false, videoStarted = false, appReady = false, hidden = false;
         el.hidden = false;
 
-        function tryHide() {
-          if (hidden || !videoDone || !appReady) return;
+        function hideNow() {
+          if (hidden) return;
           hidden = true;
           el.classList.add('hide');
           setTimeout(function () { el.remove(); }, 600);
         }
+        function tryHide() {
+          if (hidden || !videoDone || !appReady) return;
+          hideNow();
+        }
         // React сигнализирует о готовности через __wecrmSplashCheck (см. AuthContext)
         window.__wecrmSplashCheck = function () {
           appReady = true;
+          // Если приложение готово, а видео ещё не начало играть (медленная сеть) —
+          // не держим пользователя на чёрном экране
+          setTimeout(function () {
+            if (!videoStarted) { videoDone = true; tryHide(); }
+          }, 2500);
           tryHide();
         };
+        video.addEventListener('playing', function () {
+          videoStarted = true;
+          var loader = document.getElementById('wecrm-splash-loader');
+          if (loader) loader.style.display = 'none';
+        });
         // Видео проигрывается один раз — после 'ended' фейд к приложению
         video.addEventListener('ended', function () {
           videoDone = true;
@@ -108,11 +135,9 @@
         setTimeout(function () {
           videoDone = true;
           tryHide();
-        }, 15000);
-        // Абсолютный предел: заставка не держится дольше 20 секунд
-        setTimeout(function () {
-          if (!hidden) { hidden = true; el.classList.add('hide'); setTimeout(function () { el.remove(); }, 600); }
-        }, 20000);
+        }, 6000);
+        // Абсолютный предел: заставка не держится дольше 8 секунд
+        setTimeout(hideNow, 8000);
         var p = video.play();
         if (p && p.catch) p.catch(function () {
           videoDone = true; tryHide();

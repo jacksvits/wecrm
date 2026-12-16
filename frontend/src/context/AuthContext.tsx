@@ -39,10 +39,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    // Таймаут против «вечной загрузки» при зависшем запросе после смены сети (VPN/Wi-Fi/LTE).
+    // Токен при сетевом сбое не удаляем (при 401 его очищает api-клиент).
+    const timeout = setTimeout(() => setLoading(false), 10_000);
     api.auth.me()
       .then(setUser)
-      .catch(() => localStorage.removeItem('token'))
-      .finally(() => setLoading(false));
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(timeout);
+        setLoading(false);
+      });
     // Системный часовой пояс организации — для форматирования дат/времени
     fetch('/api/branding')
       .then((r) => r.ok ? r.json() : null)
