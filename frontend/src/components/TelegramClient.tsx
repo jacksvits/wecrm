@@ -155,9 +155,15 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
     try {
       const list: Dialog[] = await api('/dialogs');
       setDialogs(list);
+      setError('');
       onUnread?.(list.reduce((s, d) => s + (d.unread || 0), 0));
-      // уведомления: не при первой загрузке, только когда окно в фоне или без фокуса
-    } catch { /* фоновая подгрузка */ }
+    } catch (e: any) {
+      if (e?.status === 401) {
+        setMe(null);
+        setDialogs([]);
+        setError(e.message);
+      }
+    }
   }, [onUnread]);
 
   const loadSession = useCallback(async () => {
@@ -166,7 +172,7 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
       setConfigured(cfg.configured);
       if (cfg.configured) {
         const s = await api('/session');
-        if (s.loggedIn) { setMe(s.user); refreshDialogs(); }
+        if (s.loggedIn) { setMe(s.user); await refreshDialogs(); }
       }
     } catch (e: any) { setError(e.message); }
     finally { setLoading(false); }

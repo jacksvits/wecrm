@@ -57,6 +57,9 @@ export async function getSharedTelegramClient(userId: string): Promise<any> {
   if (existing) {
     try { if (existing.connected) return existing; } catch { /* переподключим */ }
     clients.delete(userId);
+    // Обязательно останавливаем фоновый reconnect старого клиента, иначе два
+    // подключения с одним auth_key снова вызовут AUTH_KEY_DUPLICATED
+    try { await existing.disconnect(); } catch { /* ignore */ }
   }
   const running = inflight.get(userId);
   if (running) return running;

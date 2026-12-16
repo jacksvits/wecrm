@@ -73,6 +73,10 @@ async function getClient(req: AuthRequest) {
   try {
     return await getSharedTelegramClient(req.user!.id);
   } catch (err: any) {
+    const raw = String(err?.errorMessage || err?.message || '');
+    if (raw.includes('AUTH_KEY_DUPLICATED') || raw.includes('Concurrent usage')) {
+      throw new HttpError('Сессия Telegram была отозвана или устарела. Войдите в Telegram заново по коду из приложения.', 401);
+    }
     throw new HttpError(err?.message || 'Ошибка подключения к Telegram', err?.status || 500);
   }
 }
