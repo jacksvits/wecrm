@@ -205,6 +205,15 @@ function stripVkDecorations(content: string): string {
   return t.trim();
 }
 
+// При отправке комментария из CRM в ВК добавляются подпись сотрудника и,
+// при наличии файлов, список ссылок на вложения. В обсуждении CRM эти
+// служебные части не хранятся — их нельзя считать редактированием в ВК.
+function stripCrmOutgoingDecorations(content: string, authorName: string): string {
+  const authorPrefix = `${authorName}:\n`;
+  const body = content.startsWith(authorPrefix) ? content.slice(authorPrefix.length) : content;
+  return body.replace(/\n\n📎 Вложения:[\s\S]*$/, '').trim();
+}
+
 // Ссылка на диалог с клиентом в сообщениях сообщества ВК
 function vkDialogUrl(groupId: number, peerId: number | bigint): string {
   return `https://vk.com/gim${groupId}?sel=${peerId}`;
@@ -255,19 +264,33 @@ async function syncVkMessageEdit(comment: any, msg: VkMessage) {
   if (vkEditInFlight.has(msg.id)) return;
   vkEditInFlight.add(msg.id);
   try {
-    const freshText = (msg.text || '').trim();
+    let freshText = (msg.text || '').trim();
     if (!freshText) return;
 
     // Перечитываем комментарий из БД: параллельный обработчик мог успеть
     // его обновить — снимок из аргумента уже неактуален
-    const actual = await prisma.comment.findUnique({ where: { id: comment.id } });
+    const actual = await prisma.comment.findUnique({
+      where: { id: comment.id },
+      include: { author: { select: { id: true, name: true, avatar: true } } },
+    });
     if (!actual) return;
+
+    const authorPrefix = actual.author?.name ? `${actual.author.name}:\n` : '';
+    const isCrmOutgoing = msg.out === 1 && Boolean(authorPrefix) && freshText.startsWith(authorPrefix);
+    if (isCrmOutgoing) {
+      freshText = stripCrmOutgoingDecorations(freshText, actual.author.name);
+      if (!freshText) return;
+    }
+
     const stripped = stripVkDecorations(actual.content);
     // Цитата reply-сообщения — служебная часть: сравниваем и пересобираем
     // текст без неё, саму цитату сохраняем
     const quoteMatch = stripped.match(/^(↩ Ответ на: [^\n]*\n)/);
     const quote = quoteMatch ? quoteMatch[1] : '';
-    const storedText = quote ? stripped.slice(quote.length) : stripped;
+    let storedText = quote ? stripped.slice(quote.length) : stripped;
+    if (isCrmOutgoing) {
+      storedText = stripCrmOutgoingDecorations(storedText, actual.author.name);
+    }
     if (storedText === freshText) return;
 
     const suffix = msg.attachments?.length ? ` [${msg.attachments.length} влож.]` : '';
