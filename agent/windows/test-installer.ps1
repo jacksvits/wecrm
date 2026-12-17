@@ -1,0 +1,131 @@
+param(
+  [Parameter(Mandatory = $true)][string]$AgentExe,
+  [Parameter(Mandatory = $true)][string]$OutputDir
+)
+
+$ErrorActionPreference = 'Stop'
+$TestServer = 'http://127.0.0.1:8765'
+$TestContact = '123-456-789'
+$Target = Join-Path $env:ProgramFiles 'WeAGENT'
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Nsi = Join-Path $ScriptDir 'installer.nsi'
+$Universal = Join-Path $OutputDir 'WeAGENT-Setup.exe'
+$Personal = Join-Path $OutputDir "WeAGENT-$TestContact-Setup.exe"
+$Invalid = Join-Path $OutputDir 'WeAGENT-Invalid-Setup.exe'
+
+New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+
+function Assert-True([bool]$Condition, [string]$Message) {
+  if (-not $Condition) { throw $Message }
+}
+
+function Build-Installer([string]$Contact, [string]$Output) {
+  & makensis /V2 "/DDEFAULT_SERVER=$TestServer" "/DDEFAULT_CONTACT=$Contact" "/DAGENT_EXE=$AgentExe" "/DOUTPUT_INSTALLER=$Output" $Nsi
+  Assert-True ($LASTEXITCODE -eq 0) "NSIS build failed: $Output"
+  $bytes = [System.IO.File]::ReadAllBytes($Output)
+  Assert-True ($bytes.Length -gt 1000000) "Installer is unexpectedly small: $Output"
+  Assert-True ($bytes[0] -eq 0x4d -and $bytes[1] -eq 0x5a) "Installer is not a PE/MZ file: $Output"
+}
+
+function Assert-ServiceAbsent {
+  Start-Sleep -Seconds 2
+  Assert-True (-not (Get-Service -Name WecrmAgent -ErrorAction SilentlyContinue)) 'WecrmAgent service still exists'
+}
+
+function Assert-Installation {
+  Assert-True ($LASTEXITCODE -eq 0) "Installer returned $LASTEXITCODE"
+  Assert-True (Test-Path (Join-Path $Target 'WeAGENT.exe')) 'Installed WeAGENT.exe is missing'
+  Assert-True (Test-Path (Join-Path $Target 'Uninstall.exe')) 'Uninstall.exe is missing'
+  $service = Get-Service -Name WecrmAgent -ErrorAction Stop
+  Assert-True ($service.Status -eq 'Running') "Service is not running: $($service.Status)"
+  $config = Get-ItemProperty -Path 'HKLM:\SOFTWARE\WeCRM\Agent'
+  Assert-True ($config.ServerUrl -eq $TestServer) "Unexpected ServerUrl: $($config.ServerUrl)"
+  Assert-True ($config.ContactKey -eq $TestContact) "Unexpected ContactKey: $($config.ContactKey)"
+}
+
+# Onefile должен запускаться с PATH, в котором нет Python и каталога сборки.
+$OldPath = $env:PATH
+try {
+  $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+  & $AgentExe --help | Out-Null
+  Assert-True ($LASTEXITCODE -eq 0) "Standalone agent --help failed: $LASTEXITCODE"
+}
+finally {
+  $env:PATH = $OldPath
+}
+
+Build-Installer '' $Universal
+Build-Installer $TestContact $Personal
+Build-Installer '123-45-789' $Invalid
+
+# Пустой и неверный ID обязаны остановить установку даже в silent-режиме.
+& $Universal /S
+Assert-True ($LASTEXITCODE -ne 0) 'Universal installer accepted an empty contact ID'
+& $Invalid /S
+Assert-True ($LASTEXITCODE -ne 0) 'Installer accepted a malformed contact ID'
+Assert-ServiceAbsent
+Assert-True (-not (Test-Path $Target)) 'Invalid installation created the target directory'
+
+# Локальный HTTP endpoint: тест не создаёт фиктивных устройств в production CRM.
+$HttpJob = Start-Job -ScriptBlock {
+  $listener = New-Object System.Net.HttpListener
+  $listener.Prefixes.Add('http://127.0.0.1:8765/')
+  $listener.Start()
+  try {
+    while ($listener.IsListening) {
+      $context = $listener.GetContext()
+      $reader = New-Object System.IO.StreamReader($context.Request.InputStream, $context.Request.ContentEncoding)
+      $null = $reader.ReadToEnd()
+      $reader.Close()
+      if ($context.Request.Url.AbsolutePath -eq '/api/agent/report') {
+        $json = '{"ok":true,"deviceId":"ci-test","token":"0123456789abcdef0123456789abcdef0123456789abcdef"}'
+      } else {
+        $json = '{"ok":true}'
+      }
+      $buffer = [System.Text.Encoding]::UTF8.GetBytes($json)
+      $context.Response.StatusCode = 200
+      $context.Response.ContentType = 'application/json'
+      $context.Response.ContentLength64 = $buffer.Length
+      $context.Response.OutputStream.Write($buffer, 0, $buffer.Length)
+      $context.Response.Close()
+    }
+  }
+  finally {
+    $listener.Stop()
+    $listener.Close()
+  }
+}
+
+try {
+  Start-Sleep -Seconds 2
+  Assert-True ($HttpJob.State -eq 'Running') "Local HTTP server did not start: $($HttpJob | Out-String)"
+
+  # Персональная установка и повторная установка поверх существующей версии.
+  & $Personal /S
+  Assert-Installation
+  & $Personal /S
+  Assert-Installation
+  Start-Sleep -Seconds 2
+  $logPath = Join-Path $env:ProgramData 'WeCRM\agent.log'
+  Assert-True ((Select-String -Path $logPath -Pattern 'HTTP 200' -ErrorAction SilentlyContinue) -ne $null) 'No successful report in agent.log'
+  & (Join-Path $Target 'Uninstall.exe') /S
+  Assert-True ($LASTEXITCODE -eq 0) 'Personal uninstall failed'
+  Assert-ServiceAbsent
+  Assert-True (-not (Test-Path (Join-Path $Target 'WeAGENT.exe'))) 'Personal agent was not removed'
+
+  # Универсальный вариант получает ID через то же runtime-поле/параметр.
+  & $Universal /S "/SERVER=$TestServer" "/CONTACT=$TestContact"
+  Assert-Installation
+  & (Join-Path $Target 'Uninstall.exe') /S
+  Assert-True ($LASTEXITCODE -eq 0) 'Universal uninstall failed'
+  Assert-ServiceAbsent
+}
+finally {
+  Stop-Job $HttpJob -ErrorAction SilentlyContinue
+  Remove-Job $HttpJob -Force -ErrorAction SilentlyContinue
+  & sc.exe stop WecrmAgent 2>$null | Out-Null
+  & sc.exe delete WecrmAgent 2>$null | Out-Null
+  Remove-Item $Invalid -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host 'WeAGENT standalone EXE and NSIS installer smoke tests passed.'

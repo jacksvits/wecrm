@@ -120,7 +120,7 @@ export function ContactDetail() {
           {contact.clientKey && (
             <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
               <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>ID для агента</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+              <span style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 14 }}>
                 <code style={{ background: '#f5f5f5', padding: '2px 8px', borderRadius: 6, fontSize: 13 }}>{contact.clientKey}</code>
                 <button
                   onClick={() => { navigator.clipboard.writeText(contact.clientKey!); }}
@@ -130,11 +130,19 @@ export function ContactDetail() {
                 <button
                   onClick={async () => {
                     try { await api.clientDevices.installer(contact.id); }
-                    catch (e: any) { alert(e.message || 'Не удалось сформировать архив'); }
+                    catch (e: any) { alert(e.message || 'Не удалось сформировать EXE-установщик'); }
                   }}
-                  title="Скачать WeAGENT с предзаполненными параметрами"
+                  title="Скачать WeAGENT с предзаполненными адресом сервера и ID контакта"
                   style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
                 >⬇ Скачать агента</button>
+                <button
+                  onClick={async () => {
+                    try { await api.clientDevices.installer(); }
+                    catch (e: any) { alert(e.message || 'Не удалось сформировать EXE-установщик'); }
+                  }}
+                  title="Скачать универсальный WeAGENT: ID контакта нужно ввести при установке"
+                  style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
+                >⬇ Универсальный EXE</button>
               </span>
             </div>
           )}

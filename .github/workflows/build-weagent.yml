@@ -1,0 +1,161 @@
+name: Build and release WeAGENT
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'После успешных тестов разместить агент на сервере и задеплоить WeCRM'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python for the build machine
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: agent/windows/requirements.txt
+
+      - name: Build standalone WeAGENT.exe
+        shell: cmd
+        run: agent\windows\build-exe.bat
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis --no-progress -y
+
+      - name: Build and test personal and universal installers
+        shell: pwsh
+        run: |
+          $agent = (Resolve-Path 'agent/windows/dist/WeAGENT.exe').Path
+          $release = Join-Path (Split-Path -Parent $agent) '..\release'
+          $release = [System.IO.Path]::GetFullPath($release)
+          & 'agent/windows/test-installer.ps1' -AgentExe $agent -OutputDir $release
+
+      - name: Upload WeAGENT artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: weagent-windows
+          path: |
+            agent/windows/dist/WeAGENT.exe
+            agent/windows/release/WeAGENT-Setup.exe
+            agent/windows/release/WeAGENT-123-456-789-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy-production:
+    if: inputs.deploy
+    needs: build-windows
+    runs-on: ubuntu-latest
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Download tested WeAGENT
+        uses: actions/download-artifact@v4
+        with:
+          name: weagent-windows
+          path: weagent
+
+      - name: Install SSH client tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass openssh-client
+
+      - name: Deploy tested agent and WeCRM
+        timeout-minutes: 90
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'mkdir -p /home/crm/wecrm/agent/windows/dist'
+          sshpass -e scp -O "${SSH_OPTS[@]}" weagent/WeAGENT.exe "$SSH_USER@$SSH_HOST:/home/crm/wecrm/agent/windows/dist/WeAGENT.exe.new"
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+
+          test -s agent/windows/dist/WeAGENT.exe.new
+          mv agent/windows/dist/WeAGENT.exe.new agent/windows/dist/WeAGENT.exe
+          chmod 755 agent/windows/dist/WeAGENT.exe
+          printf 'Agent SHA256: '
+          sha256sum agent/windows/dist/WeAGENT.exe
+
+          if ! git diff --quiet || ! git diff --cached --quiet; then
+            echo 'ABORT: on the server there are uncommitted changes'
+            exit 1
+          fi
+
+          echo '=== Explicit NFS backup before deploy ==='
+          ./backup.sh download
+          latest_backup=$(find /mnt/nfs/wecrm-uploads/backup/download -maxdepth 1 -type f -name 'wecrm_backup_*.sql.gz' -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          test -n "$latest_backup"
+          test -s "$latest_backup"
+          gzip -t "$latest_backup"
+          echo "Verified fresh main DB backup: $latest_backup"
+
+          echo '=== Blue-green deploy ==='
+          ./deploy.sh
+
+          active=$(cat .active-pair)
+          if [ "$active" = green ]; then
+            be_port=4002
+            be_container=wecrm-green-backend-1
+            fe_container=wecrm-green-frontend-1
+          else
+            be_port=4000
+            be_container=wecrm-backend-1
+            fe_container=wecrm-frontend-1
+          fi
+          echo "Active pair: $active; backend: $be_container"
+          docker inspect --format '{{.State.Health.Status}}' "$be_container" | grep -qx healthy
+          docker exec "$be_container" sh -c 'command -v makensis >/dev/null && test -s /app/agent-windows/dist/WeAGENT.exe'
+
+          curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/api/health | grep -q '"status":"ok"'
+          index=$(curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/)
+          asset=$(printf '%s' "$index" | grep -oE '/assets/[^" ]+\.(js|css)' | head -1)
+          test -n "$asset"
+          curl -fsSk -m 20 -o /dev/null --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset"
+          docker exec "$fe_container" sh -c "grep -R -l 'Универсальный EXE' /usr/share/nginx/html/assets | head -1 | grep -q ."
+
+          admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          test -n "$admin_id"
+          token=$(docker exec -e ADMIN_ID="$admin_id" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'10m'}))")
+
+          echo '=== Production installer API: universal ==='
+          curl -fsS -m 180 -D /tmp/weagent-universal.headers -H "X-Auth-Token: $token" \
+            "http://127.0.0.1:$be_port/api/client-devices/installer" -o /tmp/WeAGENT-Setup.exe
+          test "$(head -c 2 /tmp/WeAGENT-Setup.exe)" = MZ
+          grep -qi '^Content-Type: application/vnd.microsoft.portable-executable' /tmp/weagent-universal.headers
+          grep -qi 'filename="WeAGENT-Setup.exe"' /tmp/weagent-universal.headers
+
+          read -r contact_id contact_key < <(docker exec wecrm-db-1 psql -U crm -d wecrm -tA -F ' ' -c "SELECT id, client_key FROM contacts WHERE client_key ~ '^[0-9]{3}-[0-9]{3}-[0-9]{3}$' ORDER BY \"createdAt\" LIMIT 1")
+          test -n "$contact_id"
+          test -n "$contact_key"
+          echo "Testing personalized installer for contact ID: $contact_key"
+          echo '=== Production installer API: personal ==='
+          curl -fsS -m 180 -D /tmp/weagent-personal.headers -H "X-Auth-Token: $token" \
+            "http://127.0.0.1:$be_port/api/client-devices/installer?contactId=$contact_id" -o "/tmp/WeAGENT-$contact_key-Setup.exe"
+          test "$(head -c 2 "/tmp/WeAGENT-$contact_key-Setup.exe")" = MZ
+          grep -qi '^Content-Type: application/vnd.microsoft.portable-executable' /tmp/weagent-personal.headers
+          grep -qi "filename=\"WeAGENT-$contact_key-Setup.exe\"" /tmp/weagent-personal.headers
+          if cmp -s /tmp/WeAGENT-Setup.exe "/tmp/WeAGENT-$contact_key-Setup.exe"; then
+            echo 'ERROR: personal and universal installers are identical'
+            exit 1
+          fi
+          ls -lh /tmp/WeAGENT-Setup.exe "/tmp/WeAGENT-$contact_key-Setup.exe"
+          rm -f /tmp/WeAGENT-Setup.exe "/tmp/WeAGENT-$contact_key-Setup.exe" /tmp/weagent-*.headers
+
+          echo '=== Recent backend errors (diagnostic output) ==='
+          docker logs "$be_container" --since 15m 2>&1 | grep -iE 'error|exception' | tail -20 || true
+          echo '=== WeAGENT deploy and production verification complete ==='
+          REMOTE

@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import path from 'path';
-import { createRequire } from 'module';
-// CJS-модуль: в ESM-сборке подключаем через createRequire.
-// archiver v8 — классовый API: new ZipArchive(...) вместо archiver('zip', ...)
-const require = createRequire(import.meta.url);
-const { ZipArchive } = require('archiver');
+import os from 'os';
+import { execFile } from 'child_process';
+import { mkdtemp, readFile, rm } from 'fs/promises';
+import { promisify } from 'util';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 
@@ -61,70 +60,93 @@ const updateSchema = z.object({
 });
 
 
-// Скачивание агента Windows с предзаполненными параметрами текущего
-// тенанта (Host запроса) и контакта (clientKey). Менеджер передаёт архив
-// клиенту — установщик спросит только права администратора.
+const execFileAsync = promisify(execFile);
+const CONTACT_KEY_RE = /^\d{3}-\d{3}-\d{3}$/;
+
+function requestServerUrl(req: AuthRequest): string {
+  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+  const value = `${proto}://${req.get('host') || ''}`;
+  // Host и схема попадают только в аргумент execFile, а не в исходник NSIS.
+  // Разрешаем обычный HTTPS/HTTP-origin без пути, query, credentials и пробелов.
+  if (!/^https?:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(value)) {
+    throw new Error('Некорректный адрес сервера WeCRM');
+  }
+  const parsed = new URL(value);
+  const port = parsed.port ? Number(parsed.port) : (parsed.protocol === 'https:' ? 443 : 80);
+  if (port < 1 || port > 65535) throw new Error('Некорректный порт сервера WeCRM');
+  return parsed.origin;
+}
+
+// Самодостаточный EXE с уже встроенным PyInstaller-агентом. Без contactId
+// формируется универсальный установщик с пустым обязательным полем ID.
 router.get('/installer', async (req: AuthRequest, res) => {
+  let tempDir = '';
+  let cleaned = false;
+  const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  };
+
   try {
-    // Разрешено всем авторизованным пользователям CRM
-    const contactId = req.query.contactId as string | undefined;
-    if (!contactId) return res.status(400).json({ error: 'Необходим contactId' });
-    const contact = await (prisma as any).contact.findUnique({
-      where: { id: contactId },
-      select: { id: true, clientKey: true },
-    });
-    if (!contact || !contact.clientKey) {
-      return res.status(404).json({ error: 'У контакта нет ID для агента' });
+    // Разрешено всем авторизованным пользователям CRM.
+    const contactId = typeof req.query.contactId === 'string' ? req.query.contactId : '';
+    let key = '';
+    if (contactId) {
+      const contact = await (prisma as any).contact.findUnique({
+        where: { id: contactId },
+        select: { id: true, clientKey: true },
+      });
+      if (!contact || !contact.clientKey) {
+        return res.status(404).json({ error: 'У контакта нет ID для агента' });
+      }
+      key = String(contact.clientKey);
+      if (!CONTACT_KEY_RE.test(key)) {
+        return res.status(409).json({ error: 'ID контакта для агента имеет неверный формат' });
+      }
     }
 
-    const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
-    const serverUrl = `${proto}://${req.get('host')}`;
-    const key: string = contact.clientKey;
-
-    const archive: any = new ZipArchive({ zlib: { level: 9 } });
-    archive.on('warning', (e: any) => console.warn('[client-devices] installer zip warning:', e.message));
-    archive.on('error', (e: any) => {
-      console.error('[client-devices] installer zip error:', e.message);
-      if (!res.headersSent) res.status(500).json({ error: 'Ошибка формирования установщика' });
-      else res.end();
-    });
-
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="WeAGENT.zip"`);
-    archive.pipe(res);
-
-    // Файлы агента (копия agent/windows, зашитая в образ backend)
+    const serverUrl = requestServerUrl(req);
     const agentDir = path.join(process.cwd(), 'agent-windows');
-    archive.directory(agentDir, false);
+    const agentExe = path.join(agentDir, 'dist', 'WeAGENT.exe');
+    const installerScript = path.join(agentDir, 'installer.nsi');
+    try {
+      const header = await readFile(agentExe);
+      if (header.length < 2 || header[0] !== 0x4d || header[1] !== 0x5a) throw new Error('not PE');
+    } catch {
+      return res.status(503).json({ error: 'Автономный WeAGENT.exe ещё не размещён на сервере. Запустите сборку Windows-агента.' });
+    }
 
-    // Персонализированный установщик: подставляет URL тенанта и ID контакта
-    const runner = [
-      '@echo off',
-      'REM ==========================================================',
-      `REM  WeCRM Agent - personalized installer for contact ${key}`,
-      `REM  Server: ${serverUrl}`,
-      'REM  Run as Administrator!',
-      'REM ==========================================================',
-      'call "%~dp0install.bat" "' + serverUrl + '" "' + key + '"',
-      '',
-    ].join('\r\n');
-    // Тот же запуск, но через единый exe-установщик (если есть в архиве)
-    const exeRunner = [
-      '@echo off',
-      'if exist "%~dp0WeAGENT.exe" (',
-      '  "%~dp0WeAGENT.exe" "' + serverUrl + '" "' + key + '"',
-      ') else (',
-      '  call "%~dp0install.bat" "' + serverUrl + '" "' + key + '"',
-      ')',
-      '',
-    ].join('\r\n');
-    archive.append(runner, { name: `INSTALL-${key}.bat` });
-    archive.append(exeRunner, { name: `WeAGENT-${key}.bat` });
+    tempDir = await mkdtemp(path.join(os.tmpdir(), 'weagent-'));
+    const filename = key ? `WeAGENT-${key}-Setup.exe` : 'WeAGENT-Setup.exe';
+    const output = path.join(tempDir, filename);
+    await execFileAsync('makensis', [
+      '-V2',
+      `-DDEFAULT_SERVER=${serverUrl}`,
+      `-DDEFAULT_CONTACT=${key}`,
+      `-DAGENT_EXE=${agentExe}`,
+      `-DOUTPUT_INSTALLER=${output}`,
+      installerScript,
+    ], { timeout: 120000, maxBuffer: 1024 * 1024, windowsHide: true });
 
-    await archive.finalize();
+    const data = await readFile(output);
+    if (data.length < 2 || data[0] !== 0x4d || data[1] !== 0x5a) {
+      throw new Error('NSIS вернул файл без PE-заголовка');
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+    res.setHeader('Content-Length', String(data.length));
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.once('finish', cleanup);
+    res.once('close', cleanup);
+    res.end(data);
   } catch (e: any) {
     console.error('[client-devices] installer error:', e.message);
-    if (!res.headersSent) res.status(500).json({ error: 'Ошибка формирования установщика' });
+    await cleanup();
+    if (!res.headersSent) res.status(500).json({ error: 'Ошибка формирования EXE-установщика' });
+    else res.end();
   }
 });
 
