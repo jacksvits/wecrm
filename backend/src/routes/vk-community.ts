@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../lib/prisma.js';
-import { processVkMessage } from '../vk-community/processor.js';
+import { processVkMessage, syncExistingVkMessage } from '../vk-community/processor.js';
 
 // ===== Плагин «ВК сообщество»: VK Callback API webhook =====
 // Публичный путь остаётся прежним (/api/vk/webhook) — URL задан в настройках
@@ -32,7 +32,7 @@ router.post('/webhook', async (req: Request, res: Response) => {
       return res.status(200).send(settings.confirmationString || 'ok');
     }
 
-    if (type === 'message_new' || type === 'message_reply') {
+    if (type === 'message_new' || type === 'message_reply' || type === 'message_edit') {
       const msg = object?.message;
       if (!msg) {
         return res.status(200).send('ok');
@@ -40,8 +40,13 @@ router.post('/webhook', async (req: Request, res: Response) => {
 
       console.log(`[VK Webhook] ${type} from peer ${msg.peer_id}, msg_id=${msg.id}`);
 
-      // Process the message immediately
-      await processVkMessage(msg, settings);
+      // Новые сообщения импортируем, а правка обновляет только ранее
+      // импортированный комментарий и никогда не создаёт задачу задним числом.
+      if (type === 'message_edit') {
+        await syncExistingVkMessage(msg);
+      } else {
+        await processVkMessage(msg, settings);
+      }
       return res.status(200).send('ok');
     }
 

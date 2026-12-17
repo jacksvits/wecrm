@@ -19,6 +19,7 @@ export interface VkMessage {
   from_id: number;
   text: string;
   out?: number;
+  update_time?: number;
   attachments?: any[];
   // Исходное сообщение, если это ответ (reply) в переписке ВК
   reply_message?: { id: number; from_id?: number; text?: string; attachments?: any[] } | null;
@@ -276,35 +277,56 @@ async function syncVkMessageEdit(comment: any, msg: VkMessage) {
     // сравнении stripVkDecorations вернёт ровно quote + freshText
     const newContent = prefix + quote + freshText + suffix + dialogLink;
 
-    await prisma.comment.update({
+    const updated = await prisma.comment.update({
       where: { id: actual.id },
       data: { content: newContent, editedAt: new Date() },
+      include: { author: { select: { id: true, name: true, avatar: true } } },
+    });
+    const attachments = await prisma.fileAttachment.findMany({
+      where: { entityType: 'comment', entityId: actual.id },
+      select: { id: true, originalName: true, mimeType: true, size: true, path: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
     });
     console.log(`[VK Processor] Msg ${msg.id} edited, comment ${actual.id} updated`);
-    broadcast(CHANNELS.COMMENTS, { action: 'update', entity: 'comment', taskId: actual.taskId });
+    // Тот же контракт, что у ручного редактирования/закрепления комментария:
+    // TaskDetail обновляет открытое обсуждение сразу, без перезагрузки страницы
+    broadcast(CHANNELS.COMMENTS, {
+      action: 'update_comment',
+      entity: 'task',
+      id: actual.taskId,
+      comment: { ...updated, attachments },
+    });
   } finally {
     vkEditInFlight.delete(msg.id);
   }
 }
 
-export async function processVkMessage(msg: VkMessage, settings: any) {
-  console.log('[VK Processor] Processing msg ' + msg.id + ' from peer ' + msg.peer_id);
-
-  // Check if already processed as a task (первый комментарий такой задачи
-  // тоже имеет этот vk_message_id — при правке синхронизируем его)
+// Обрабатывает только уже импортированное сообщение. Используется для
+// message_edit и для правок, найденных polling'ом ниже вотермарка: неизвестное
+// старое сообщение из истории ВК таким путём в CRM не попадёт.
+export async function syncExistingVkMessage(msg: VkMessage): Promise<boolean> {
   const existingTask = await prisma.task.findUnique({ where: { vkMessageId: msg.id } });
   if (existingTask) {
     const firstComment = await prisma.comment.findUnique({ where: { vkMessageId: msg.id } });
     if (firstComment) await syncVkMessageEdit(firstComment, msg);
-    return;
+    return true;
   }
 
-  // Check if already processed as a comment
   const existingComment = await prisma.comment.findUnique({ where: { vkMessageId: msg.id } });
   if (existingComment) {
     await syncVkMessageEdit(existingComment, msg);
-    return;
+    return true;
   }
+
+  return false;
+}
+
+export async function processVkMessage(msg: VkMessage, settings: any) {
+  console.log('[VK Processor] Processing msg ' + msg.id + ' from peer ' + msg.peer_id);
+
+  // Первый комментарий задачи, созданной из сообщения ВК, тоже имеет этот
+  // vk_message_id — при правке синхронизируем его вместо пропуска как дубля.
+  if (await syncExistingVkMessage(msg)) return;
 
   const fromId = msg.peer_id;
   const text = msg.text || '';

@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma.js';
-import { processVkMessage, VkMessage } from './processor.js';
+import { processVkMessage, syncExistingVkMessage, VkMessage } from './processor.js';
 
 export class VkCommunityWorker {
   private timer?: NodeJS.Timeout;
@@ -107,9 +107,17 @@ export class VkCommunityWorker {
         }
 
         for (const msg of messages) {
-          if (msg.id <= lastId) continue;
+          const isNew = msg.id > lastId;
+          // Не импортируем старую переписку, но не пропускаем правки: ВК
+          // сохраняет исходный id и выставляет update_time. Синхронизируем
+          // только сообщения, которые уже есть в CRM.
+          if (!isNew && !msg.update_time) continue;
           try {
-            await processVkMessage(msg, this.settings);
+            if (isNew) {
+              await processVkMessage(msg, this.settings);
+            } else {
+              await syncExistingVkMessage(msg);
+            }
           } catch (err) {
             console.error(`[VK Community Worker] processVkMessage error for msg ${msg.id} peer ${msg.peer_id}:`, err);
           }
