@@ -20,6 +20,7 @@ jobs:
           cd /home/crm/wecrm
           docker exec wecrm-email-worker-1 npx tsx -e "(async()=>{
           const { platformPrisma, getTenantPrisma } = await import('./src/lib/tenant.js');
+          BigInt.prototype.toJSON = function() { return this.toString(); };
           const dbs = await platformPrisma.\$queryRaw\`SELECT datname FROM pg_database WHERE datname = 'wecrm' OR datname LIKE 'wecrm_t_%' ORDER BY datname\`;
           for (const row of dbs) {
             const dbName = row.datname;
