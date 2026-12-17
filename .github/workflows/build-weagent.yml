@@ -32,7 +32,13 @@ jobs:
 
       - name: Install NSIS
         shell: pwsh
-        run: choco install nsis --no-progress -y
+        run: |
+          choco install nsis --no-progress -y
+          $makensis = Get-ChildItem "$env:ProgramData\chocolatey\lib\nsis" -Recurse -Filter makensis.exe | Select-Object -First 1
+          if (-not $makensis) { $makensis = Get-ChildItem 'C:\Program Files (x86)\NSIS', 'C:\Program Files\NSIS' -Recurse -Filter makensis.exe -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          if (-not $makensis) { throw 'makensis.exe not found after Chocolatey install' }
+          $makensis.DirectoryName >> $env:GITHUB_PATH
+          Write-Host "NSIS: $($makensis.FullName)"
 
       - name: Build and test personal and universal installers
         shell: pwsh
