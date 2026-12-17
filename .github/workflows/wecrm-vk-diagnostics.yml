@@ -18,7 +18,7 @@ jobs:
           sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 crm@89.23.5.137 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /home/crm/wecrm
-          docker exec wecrm-email-worker-1 npx tsx -e "
+          docker exec wecrm-email-worker-1 npx tsx -e "(async()=>{
           import { platformPrisma, getTenantPrisma } from './src/lib/tenant.js';
           const dbs = await platformPrisma.\$queryRaw\`SELECT datname FROM pg_database WHERE datname = 'wecrm' OR datname LIKE 'wecrm_t_%' ORDER BY datname\`;
           for (const row of dbs) {
@@ -40,6 +40,6 @@ jobs:
               console.log('VK_RECORDS ' + JSON.stringify({ dbName, error: json.error?.error_msg, messages }));
             }
           }
-          process.exit(0);
+          })().catch(err => { console.error(err); process.exit(1); }).then(() => process.exit(0));
           "
           REMOTE
