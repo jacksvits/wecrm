@@ -47,8 +47,10 @@ function Assert-Installation {
 $OldPath = $env:PATH
 try {
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-  & $AgentExe --help | Out-Null
-  Assert-True ($LASTEXITCODE -eq 0) "Standalone agent --help failed: $LASTEXITCODE"
+  $helpOutput = (& $AgentExe --help 2>&1 | Out-String)
+  # HandleCommandLine из pywin32 возвращает 1 для справки — это не сбой запуска.
+  Assert-True ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 1) "Standalone agent --help failed: $LASTEXITCODE`n$helpOutput"
+  Assert-True ($helpOutput -notmatch 'Traceback|No module named|failed to execute') "Standalone agent startup error: $helpOutput"
 }
 finally {
   $env:PATH = $OldPath
