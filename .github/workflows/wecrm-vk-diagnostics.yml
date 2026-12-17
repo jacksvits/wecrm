@@ -25,11 +25,12 @@ jobs:
           for (const row of dbs) {
             const dbName = row.datname;
             const db = dbName === 'wecrm' ? platformPrisma : getTenantPrisma(dbName);
-            const found = await db.comment.findMany({ where: { OR: [{ content: { contains: '2350' } }, { content: { contains: '10365899349' } }, { content: { contains: 'сумма с доставкой 8420' } }] }, select: { id: true, taskId: true, vkMessageId: true, content: true, editedAt: true, createdAt: true, author: { select: { name: true } } } });
+            const found = await db.comment.findMany({ where: { OR: [{ content: { contains: 'Cromax PM 200/30/2,7' } }, { content: { contains: '10365899349' } }, { content: { contains: 'сумма с доставкой 8420' } }] }, select: { id: true, taskId: true, vkMessageId: true, content: true, editedAt: true, createdAt: true, author: { select: { name: true } } } });
             if (!found.length) continue;
             const taskId = found[0].taskId;
             const task = await db.task.findUnique({ where: { id: taskId }, select: { id: true, vkPeerId: true, vkGroupId: true } });
-            const comments = await db.comment.findMany({ where: { taskId }, select: { id: true, vkMessageId: true, content: true, editedAt: true, createdAt: true, author: { select: { name: true } } }, orderBy: { createdAt: 'asc' } });
+            if (!task) continue;
+          const comments = await db.comment.findMany({ where: { taskId, vkMessageId: { not: null } }, select: { id: true, vkMessageId: true, content: true, editedAt: true, createdAt: true, author: { select: { name: true } } }, orderBy: { createdAt: 'asc' } });
             console.log('CRM_RECORDS ' + JSON.stringify({ dbName, task, comments }));
             const settings = await db.vkCommunitySettings.findFirst({ where: { groupId: task.vkGroupId } });
             if (settings?.accessToken && task?.vkPeerId) {
