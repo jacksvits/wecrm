@@ -17,6 +17,18 @@ RUN npm ci
 
 COPY . .
 RUN mkdir -p /app/uploads
+
+# CI заранее скачивает Linux engines на GitHub Runner и передаёт их на сервер.
+# Каталог привязан к версии Prisma, чтобы после обновления не использовать старый engine.
+RUN engine_version="$(node -p "require('./node_modules/@prisma/engines-version').enginesVersion")" && \
+    engine_dir="prisma/engines/$engine_version" && \
+    if [ -s "$engine_dir/schema-engine-debian-openssl-3.0.x" ] && [ -s "$engine_dir/libquery_engine-debian-openssl-3.0.x.so.node" ]; then \
+        cp "$engine_dir/schema-engine-debian-openssl-3.0.x" "$engine_dir/libquery_engine-debian-openssl-3.0.x.so.node" node_modules/@prisma/engines/ && \
+        chmod 755 node_modules/@prisma/engines/schema-engine-debian-openssl-3.0.x && \
+        echo "Using pre-downloaded Prisma engines: $engine_version"; \
+    else \
+        echo "Pre-downloaded Prisma engines not found; using Prisma download"; \
+    fi
 RUN npx prisma generate
 
 EXPOSE 4000

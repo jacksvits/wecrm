@@ -63,6 +63,9 @@ agent/windows/dist/
 agent/windows/release/
 agent/windows/installer/files/
 
+# Linux Prisma engines для offline-сборки на сервере (передаются из CI, не для git)
+backend/prisma/engines/
+
 # Случайный lock в корне не используется; фиксируем только backend/frontend.
 /package-lock.json
 
