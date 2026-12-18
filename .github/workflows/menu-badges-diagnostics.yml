@@ -31,7 +31,7 @@ jobs:
           docker ps --filter "name=$backend" --format 'backend={{.Names}} status={{.Status}}'
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' AND u.email NOT LIKE '%@wecrm.local' ORDER BY u.\"createdAt\" ASC LIMIT 1")
           echo "admin_found=$([ -n "$admin_id" ] && echo yes || echo no)"
-          docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT r.name AS role, r.\"canSeeAllSupportTickets\", COUNT(u.id) AS users FROM roles r LEFT JOIN users u ON u.\"roleId\"=r.id WHERE r.name='admin' OR r.\"canSeeAllSupportTickets\"=true GROUP BY r.id,r.name,r.\"canSeeAllSupportTickets\" ORDER BY r.name"
+          docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT r.name AS role, r.\"can_see_all_support_tickets\", COUNT(u.id) AS users FROM roles r LEFT JOIN users u ON u.\"roleId\"=r.id WHERE r.name='admin' OR r.\"can_see_all_support_tickets\"=true GROUP BY r.id,r.name,r.\"can_see_all_support_tickets\" ORDER BY r.name"
           token=$(docker exec "$backend" node -e "console.log(require('jsonwebtoken').sign({id:process.argv[1]},process.env.JWT_SECRET,{expiresIn:'10m'}))" "$admin_id")
           for n in 1 2; do
             echo "menu_badges_call=$n"
@@ -39,7 +39,7 @@ jobs:
             echo
           done
           curl -fsS -m 20 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/auth/me" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s);const u=x.user||x;console.log(JSON.stringify({role:u.role,canSeeAllSupportTickets:u.canSeeAllSupportTickets,allowedPages:u.allowedPages,soundEnabled:u.soundEnabled}))})"
-          docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT url,type,COUNT(*) AS unread FROM notifications WHERE \"userId\"='$admin_id' AND \"readAt\" IS NULL GROUP BY url,type ORDER BY url,type"
+          docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT url,type,COUNT(*) AS unread FROM notifications WHERE \"user_id\"='$admin_id' AND \"read_at\" IS NULL GROUP BY url,type ORDER BY url,type"
           index=$(curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/)
           asset=$(printf '%s' "$index" | grep -oE '/assets/index-[^\" ]+\.js' | head -1)
           echo "served_asset=$asset"
