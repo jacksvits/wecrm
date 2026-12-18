@@ -1,0 +1,71 @@
+name: Diagnose linked 1C PDF
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Install SSH client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass openssh-client
+      - name: Reproduce real linked PDF request
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+          active=$(cat .active-pair)
+          if [ "$active" = green ]; then
+            be_port=4002
+            be_container=wecrm-green-backend-1
+          else
+            be_port=4000
+            be_container=wecrm-backend-1
+          fi
+          echo "Active pair: $active; backend: $be_container"
+          admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm_t_stihlpsk -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          test -n "$admin_id"
+          token=$(docker exec -e ADMIN_ID="$admin_id" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'10m'}))")
+          status=$(curl -sS -m 120 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $token" -o /tmp/onec-diagnose-orders.json -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders?limit=20&offset=0&includeDetails=1")
+          echo "Orders HTTP $status"
+          test "$status" = 200
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          payload=json.load(open('/tmp/onec-diagnose-orders.json'))
+          targets=[]
+          for details in (payload.get('detailsById') or {}).values():
+              order_id=str((details.get('order') or {}).get('id') or '')
+              for doc in details.get('linkedDocuments') or []:
+                  if order_id and doc.get('kind') in ('invoice','act') and doc.get('id'):
+                      targets.append((str(doc['kind']),order_id,str(doc['id']),str(doc.get('number') or '')))
+          Path('/tmp/onec-diagnose-targets.txt').write_text(''.join('\t'.join(v)+'\n' for v in targets))
+          print('Targets:', ', '.join(f'{k} {n}' for k,_,_,n in targets) or 'none')
+          PY
+          while IFS="$(printf '\t')" read -r kind order_id document_id number; do
+            test -n "$kind" || continue
+            echo "=== $kind $number ==="
+            http=$(curl -sS -m 120 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $token" -o /tmp/onec-diagnose-response.bin -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders/$order_id/documents/$kind/$document_id/pdf")
+            echo "PDF HTTP $http"
+            if [ "$http" = 200 ]; then
+              head -c 4 /tmp/onec-diagnose-response.bin; echo
+            else
+              python3 -c "from pathlib import Path; print(Path('/tmp/onec-diagnose-response.bin').read_text(errors='replace')[:4000])"
+            fi
+          done < /tmp/onec-diagnose-targets.txt
+          echo '=== Backend linked PDF errors ==='
+          docker logs "$be_container" --since 30m 2>&1 | grep -F '[onec-plugin] linked document PDF error:' | tail -10 || true
+          rm -f /tmp/onec-diagnose-orders.json /tmp/onec-diagnose-targets.txt /tmp/onec-diagnose-response.bin
+          REMOTE
