@@ -1041,7 +1041,7 @@ export class OneCClient {
       ? { entity: 'Document_СчетНаОплатуКлиенту', referenceField: 'ДокументОснование', title: 'Счёт на оплату', children: ['Товары'] }
       : { entity: 'Document_АктВыполненныхРабот', referenceField: 'ЗаказКлиента', title: 'Акт выполненных работ', children: ['Товары', 'Услуги'] };
 
-    const orderRaw = await this.request(`${this.entityUrl(encodeURI('Document_ЗаказКлиента'), normalizedOrderId)}?$format=json&$select=Ref_Key,Number,Date,Контрагент_Key`);
+    const orderRaw = await this.request(`${this.entityUrl(encodeURI('Document_ЗаказКлиента'), normalizedOrderId)}?$format=json&$select=Ref_Key,Number,Date,Контрагент_Key,ЦенаВключаетНДС`);
     const orderRow = orderRaw?.d ?? orderRaw;
     if (!orderRow?.Ref_Key) throw new Error('Заказ 1С не найден');
 
@@ -1065,28 +1065,41 @@ export class OneCClient {
 
     let itemRows: any[] = [];
     let childLoaded = false;
-    for (const child of spec.children) {
-      const embedded = documentRow[child]?.results ?? documentRow[child];
-      if (Array.isArray(embedded)) {
-        itemRows = embedded;
-        childLoaded = true;
-      } else {
-        try {
-          itemRows = await this.readCollection(
-            encodeURI(`${spec.entity}_${child}`),
-            undefined,
-            true,
-            `Ref_Key eq guid'${normalizedDocumentId}'`,
-          );
+    let itemOwner = documentRow;
+    const readItems = async (owner: any, entity: string, ownerId: string, children: string[]) => {
+      for (const child of children) {
+        const embedded = owner[child]?.results ?? owner[child];
+        if (Array.isArray(embedded)) {
+          itemRows = embedded;
           childLoaded = true;
-        } catch {
-          // В разных конфигурациях 1С табличная часть может называться «Товары» или «Услуги».
+          itemOwner = owner;
+        } else {
+          try {
+            itemRows = await this.readCollection(
+              encodeURI(`${entity}_${child}`),
+              undefined,
+              true,
+              `Ref_Key eq guid'${ownerId}'`,
+            );
+            childLoaded = true;
+            itemOwner = owner;
+          } catch {
+            // В разных конфигурациях 1С табличная часть может называться «Товары» или «Услуги».
+          }
         }
+        if (childLoaded && itemRows.length) break;
+        if (childLoaded && child === children[children.length - 1]) break;
       }
-      if (childLoaded && itemRows.length) break;
-      if (childLoaded && child === spec.children[spec.children.length - 1]) break;
+    };
+    await readItems(documentRow, spec.entity, normalizedDocumentId, spec.children);
+    if (!childLoaded && kind === 'invoice') {
+      // В УТ 11 у счёта есть только этапы оплаты, а товары печатная форма получает
+      // из проверенного выше заказа-основания. Сумма и дата остаются из самого счёта.
+      await readItems(orderRow, 'Document_ЗаказКлиента', normalizedOrderId, ['Товары', 'Услуги']);
     }
-    if (!childLoaded) throw new Error(`Табличная часть документа «${spec.title}» недоступна через OData 1С`);
+    if (!childLoaded) throw new Error(kind === 'invoice'
+      ? 'Позиции счёта и его заказа-основания недоступны через OData 1С'
+      : `Табличная часть документа «${spec.title}» недоступна через OData 1С`);
 
     const nomenclatureIds = [...new Set(itemRows.map((row) => this.extractGuid(row['Номенклатура_Key'] ?? row['Номенклатура'])).filter((id): id is string => !!id))];
     const nomenclatureNames = new Map<string, string>();
@@ -1100,7 +1113,7 @@ export class OneCClient {
       }
     }
     const units = await this.unitsMap();
-    const pricesIncludeVat = documentRow['ЦенаВключаетНДС'] === true;
+    const pricesIncludeVat = itemOwner['ЦенаВключаетНДС'] === true;
     const vatRates = new Set<string>();
     const items = itemRows.map((row) => {
       const nomenclatureId = this.extractGuid(row['Номенклатура_Key'] ?? row['Номенклатура']);
