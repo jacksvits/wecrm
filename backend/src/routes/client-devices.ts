@@ -3,7 +3,8 @@ import { z } from 'zod';
 import path from 'path';
 import os from 'os';
 import { execFile } from 'child_process';
-import { mkdtemp, readFile, rm } from 'fs/promises';
+import { createReadStream } from 'fs';
+import { mkdtemp, open, rm, stat } from 'fs/promises';
 import { promisify } from 'util';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
@@ -63,6 +64,17 @@ const updateSchema = z.object({
 const execFileAsync = promisify(execFile);
 const CONTACT_KEY_RE = /^\d{3}-\d{3}-\d{3}$/;
 
+async function hasMzHeader(filename: string): Promise<boolean> {
+  const handle = await open(filename, 'r');
+  try {
+    const header = Buffer.alloc(2);
+    const { bytesRead } = await handle.read(header, 0, 2, 0);
+    return bytesRead === 2 && header[0] === 0x4d && header[1] === 0x5a;
+  } finally {
+    await handle.close();
+  }
+}
+
 function requestServerUrl(req: AuthRequest): string {
   const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
   const value = `${proto}://${req.get('host') || ''}`;
@@ -111,8 +123,7 @@ router.get('/installer', async (req: AuthRequest, res) => {
     const agentExe = path.join(agentDir, 'dist', 'WeAGENT.exe');
     const installerScript = path.join(agentDir, 'installer.nsi');
     try {
-      const header = await readFile(agentExe);
-      if (header.length < 2 || header[0] !== 0x4d || header[1] !== 0x5a) throw new Error('not PE');
+      if (!(await hasMzHeader(agentExe))) throw new Error('not PE');
     } catch {
       return res.status(503).json({ error: 'Автономный WeAGENT.exe ещё не размещён на сервере. Запустите сборку Windows-агента.' });
     }
@@ -129,19 +140,25 @@ router.get('/installer', async (req: AuthRequest, res) => {
       installerScript,
     ], { timeout: 120000, maxBuffer: 1024 * 1024, windowsHide: true });
 
-    const data = await readFile(output);
-    if (data.length < 2 || data[0] !== 0x4d || data[1] !== 0x5a) {
+    if (!(await hasMzHeader(output))) {
       throw new Error('NSIS вернул файл без PE-заголовка');
     }
+    const { size } = await stat(output);
 
     res.status(200);
     res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
-    res.setHeader('Content-Length', String(data.length));
+    res.setHeader('Content-Length', String(size));
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.once('finish', cleanup);
     res.once('close', cleanup);
-    res.end(data);
+    const stream = createReadStream(output);
+    stream.on('error', (e) => {
+      console.error('[client-devices] installer stream error:', e.message);
+      if (!res.headersSent) res.status(500).json({ error: 'Ошибка чтения EXE-установщика' });
+      else if (!res.writableEnded) res.end();
+    });
+    stream.pipe(res);
   } catch (e: any) {
     console.error('[client-devices] installer error:', e.message);
     await cleanup();

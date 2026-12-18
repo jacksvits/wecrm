@@ -40,6 +40,8 @@ export function ContactDetail() {
   const [activeTab, setActiveTab] = useState<'info' | 'devices' | 'tasks' | 'deals' | 'projects' | 'accesses'>('info');
   const [loading, setLoading] = useState(true);
   const [contactTypes, setContactTypes] = useState<ContactType[]>([]);
+  const [installerBusy, setInstallerBusy] = useState(false);
+  const [installerHint, setInstallerHint] = useState('');
 
   useEffect(() => {
     api.contactTypes.list().then(setContactTypes).catch(() => {});
@@ -63,6 +65,21 @@ export function ContactDetail() {
       setLoading(false);
     }).catch(() => setLoading(false));
   }, [id]);
+
+  const handleInstallerDownload = async (contactId?: string) => {
+    if (installerBusy) return;
+    setInstallerBusy(true);
+    setInstallerHint('Формируем установщик… После подготовки браузер начнёт скачивание автоматически.');
+    try {
+      await api.clientDevices.installer(contactId);
+      setInstallerHint('Запрос на скачивание передан браузеру. Прогресс и общий размер видны в списке загрузок браузера.');
+    } catch (e: any) {
+      setInstallerHint('');
+      alert(e.message || 'Не удалось сформировать EXE-установщик');
+    } finally {
+      setInstallerBusy(false);
+    }
+  };
 
   if (loading) return <div style={{ padding: 40, textAlign: 'center' }}>Загрузка...</div>;
   if (!contact) return <div style={{ padding: 40, textAlign: 'center' }}>Контакт не найден</div>;
@@ -128,21 +145,20 @@ export function ContactDetail() {
                   style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
                 >📋 Копировать</button>
                 <button
-                  onClick={async () => {
-                    try { await api.clientDevices.installer(contact.id); }
-                    catch (e: any) { alert(e.message || 'Не удалось сформировать EXE-установщик'); }
-                  }}
+                  onClick={() => handleInstallerDownload(contact.id)}
+                  disabled={installerBusy}
                   title="Скачать WeAGENT с предзаполненными адресом сервера и ID контакта"
-                  style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
+                  style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', cursor: installerBusy ? 'wait' : 'pointer', fontSize: 12 }}
                 >⬇ Скачать агента</button>
                 <button
-                  onClick={async () => {
-                    try { await api.clientDevices.installer(); }
-                    catch (e: any) { alert(e.message || 'Не удалось сформировать EXE-установщик'); }
-                  }}
+                  onClick={() => handleInstallerDownload()}
+                  disabled={installerBusy}
                   title="Скачать универсальный WeAGENT: ID контакта нужно ввести при установке"
-                  style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
+                  style={{ padding: '3px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', cursor: installerBusy ? 'wait' : 'pointer', fontSize: 12 }}
                 >⬇ Универсальный EXE</button>
+                {installerHint && (
+                  <span style={{ flexBasis: '100%', fontSize: 12, lineHeight: 1.4, color: 'var(--text-muted)' }}>{installerHint}</span>
+                )}
               </span>
             </div>
           )}

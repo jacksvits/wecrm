@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../lib/jwt.js';
 import { prisma } from '../lib/prisma.js';
 import { GUEST_EMAIL } from '../lib/guest-demo.js';
+import { consumeDownloadTicket } from '../lib/download-tickets.js';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -34,6 +35,9 @@ export interface AuthRequest extends Request {
 
 
 function extractToken(req: AuthRequest): string | undefined {
+  if (typeof req.query.downloadToken === 'string') {
+    return consumeDownloadTicket(req);
+  }
   const authHeader = req.headers.authorization;
   if (authHeader?.startsWith('Bearer ')) {
     return authHeader.split(' ')[1];

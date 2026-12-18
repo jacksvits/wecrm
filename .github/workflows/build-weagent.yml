@@ -158,6 +158,7 @@ jobs:
           test -n "$asset"
           curl -fsSk -m 20 -o /dev/null --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset"
           docker exec "$fe_container" sh -c "grep -R -q 'Универсальный EXE' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Запрос на скачивание передан браузеру' /usr/share/nginx/html/assets"
 
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
           test -n "$admin_id"
@@ -185,7 +186,71 @@ jobs:
             exit 1
           fi
           ls -lh /tmp/WeAGENT-Setup.exe "/tmp/WeAGENT-$contact_key-Setup.exe"
-          rm -f /tmp/WeAGENT-Setup.exe "/tmp/WeAGENT-$contact_key-Setup.exe" /tmp/weagent-*.headers
+
+          echo '=== Native browser download ticket: one-time URL ==='
+          ticket_json=$(curl -fsS -m 20 -H "X-Auth-Token: $token" -H 'Content-Type: application/json' \
+            --data '{"target":"/api/client-devices/installer"}' "http://127.0.0.1:$be_port/api/downloads/ticket")
+          ticket_url=$(printf '%s' "$ticket_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])')
+          test -n "$ticket_url"
+          curl -fsS -m 180 -D /tmp/weagent-ticket.headers \
+            "http://127.0.0.1:$be_port$ticket_url" -o /tmp/WeAGENT-Ticket.exe
+          test "$(head -c 2 /tmp/WeAGENT-Ticket.exe)" = MZ
+          grep -qi '^Content-Length: [1-9]' /tmp/weagent-ticket.headers
+          reused_status=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$be_port$ticket_url")
+          test "$reused_status" = 401
+          echo 'One-time ticket download: MZ + Content-Length OK; reuse returned 401'
+
+          echo '=== Public files native streaming: welans.click ==='
+          curl -fsSk -m 30 --resolve welans.click:443:127.0.0.1 https://welans.click/api/files/tabs -o /tmp/welans-files-tabs.json
+          python3 - "$be_port" <<'PYFILES'
+          import http.client, json, sys
+          from urllib.parse import urlencode
+
+          port = int(sys.argv[1])
+          def request(path):
+              conn = http.client.HTTPConnection('127.0.0.1', port, timeout=45)
+              conn.request('GET', path, headers={'Host': 'welans.click'})
+              return conn, conn.getresponse()
+
+          conn, response = request('/api/files/tabs')
+          tabs = json.load(response)
+          conn.close()
+          if response.status != 200 or not tabs:
+              raise SystemExit('No public file tabs on welans.click')
+
+          found = None
+          queue = [(tab['tabKey'], '') for tab in tabs]
+          visited = 0
+          while queue and visited < 60 and not found:
+              tab, folder = queue.pop(0)
+              visited += 1
+              conn, response = request('/api/files/browse?' + urlencode({'tab': tab, 'path': folder}))
+              data = json.load(response)
+              conn.close()
+              if response.status != 200:
+                  continue
+              for item in data.get('items', []):
+                  item_path = (folder + '/' + item['name']).strip('/')
+                  if item.get('isDirectory'):
+                      queue.append((tab, item_path))
+                  else:
+                      found = (tab, item_path, item['name'])
+                      break
+
+          if not found:
+              raise SystemExit('No public file found on welans.click')
+          tab, file_path, name = found
+          conn, response = request('/api/files/download?' + urlencode({'tab': tab, 'path': file_path}))
+          length = int(response.getheader('Content-Length') or 0)
+          disposition = response.getheader('Content-Disposition') or ''
+          chunk = response.read(65536)
+          conn.close()
+          if response.status != 200 or length <= 0 or not chunk or 'attachment' not in disposition:
+              raise SystemExit('Public file is not streamed with Content-Length')
+          print(f'Public file streaming OK: {name}; Content-Length={length}; first chunk={len(chunk)}')
+          PYFILES
+
+          rm -f /tmp/WeAGENT-Setup.exe "/tmp/WeAGENT-$contact_key-Setup.exe" /tmp/WeAGENT-Ticket.exe /tmp/weagent-*.headers /tmp/welans-files-tabs.json
 
           echo '=== Recent backend errors (diagnostic output) ==='
           docker logs "$be_container" --since 15m 2>&1 | grep -iE 'error|exception' | tail -20 || true
