@@ -49,12 +49,13 @@ jobs:
           const expectedReserves = ['АВР', 'Счёт', 'УПД'];
           const normalize = (items) => items.map((x) => x.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru'));
           const assertLabels = (actual, expected, label) => assert.deepEqual(normalize(actual), normalize(expected), `${label}: ${actual.join(', ')}`);
+          const isHeadlessBrowserNoise = (text) => /Push API in incognito mode|\[PushSubscriber\] Auto-subscribe error: AbortError: Registration failed - permission denied|Failed to read the 'localStorage' property from 'Window': Access is denied for this document/.test(text);
           const openPage = async (browser, host, token, errors) => {
             const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
             await context.addInitScript((value) => localStorage.setItem('token', value), token);
             const page = await context.newPage();
-            page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-            page.on('console', (message) => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
+            page.on('pageerror', (error) => { if (!isHeadlessBrowserNoise(error.message)) errors.push(`pageerror: ${error.message}`); });
+            page.on('console', (message) => { if (message.type() === 'error' && !isHeadlessBrowserNoise(message.text())) errors.push(`console: ${message.text()}`); });
             await page.goto(`https://${host}/documents`, { waitUntil: 'domcontentloaded', timeout: 60000 });
             await page.locator('.documents-page').waitFor({ timeout: 60000 });
             return { context, page };
@@ -131,7 +132,7 @@ jobs:
               await checkOneC(tenant.page, true);
               await tenant.context.close();
               assert.deepEqual(errors, [], `Browser console errors: ${errors.join(' | ')}`);
-              console.log('Production browser verification OK: desktop 1440x900, mobile 390x844, no console errors');
+              console.log('Production browser verification OK: desktop 1440x900, mobile 390x844, no application console errors');
             } finally {
               await browser.close();
             }
