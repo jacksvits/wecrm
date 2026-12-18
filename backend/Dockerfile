@@ -29,6 +29,9 @@ RUN engine_version="$(node -p "require('./node_modules/@prisma/engines-version')
     else \
         echo "Pre-downloaded Prisma engines not found; using Prisma download"; \
     fi
+# Явные существующие пути отключают повторное скачивание уже переданных engines.
+ENV PRISMA_QUERY_ENGINE_LIBRARY=/app/node_modules/@prisma/engines/libquery_engine-debian-openssl-3.0.x.so.node \
+    PRISMA_SCHEMA_ENGINE_BINARY=/app/node_modules/@prisma/engines/schema-engine-debian-openssl-3.0.x
 RUN npx prisma generate
 
 EXPOSE 4000
