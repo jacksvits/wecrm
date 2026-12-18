@@ -65,6 +65,47 @@ jobs:
               python3 -c "from pathlib import Path; print(Path('/tmp/onec-diagnose-response.bin').read_text(errors='replace')[:4000])"
             fi
           done < /tmp/onec-diagnose-targets.txt
+
+          IFS="$(printf '\t')" read -r diag_kind diag_order_id diag_document_id diag_number < <(grep '^invoice' /tmp/onec-diagnose-targets.txt | head -1)
+          if [ -n "${diag_document_id:-}" ]; then
+            IFS="$(printf '\t')" read -r onec_url onec_login onec_password < <(docker exec wecrm-db-1 psql -U crm -d wecrm_t_stihlpsk -tA -F "$(printf '\t')" -c "SELECT service_url, login, password FROM onec_plugin_settings WHERE id=1")
+            cat > /tmp/onec-deep-diagnose.ts <<'TS'
+            import { OneCClient } from '/app/src/lib/onec.ts';
+            const client = new OneCClient(process.env.ONEC_URL!, process.env.ONEC_LOGIN!, process.env.ONEC_PASSWORD!) as any;
+            const documentId = process.env.DOCUMENT_ID!;
+            const main = async () => {
+              const entity = encodeURI('Document_СчетНаОплатуКлиенту');
+              const raw = await client.request(`${client.entityUrl(entity, documentId)}?$format=json`);
+              const row = raw?.d ?? raw;
+              console.log('Document keys:', Object.keys(row || {}).filter((key) => /Товар|Услуг|Ref_Key|ДокументОснование/.test(key)).join(', '));
+              for (const key of ['Товары', 'Услуги']) {
+                const value = row?.[key];
+                console.log(`Embedded ${key}:`, value === undefined ? 'absent' : Array.isArray(value) ? `array ${value.length}` : JSON.stringify(value).slice(0, 500));
+              }
+              const child = encodeURI('Document_СчетНаОплатуКлиенту_Товары');
+              const attempts = [
+                `${child}?$format=json&$top=5&$skip=0&$orderby=Ref_Key&$filter=Ref_Key eq guid'${documentId}'`,
+                `${child}?$format=json&$top=5&$filter=Ref_Key eq guid'${documentId}'`,
+                `${child}?$format=json&$top=5`,
+                `${entity}(guid'${documentId}')/Товары?$format=json`,
+              ];
+              for (const path of attempts) {
+                try {
+                  const result = await client.request(path);
+                  const rows = client.rowsOf(result);
+                  console.log('OData OK:', path.replace(documentId, '<id>').slice(0, 220), 'rows=', rows.length, 'first keys=', Object.keys(rows[0] || {}).slice(0, 30).join(','));
+                } catch (error: any) {
+                  console.log('OData ERROR:', path.replace(documentId, '<id>').slice(0, 220), '=>', error.message);
+                }
+              }
+            };
+            main().catch((error) => { console.error(error); process.exit(1); });
+            TS
+            docker cp /tmp/onec-deep-diagnose.ts "$be_container:/tmp/onec-deep-diagnose.ts"
+            docker exec -e ONEC_URL="$onec_url" -e ONEC_LOGIN="$onec_login" -e ONEC_PASSWORD="$onec_password" -e DOCUMENT_ID="$diag_document_id" "$be_container" npx tsx /tmp/onec-deep-diagnose.ts
+            docker exec "$be_container" rm -f /tmp/onec-deep-diagnose.ts
+            rm -f /tmp/onec-deep-diagnose.ts
+          fi
           echo '=== Backend linked PDF errors ==='
           docker logs "$be_container" --since 30m 2>&1 | grep -F '[onec-plugin] linked document PDF error:' | tail -10 || true
           rm -f /tmp/onec-diagnose-orders.json /tmp/onec-diagnose-targets.txt /tmp/onec-diagnose-response.bin
