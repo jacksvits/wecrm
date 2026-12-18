@@ -687,8 +687,13 @@ CREATE TABLE public.contacts (
     phones text[] DEFAULT ARRAY[]::text[],
     vk_user_id bigint,
     inn text,
+    kpp text,
     kind text DEFAULT 'contact'::text NOT NULL,
     legal_address text,
+    account text,
+    bik text,
+    "corrAccount" text,
+    "bankName" text,
     ogrn text,
     organization_id text,
     "position" text,
@@ -1446,6 +1451,7 @@ CREATE TABLE public.organization_requisites (
     id integer DEFAULT 1 NOT NULL,
     "fullName" text DEFAULT ''::text NOT NULL,
     inn text DEFAULT ''::text NOT NULL,
+    kpp text DEFAULT ''::text NOT NULL,
     ogrn text DEFAULT ''::text NOT NULL,
     "bankName" text DEFAULT ''::text NOT NULL,
     bik text DEFAULT ''::text NOT NULL,
@@ -6873,3 +6879,4 @@ ALTER TABLE ONLY public.products
 
 INSERT INTO public._prisma_migrations VALUES ('331a76f8-ba9f-4d66-b170-fa8fd0d9ed43', 'cdd970af206e5b99f4a82c3b6ce0bace51183b6648cf1ba69314adcf033f9cb4', '2026-12-15 01:00:00+00', '20261215010000_product_variant_groups', NULL, NULL, '2026-12-15 01:00:00+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('10a92fb5-dea5-4114-8e55-96cdce3307fb', '73d01acd23379f77adf6f2a0263824a5eeb85213aa0e3d92974c5c5c28186dba', '2026-12-15 12:00:00+00', '20261215120000_variant_group_multi_fields', NULL, NULL, '2026-12-15 12:00:00+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('57d39267-f714-4bec-9d4e-75aeecd2cbaf', '40bc148d2b04ee88cff6b1aca5f093f6a7285f58af080e673999cbd3b54e75a4', '2026-12-18 23:00:00+00', '20261218230000_contact_requisites_kpp', NULL, NULL, '2026-12-18 23:00:00+00', 1);

@@ -25,10 +25,10 @@ const MONTHS = ['января', 'февраля', 'марта', 'апреля', 
 // итог, НДС, подписи «Сдал/Принял»
 export function buildSalePdf(s: {
   number: number | string; createdAt: Date; total: number;
-  contact: { name: string } | null;
+  contact: { name: string; inn?: string | null; kpp?: string | null } | null;
   user: { name: string } | null;
   items: Array<{ quantity: number; price: number; sum: number; product: { name: string; unit: string } }>;
-}) {
+}, requisites?: { fullName?: string; inn?: string; kpp?: string; legalAddress?: string } | null) {
   const doc = new PDFDocument({ size: 'A4', margin: 50 });
   const fonts = resolveFonts();
   if (fonts) {
@@ -50,8 +50,19 @@ export function buildSalePdf(s: {
     doc.font('reg').fontSize(11).text(`${value} ${'_'.repeat(uw)}`);
     doc.moveDown(0.6);
   };
-  fillLine('Кому:', s.contact?.name || '—');
-  fillLine('От кого:', 'ИП Солопаев Станислав Евгеньевич, г. Псков, ул. Чехова, 6');
+  const buyer = [
+    s.contact?.name || '—',
+    s.contact?.inn ? `ИНН ${s.contact.inn}` : '',
+    s.contact?.kpp ? `КПП ${s.contact.kpp}` : '',
+  ].filter(Boolean).join(', ');
+  const seller = [
+    requisites?.fullName || 'ИП Солопаев Станислав Евгеньевич',
+    requisites?.inn ? `ИНН ${requisites.inn}` : '',
+    requisites?.kpp ? `КПП ${requisites.kpp}` : '',
+    requisites?.legalAddress || (requisites?.fullName ? '' : 'г. Псков, ул. Чехова, 6'),
+  ].filter(Boolean).join(', ');
+  fillLine('Кому:', buyer);
+  fillLine('От кого:', seller);
 
   // таблица позиций
   const cols = [

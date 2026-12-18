@@ -303,6 +303,8 @@ export function ContactList() {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
+  const [lookupBusy, setLookupBusy] = useState<'inn' | 'bik' | null>(null);
+
   const [form, setForm] = useState({
     name: '',
     emails: [''],
@@ -312,8 +314,13 @@ export function ContactList() {
     tags: '',
     notes: '',
     inn: '',
+    kpp: '',
     ogrn: '',
     legalAddress: '',
+    account: '',
+    bik: '',
+    corrAccount: '',
+    bankName: '',
     position: '',
     birthDate: '',
     address: '',
@@ -425,7 +432,7 @@ export function ContactList() {
     setEditingId(null);
     setForm({
       name: '', emails: [''], phones: [''], type: 'client', kind: kindFilter === 'organization' ? 'organization' : 'contact',
-      tags: '', notes: '', inn: '', ogrn: '', legalAddress: '', position: '', birthDate: '', address: '', telegramUsername: '', organizationId: '',
+      tags: '', notes: '', inn: '', kpp: '', ogrn: '', legalAddress: '', account: '', bik: '', corrAccount: '', bankName: '', position: '', birthDate: '', address: '', telegramUsername: '', organizationId: '',
       projectIds: [],
     });
     setOrgText('');
@@ -443,8 +450,13 @@ export function ContactList() {
       tags: contact.tags.join(', '),
       notes: contact.notes || '',
       inn: contact.inn || '',
+      kpp: contact.kpp || '',
       ogrn: contact.ogrn || '',
       legalAddress: contact.legalAddress || '',
+      account: contact.account || '',
+      bik: contact.bik || '',
+      corrAccount: contact.corrAccount || '',
+      bankName: contact.bankName || '',
       position: contact.position || '',
       birthDate: contact.birthDate ? contact.birthDate.slice(0, 10) : '',
       address: contact.address || '',
@@ -454,6 +466,48 @@ export function ContactList() {
     });
     setOrgText(organizations.find(o => o.id === contact.organizationId)?.name || contact.organization?.name || '');
     setShowModal(true);
+  };
+
+  const fillByInn = async () => {
+    const inn = form.inn.replace(/\D/g, '');
+    if (inn.length !== 10 && inn.length !== 12) {
+      alert('Введите ИНН (10 цифр для организации, 12 для ИП)');
+      return;
+    }
+    setLookupBusy('inn');
+    try {
+      const r = await api.requisites.innLookup(inn);
+      setForm((d) => ({
+        ...d,
+        name: r.fullName || d.name,
+        inn: r.inn || d.inn,
+        kpp: r.kpp || d.kpp,
+        ogrn: r.ogrn || d.ogrn,
+        legalAddress: r.legalAddress || d.legalAddress,
+      }));
+      alert('Данные из ФНС получены. Проверьте их и нажмите «Сохранить»');
+    } catch (e: any) {
+      alert('Ошибка: ' + (e.message || 'Не удалось получить данные из ФНС'));
+    } finally {
+      setLookupBusy(null);
+    }
+  };
+
+  const fillByBik = async () => {
+    const bik = form.bik.replace(/\D/g, '');
+    if (bik.length !== 9) {
+      alert('Введите БИК (9 цифр)');
+      return;
+    }
+    setLookupBusy('bik');
+    try {
+      const r = await api.requisites.bikLookup(bik);
+      setForm((d) => ({ ...d, bik, bankName: r.bankName || d.bankName }));
+    } catch (e: any) {
+      alert('Ошибка: ' + (e.message || 'Не удалось получить данные из справочника ЦБ'));
+    } finally {
+      setLookupBusy(null);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -473,8 +527,13 @@ export function ContactList() {
       data.organizationId = null;
     } else {
       data.inn = null;
+      data.kpp = null;
       data.ogrn = null;
       data.legalAddress = null;
+      data.account = null;
+      data.bik = null;
+      data.corrAccount = null;
+      data.bankName = null;
       data.birthDate = form.birthDate || null;
       data.address = form.address || null;
       data.telegramUsername = form.telegramUsername || null;
@@ -1058,9 +1117,29 @@ export function ContactList() {
 
               {form.kind === 'organization' && (
                 <>
-                  <input placeholder="ИНН" value={form.inn} onChange={e => setForm({ ...form, inn: e.target.value })} style={{ padding: 10, borderRadius: 12, border: '1px solid var(--border-color)', fontSize: 14 }} />
-                  <input placeholder="ОГРН" value={form.ogrn} onChange={e => setForm({ ...form, ogrn: e.target.value })} style={{ padding: 10, borderRadius: 12, border: '1px solid var(--border-color)', fontSize: 14 }} />
-                  <input placeholder="Юридический адрес" value={form.legalAddress} onChange={e => setForm({ ...form, legalAddress: e.target.value })} style={{ padding: 10, borderRadius: 12, border: '1px solid var(--border-color)', fontSize: 14 }} />
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="button" onClick={fillByInn} disabled={lookupBusy !== null} title="Получить наименование, КПП, ОГРН и адрес из открытых данных ФНС" style={{ padding: '8px 16px', borderRadius: 10, background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--border-color)', cursor: lookupBusy ? 'wait' : 'pointer', fontSize: 14, opacity: lookupBusy ? 0.7 : 1 }}>
+                      {lookupBusy === 'inn' ? 'Запрос в ФНС...' : 'Заполнить по ИНН'}
+                    </button>
+                    <button type="button" onClick={fillByBik} disabled={lookupBusy !== null} title="Получить наименование банка из справочника ЦБ; корреспондентский счёт заполняется вручную" style={{ padding: '8px 16px', borderRadius: 10, background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--border-color)', cursor: lookupBusy ? 'wait' : 'pointer', fontSize: 14, opacity: lookupBusy ? 0.7 : 1 }}>
+                      {lookupBusy === 'bik' ? 'Запрос в ЦБ...' : 'Заполнить по БИК'}
+                    </button>
+                  </div>
+                  {([
+                    ['inn', 'ИНН'],
+                    ['kpp', 'КПП'],
+                    ['ogrn', 'ОГРН'],
+                    ['legalAddress', 'Юридический адрес'],
+                    ['account', 'Расчётный счёт'],
+                    ['bik', 'БИК'],
+                    ['corrAccount', 'Корреспондентский счёт'],
+                    ['bankName', 'Наименование банка'],
+                  ] as const).map(([key, label]) => (
+                    <div key={key}>
+                      <label style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4, display: 'block' }}>{label}</label>
+                      <input value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })} style={{ padding: 10, borderRadius: 12, border: '1px solid var(--border-color)', fontSize: 14, width: '100%', boxSizing: 'border-box' }} />
+                    </div>
+                  ))}
                 </>
               )}
 

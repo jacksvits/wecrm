@@ -121,12 +121,13 @@ export async function buildInvoicePdf(
     number: number;
     createdAt: Date;
     total: number;
-    contact: { name: string; inn?: string | null; ogrn?: string | null; legalAddress?: string | null } | null;
+    contact: { name: string; inn?: string | null; kpp?: string | null; ogrn?: string | null; legalAddress?: string | null } | null;
     items: Array<{ quantity: number; price: number; sum: number; product: { name: string; unit: string } }>;
   },
   req: {
     fullName?: string;
     inn?: string;
+    kpp?: string;
     ogrn?: string;
     bankName?: string;
     bik?: string;
@@ -257,6 +258,7 @@ export async function buildInvoicePdf(
   labTop(L, yBankEnd, 'ИНН');
   doc.font('reg').fontSize(8.5).fillColor('#111').text(v(req?.inn) || '—', L + 2, yBankEnd + 7.5, { width: 66, lineGap: 0 });
   labTop(122, yBankEnd, 'КПП', X - 122);
+  doc.font('reg').fontSize(8.5).fillColor('#111').text(v(req?.kpp), 124, yBankEnd + 7.5, { width: X - 126, lineGap: 0 });
   doc.font('reg').fontSize(9).fillColor('#111').text(v(req?.fullName) || '—', L + 2, yInnEnd + 2.5, { width: X - L - 4, lineGap: 0 });
   labTop(L, yInnEnd + 10.5, 'Получатель');
   const paymentPurpose = `Оплата заказа клиента №${number} от ${dateShort(billDate)}`;
@@ -307,6 +309,7 @@ export async function buildInvoicePdf(
   const supplier = joinParts([
     req?.fullName,
     req?.inn ? `ИНН ${req.inn}` : '',
+    req?.kpp ? `КПП ${req.kpp}` : '',
     req?.ogrn ? `ОГРН ${req.ogrn}` : '',
     req?.legalAddress,
     req?.phone ? `тел.: ${req.phone}` : '',
@@ -314,6 +317,7 @@ export async function buildInvoicePdf(
   const buyer = joinParts([
     r.contact?.name,
     r.contact?.inn ? `ИНН ${r.contact.inn}` : '',
+    r.contact?.kpp ? `КПП ${r.contact.kpp}` : '',
     r.contact?.ogrn ? `ОГРН ${r.contact.ogrn}` : '',
     r.contact?.legalAddress,
   ]);

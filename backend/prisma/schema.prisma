@@ -204,9 +204,14 @@ model Contact {
   updatedAt   DateTime @updatedAt
 
   // Organization-specific fields
-  inn         String?
-  ogrn        String?
+  inn          String?
+  kpp          String?
+  ogrn         String?
   legalAddress String? @map("legal_address")
+  account      String?
+  bik          String?
+  corrAccount  String?
+  bankName     String?
 
   // Contact-specific fields
   position         String?
@@ -2182,6 +2187,7 @@ model OrganizationRequisites {
   id           Int      @id @default(1)
   fullName     String   @default("")
   inn          String   @default("")
+  kpp          String   @default("")
   ogrn         String   @default("")
   bankName     String   @default("")
   bik          String   @default("")

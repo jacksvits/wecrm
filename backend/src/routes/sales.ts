@@ -149,6 +149,7 @@ router.get('/:id/pdf', async (req, res) => {
     include: { items: { include: { product: true } }, contact: true, warehouse: true, user: true },
   });
   if (!s) return res.status(404).json({ error: 'Продажа не найдена' });
+  const requisites = await prisma.organizationRequisites.findFirst();
   const doc = buildSalePdf({
     number: formatSaleNumber(await getSalePrefix(), s.number),
     createdAt: s.createdAt,
@@ -156,7 +157,7 @@ router.get('/:id/pdf', async (req, res) => {
     contact: s.contact,
     user: s.user,
     items: s.items.map(it => ({ quantity: Number(it.quantity), price: Number(it.price), sum: Number(it.sum), product: it.product })),
-  });
+  }, requisites);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="nakladnaya-${formatSaleNumber(await getSalePrefix(), s.number)}.pdf"`);
   doc.pipe(res);
@@ -189,7 +190,7 @@ router.get('/:id/pko.pdf', async (req: any, res) => {
       date: formatDate(operationDate),
       dateShort: formatDate(operationDate),
       organization: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting',
-      payer: s.contact?.name || '—',
+      payer: [s.contact?.name || '—', s.contact?.inn ? `ИНН ${s.contact.inn}` : '', s.contact?.kpp ? `КПП ${s.contact.kpp}` : ''].filter(Boolean).join(', '),
       basis: orderReference,
       amount,
       amountWords: amountToWords(amount),

@@ -27,9 +27,17 @@ const adminOnly = (req: AuthRequest, res: any, next: any) => {
   next();
 };
 
+// Автозаполнение используется также в карточках организаций, которые редактируют менеджеры.
+const lookupAllowed = (req: AuthRequest, res: any, next: any) => {
+  if (!['admin', 'manager'].includes(req.user?.role || '')) {
+    return res.status(403).json({ error: 'Недостаточно прав для автозаполнения реквизитов' });
+  }
+  next();
+};
+
 // Поля реквизитов, возвращаемые/принимаемые эндпоинтами
 const FIELDS = [
-  'fullName', 'inn', 'ogrn', 'bankName', 'bik', 'account', 'corrAccount', 'legalAddress', 'actualAddress',
+  'fullName', 'inn', 'kpp', 'ogrn', 'bankName', 'bik', 'account', 'corrAccount', 'legalAddress', 'actualAddress',
   'taxSystem', 'vatRate', 'directorName', 'directorPosition', 'phone',
 ] as const;
 
@@ -57,6 +65,7 @@ router.get('/', authMiddleware, async (_req, res) => {
 const requisitesSchema = z.object({
   fullName: z.string().max(500).optional(),
   inn: z.string().max(20).optional(),
+  kpp: z.string().max(20).optional(),
   ogrn: z.string().max(20).optional(),
   bankName: z.string().max(300).optional(),
   bik: z.string().max(20).optional(),
@@ -208,7 +217,7 @@ async function lookupBik(bik: string): Promise<{ bankName?: string; bankInn?: st
   return { bankName: name, bankInn: inn || undefined };
 }
 
-router.get('/bik-lookup', authMiddleware, adminOnly, async (req, res) => {
+router.get('/bik-lookup', authMiddleware, lookupAllowed, async (req, res) => {
   try {
     const bik = String(req.query.bik || '').replace(/\D/g, '');
     if (bik.length !== 9) {
@@ -220,7 +229,7 @@ router.get('/bik-lookup', authMiddleware, adminOnly, async (req, res) => {
   }
 });
 
-router.get('/inn-lookup', authMiddleware, adminOnly, async (req, res) => {
+router.get('/inn-lookup', authMiddleware, lookupAllowed, async (req, res) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25000);
   try {

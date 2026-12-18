@@ -31,8 +31,13 @@ const createSchema = z.object({
   tags: z.array(z.string()).optional(),
   notes: z.string().optional(),
   inn: z.string().optional().nullable(),
+  kpp: z.string().max(20).optional().nullable(),
   ogrn: z.string().optional().nullable(),
   legalAddress: z.string().optional().nullable(),
+  account: z.string().max(30).optional().nullable(),
+  bik: z.string().max(20).optional().nullable(),
+  corrAccount: z.string().max(30).optional().nullable(),
+  bankName: z.string().max(300).optional().nullable(),
   position: z.string().optional().or(z.literal(null)),
   birthDate: z.string().optional().or(z.literal('')).or(z.literal(null)),
   address: z.string().optional().or(z.literal('')).or(z.literal(null)),
@@ -198,8 +203,13 @@ router.post('/', guestCreateGuard, async (req, res) => {
       payload.telegramUsername = null;
     } else {
       payload.inn = null;
+      payload.kpp = null;
       payload.ogrn = null;
       payload.legalAddress = null;
+      payload.account = null;
+      payload.bik = null;
+      payload.corrAccount = null;
+      payload.bankName = null;
     }
     if (payload.birthDate === '' || payload.birthDate === undefined) {
       payload.birthDate = null;
@@ -302,8 +312,13 @@ router.post('/merge-new', guestCreateGuard, async (req: AuthRequest, res) => {
       extraData.position = null;
     } else {
       extraData.inn = null;
+      extraData.kpp = null;
       extraData.ogrn = null;
       extraData.legalAddress = null;
+      extraData.account = null;
+      extraData.bik = null;
+      extraData.corrAccount = null;
+      extraData.bankName = null;
     }
     if (organizationId && organizationId !== '') {
       extraData.organizationId = organizationId;
@@ -376,8 +391,13 @@ router.patch('/:id', async (req: AuthRequest, res) => {
       updateData.telegramUsername = null;
     } else if (data.kind === 'contact') {
       updateData.inn = null;
+      updateData.kpp = null;
       updateData.ogrn = null;
       updateData.legalAddress = null;
+      updateData.account = null;
+      updateData.bik = null;
+      updateData.corrAccount = null;
+      updateData.bankName = null;
     }
     if (updateData.birthDate === '') {
       updateData.birthDate = null;
@@ -490,7 +510,7 @@ router.post('/bulk-kind', async (req: AuthRequest, res) => {
     // организации, поэтому при переводе в организацию отвязываем от родителя.
     const data = kind === 'organization'
       ? { kind, position: null, organizationId: null }
-      : { kind, inn: null, ogrn: null, legalAddress: null };
+      : { kind, inn: null, kpp: null, ogrn: null, legalAddress: null, account: null, bik: null, corrAccount: null, bankName: null };
 
     // Меняем тип только у карточек с противоположным типом — так updated
     // отражает реальное число изменённых записей

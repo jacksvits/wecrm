@@ -54,8 +54,13 @@ function header(doc: any, title: string, data: DocData, secondPartyLabel: string
   doc.text(title, { align: 'center' });
   doc.moveDown(0.5);
   doc.fontSize(8);
-  doc.text(`Исполнитель: ${data.organization}`, { width: 495, align: 'left' });
-  doc.text(`${secondPartyLabel}: ${data.customer}`, { width: 495, align: 'left' });
+  const partyLine = (label: string, fallbackName: string, party?: DocParty) => [
+    `${label}: ${party?.fullName || party?.name || fallbackName}`,
+    party?.inn ? `ИНН ${party.inn}` : '',
+    party?.kpp ? `КПП ${party.kpp}` : '',
+  ].filter(Boolean).join(', ');
+  doc.text(partyLine('Исполнитель', data.organization, data.seller), { width: 495, align: 'left' });
+  doc.text(partyLine(secondPartyLabel, data.customer, data.buyer), { width: 495, align: 'left' });
   doc.text(`Основание: ${data.basis}`, { width: 495, align: 'left' });
   doc.moveDown(0.5);
 }
@@ -108,7 +113,7 @@ function dateTitle(value: string) {
   return `${Number(match[1])} ${months[Number(match[2]) - 1]} ${match[3]}`;
 }
 
-function drawAktParty(doc: any, x: number, y: number, width: number, title: string, party?: DocParty, seller = false) {
+function drawAktParty(doc: any, x: number, y: number, width: number, title: string, party?: DocParty) {
   const name = party?.fullName || party?.name || '—';
   doc.font(FONT_BOLD).fontSize(9).text(`${title}:`, x, y, { width, align: 'center' });
   y = doc.y + 3;
@@ -118,7 +123,7 @@ function drawAktParty(doc: any, x: number, y: number, width: number, title: stri
   y = doc.y + 2;
   doc.text(party?.legalAddress || '—', x, y, { width });
   y = doc.y + 2;
-  doc.text(seller ? `ИНН: ${party?.inn || '—'}` : `ИНН${party?.kpp ? '/КПП' : ''}: ${party?.inn || '—'}${party?.kpp ? `/${party.kpp}` : ''}`, x, y, { width });
+  doc.text(`ИНН${party?.kpp ? '/КПП' : ''}: ${party?.inn || '—'}${party?.kpp ? `/${party.kpp}` : ''}`, x, y, { width });
   y = doc.y + 2;
   if (party?.account) {
     doc.text(`Расчетный счет: ${party.account}`, x, y, { width });
@@ -220,7 +225,7 @@ export async function buildAktPdf(data: DocData): Promise<Buffer> {
       doc.addPage();
       y = 40;
     }
-    const sellerEnd = drawAktParty(doc, L, y, 250, 'Исполнитель', data.seller || { fullName: data.organization }, true);
+    const sellerEnd = drawAktParty(doc, L, y, 250, 'Исполнитель', data.seller || { fullName: data.organization });
     const buyerEnd = drawAktParty(doc, 345, y, 218, 'Заказчик', data.buyer || { name: data.customer });
     const signY = Math.max(sellerEnd, buyerEnd) + 14;
     doc.font(FONT).fontSize(9).text('Сдал', L, signY, { width: 40 });
@@ -324,7 +329,7 @@ export function buildUpdXml(data: DocData, generatedAt = new Date()): { content:
   const lines: string[] = [
     '<?xml version="1.0" encoding="windows-1251"?>',
     `<Файл${xmlAttrs({ 'xmlns:xs': 'http://www.w3.org/2001/XMLSchema', 'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance', ИдФайл: id, ВерсФорм: '5.03', ВерсПрог: 'WeCRM' })}>`,
-    `<Документ${xmlAttrs({ КНД: '1115131', Функция: 'ДОП', ПоФактХЖ: 'Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)', НаимДокОпр: 'Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (Документ об оказании услуг)', ДатаИнфПр: xmlDate(generatedAt), ВремИнфПр: xmlTime(generatedAt), НаимЭконСубСост: `${seller.fullName || seller.name || data.organization}${seller.inn ? `, ИНН ${seller.inn}` : ''}` })}>`,
+    `<Документ${xmlAttrs({ КНД: '1115131', Функция: 'ДОП', ПоФактХЖ: 'Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (документ об оказании услуг)', НаимДокОпр: 'Документ об отгрузке товаров (выполнении работ), передаче имущественных прав (Документ об оказании услуг)', ДатаИнфПр: xmlDate(generatedAt), ВремИнфПр: xmlTime(generatedAt), НаимЭконСубСост: `${seller.fullName || seller.name || data.organization}${seller.inn ? `, ИНН ${seller.inn}` : ''}${seller.kpp ? `, КПП ${seller.kpp}` : ''}` })}>`,
     `<СвСчФакт${xmlAttrs({ НомерДок: data.number, ДатаДок: data.date })}>`,
   ];
   const add = (values: string[], depth: number) => values.forEach((value) => lines.push('\t'.repeat(depth) + value));

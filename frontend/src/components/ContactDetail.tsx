@@ -42,6 +42,7 @@ export function ContactDetail() {
   const [contactTypes, setContactTypes] = useState<ContactType[]>([]);
   const [installerBusy, setInstallerBusy] = useState(false);
   const [installerHint, setInstallerHint] = useState('');
+  const [lookupBusy, setLookupBusy] = useState<'inn' | 'bik' | null>(null);
 
   useEffect(() => {
     api.contactTypes.list().then(setContactTypes).catch(() => {});
@@ -78,6 +79,54 @@ export function ContactDetail() {
       alert(e.message || 'Не удалось сформировать EXE-установщик');
     } finally {
       setInstallerBusy(false);
+    }
+  };
+
+  const fillByInn = async () => {
+    if (!contact) return;
+    const inn = (contact.inn || '').replace(/\D/g, '');
+    if (inn.length !== 10 && inn.length !== 12) {
+      alert('Сначала укажите ИНН (10 цифр для организации, 12 для ИП) в режиме редактирования');
+      return;
+    }
+    setLookupBusy('inn');
+    try {
+      const r = await api.requisites.innLookup(inn);
+      const patch = {
+        name: r.fullName || contact.name,
+        inn: r.inn || contact.inn || inn,
+        kpp: r.kpp || contact.kpp || '',
+        ogrn: r.ogrn || contact.ogrn || '',
+        legalAddress: r.legalAddress || contact.legalAddress || '',
+      };
+      await api.contacts.update(contact.id, patch);
+      setContact({ ...contact, ...patch });
+      alert('Данные из ФНС получены и сохранены');
+    } catch (e: any) {
+      alert('Ошибка: ' + (e.message || 'Не удалось получить данные из ФНС'));
+    } finally {
+      setLookupBusy(null);
+    }
+  };
+
+  const fillByBik = async () => {
+    if (!contact) return;
+    const bik = (contact.bik || '').replace(/\D/g, '');
+    if (bik.length !== 9) {
+      alert('Сначала укажите БИК (9 цифр) в режиме редактирования');
+      return;
+    }
+    setLookupBusy('bik');
+    try {
+      const r = await api.requisites.bikLookup(bik);
+      const patch = { bik, bankName: r.bankName || contact.bankName || '' };
+      await api.contacts.update(contact.id, patch);
+      setContact({ ...contact, ...patch });
+      alert('Наименование банка получено из справочника ЦБ и сохранено');
+    } catch (e: any) {
+      alert('Ошибка: ' + (e.message || 'Не удалось получить данные из справочника ЦБ'));
+    } finally {
+      setLookupBusy(null);
     }
   };
 
@@ -165,18 +214,31 @@ export function ContactDetail() {
 
           {contact.kind === 'organization' && (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>ИНН</span>
-                <span style={{ fontSize: 14 }}>{contact.inn || '—'}</span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>ОГРН</span>
-                <span style={{ fontSize: 14 }}>{contact.ogrn || '—'}</span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>Юр. адрес</span>
-                <span style={{ fontSize: 14 }}>{contact.legalAddress || '—'}</span>
-              </div>
+              {canEdit && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '4px 0 8px' }}>
+                  <button onClick={fillByInn} disabled={lookupBusy !== null} title="Получить и сохранить наименование, КПП, ОГРН и адрес из открытых данных ФНС" style={{ padding: '8px 16px', borderRadius: 10, background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--border-color)', cursor: lookupBusy ? 'wait' : 'pointer', fontSize: 14, opacity: lookupBusy ? 0.7 : 1 }}>
+                    {lookupBusy === 'inn' ? 'Запрос в ФНС...' : 'Заполнить по ИНН'}
+                  </button>
+                  <button onClick={fillByBik} disabled={lookupBusy !== null} title="Получить и сохранить наименование банка из справочника ЦБ; корреспондентский счёт заполняется вручную" style={{ padding: '8px 16px', borderRadius: 10, background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--border-color)', cursor: lookupBusy ? 'wait' : 'pointer', fontSize: 14, opacity: lookupBusy ? 0.7 : 1 }}>
+                    {lookupBusy === 'bik' ? 'Запрос в ЦБ...' : 'Заполнить по БИК'}
+                  </button>
+                </div>
+              )}
+              {([
+                ['inn', 'ИНН'],
+                ['kpp', 'КПП'],
+                ['ogrn', 'ОГРН'],
+                ['legalAddress', 'Юр. адрес'],
+                ['account', 'Расчётный счёт'],
+                ['bik', 'БИК'],
+                ['corrAccount', 'Корреспондентский счёт'],
+                ['bankName', 'Наименование банка'],
+              ] as const).map(([key, label]) => (
+                <div key={key} style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 180px) minmax(0, 1fr)', gap: 8, padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>{label}</span>
+                  <span style={{ fontSize: 14, overflowWrap: 'anywhere' }}>{contact[key] || '—'}</span>
+                </div>
+              ))}
             </>
           )}
 

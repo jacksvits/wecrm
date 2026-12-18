@@ -6,6 +6,7 @@ import { api } from "../api/client";
 type Requisites = {
   fullName: string;
   inn: string;
+  kpp: string;
   ogrn: string;
   bankName: string;
   bik: string;
@@ -24,6 +25,7 @@ type Requisites = {
 const EMPTY: Requisites = {
   fullName: "",
   inn: "",
+  kpp: "",
   ogrn: "",
   bankName: "",
   bik: "",
@@ -41,7 +43,8 @@ const EMPTY: Requisites = {
 const FIELDS: { key: keyof Requisites; label: string; hint?: string; half?: boolean; mono?: boolean }[] = [
   { key: "fullName", label: "Полное наименование" },
   { key: "inn", label: "ИНН", half: true, mono: true },
-  { key: "ogrn", label: "ОГРН / ОГРНИП", half: true, mono: true },
+  { key: "kpp", label: "КПП", half: true, mono: true },
+  { key: "ogrn", label: "ОГРН / ОГРНИП", mono: true },
   { key: "bankName", label: "Наименование банка" },
   { key: "bik", label: "БИК", half: true, mono: true },
   { key: "account", label: "Расчётный счёт", half: true, mono: true },
@@ -138,6 +141,7 @@ export function RequisitesSettings() {
         ...d,
         fullName: r.fullName || d.fullName,
         inn: r.inn || d.inn,
+        kpp: r.kpp || d.kpp,
         ogrn: r.ogrn || d.ogrn,
         legalAddress: r.legalAddress || d.legalAddress,
       }));
@@ -204,7 +208,7 @@ export function RequisitesSettings() {
     <div>
       <p style={{ color: "var(--text-muted)", marginBottom: 24, fontSize: 14 }}>
         Реквизиты организации подставляются в документы (оферту, счета, договоры). По ИНН можно автоматически
-        получить наименование, ОГРН/ОГРНИП и юридический адрес из открытых данных ФНС. Наименование банка
+        получить наименование, КПП, ОГРН/ОГРНИП и юридический адрес из открытых данных ФНС. Наименование банка
         подставляется по БИК из справочника ЦБ (автоматически при вводе или кнопкой «Заполнить по БИК»).
         Корреспондентский счёт в открытых справочниках не публикуется — заполните его вручную.
       </p>
@@ -271,7 +275,7 @@ export function RequisitesSettings() {
           <button
             onClick={fillByInn}
             disabled={lookupLoading}
-            title="Получить наименование, ОГРН и адрес из открытых данных ФНС по указанному ИНН"
+            title="Получить наименование, КПП, ОГРН и адрес из открытых данных ФНС по указанному ИНН"
             style={{
               padding: "8px 16px",
               borderRadius: 10,

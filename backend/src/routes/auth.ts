@@ -62,10 +62,11 @@ async function applyTenantSubscriptionPages(pages: string[]): Promise<string[]> 
     const product = await (platformPrisma as any).product.findUnique({ where: { id: productId } });
     const subPages = product?.crmAllowedPages;
     if (!Array.isArray(subPages) || !subPages.length) return pages;
-    // Пустой список страниц роли означает все страницы - тогда ограничение
-    // подписки применяется к полному списку, иначе - пересечение.
-    if (!pages.length) return subPages as string[];
-    return pages.filter((pg: string) => (subPages as string[]).includes(pg));
+    // «Документы» — базовая страница с отдельным правом роли, а не платной опцией тарифа.
+    // Для остальных страниц пустой список роли означает полный список тарифа,
+    // а непустой — пересечение прав роли и тарифа.
+    if (!pages.length) return Array.from(new Set([...(subPages as string[]), '/documents']));
+    return pages.filter((pg: string) => pg === '/documents' || (subPages as string[]).includes(pg));
   } catch { return pages; }
 }
 const router = Router();

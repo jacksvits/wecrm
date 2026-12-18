@@ -126,6 +126,43 @@ jobs:
             exit 1
           fi
 
+          echo '=== Isolated PostgreSQL checks: tenant baseline and existing DB migration ==='
+          git fetch origin master
+          baseline_tmp=$(mktemp -d /tmp/wecrm-kpp-baseline.XXXXXX)
+          baseline_db="wecrm_kpp_baseline_$(date +%s)_$$"
+          existing_db="wecrm_kpp_existing_$(date +%s)_$$"
+          prisma_tmp="/tmp/$(basename "$baseline_tmp")-prisma"
+          pre_active=$(cat .active-pair)
+          if [ "$pre_active" = green ]; then pre_be_container=wecrm-green-backend-1; else pre_be_container=wecrm-backend-1; fi
+          cleanup_db_checks() {
+            docker exec wecrm-db-1 psql -U crm -d postgres -c "DROP DATABASE IF EXISTS \"$baseline_db\"" >/dev/null 2>&1 || true
+            docker exec wecrm-db-1 psql -U crm -d postgres -c "DROP DATABASE IF EXISTS \"$existing_db\"" >/dev/null 2>&1 || true
+            docker exec "$pre_be_container" rm -rf "$prisma_tmp" >/dev/null 2>&1 || true
+            rm -rf "$baseline_tmp"
+          }
+          trap cleanup_db_checks EXIT
+          mkdir -p "$baseline_tmp/backend/prisma"
+          git show origin/master:backend/prisma/schema.prisma > "$baseline_tmp/backend/prisma/schema.prisma"
+          git show origin/master:backend/prisma/tenant-baseline.sql > "$baseline_tmp/tenant-baseline.sql"
+          git archive origin/master backend/prisma/migrations | tar -x -C "$baseline_tmp"
+          docker cp "$baseline_tmp/backend/prisma" "$pre_be_container:$prisma_tmp"
+          docker exec wecrm-db-1 psql -U crm -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$baseline_db\""
+          docker exec -i wecrm-db-1 psql -U crm -d "$baseline_db" -v ON_ERROR_STOP=1 < "$baseline_tmp/tenant-baseline.sql" >/dev/null
+          docker exec -e CHECK_DB="$baseline_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate deploy --schema="$0/schema.prisma"' "$prisma_tmp"
+          baseline_migration=$(docker exec wecrm-db-1 psql -U crm -d "$baseline_db" -tAc "SELECT count(*) FROM public._prisma_migrations WHERE migration_name='20261218230000_contact_requisites_kpp' AND finished_at IS NOT NULL AND applied_steps_count=1")
+          test "$baseline_migration" = 1
+          docker exec -e CHECK_DB="$baseline_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate diff --from-url="$DATABASE_URL" --to-schema-datamodel="$0/schema.prisma" --exit-code' "$prisma_tmp"
+          echo 'Fresh tenant baseline: apply, migration history and Prisma schema diff OK'
+
+          docker exec wecrm-db-1 psql -U crm -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$existing_db\""
+          docker exec wecrm-db-1 pg_dump -U crm -d wecrm --schema-only --no-owner --no-privileges | docker exec -i wecrm-db-1 psql -U crm -d "$existing_db" -v ON_ERROR_STOP=1 >/dev/null
+          docker exec -e CHECK_DB="$existing_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate deploy --schema="$0/schema.prisma"' "$prisma_tmp"
+          existing_columns=$(docker exec wecrm-db-1 psql -U crm -d "$existing_db" -tAc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='contacts' AND column_name IN ('kpp','account','bik','corrAccount','bankName')) || '/' || (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='organization_requisites' AND column_name='kpp')")
+          test "$existing_columns" = '5/1'
+          echo 'Existing main DB schema copy: expand-only migration OK'
+          cleanup_db_checks
+          trap - EXIT
+
           echo '=== Explicit NFS backup before deploy ==='
           ./backup.sh download
           latest_backup=$(find /mnt/nfs/wecrm-uploads/backup/download -maxdepth 1 -type f -name 'wecrm_backup_*.sql.gz' -printf '%T@ %p\n' | sort -nr | sed -n '1p' | cut -d' ' -f2-)
@@ -167,6 +204,17 @@ jobs:
           docker exec "$fe_container" sh -c "grep -R -q 'Загружаем предпросмотр' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'Скачать XML' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'Закрыть предпросмотр' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Данные из ФНС получены и сохранены' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Корреспондентский счёт' /usr/share/nginx/html/assets"
+
+          echo '=== Contact and organization KPP schema: main + every tenant ==='
+          for db_name in wecrm $(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'wecrm\_t\_%' ORDER BY datname"); do
+            contact_columns=$(docker exec wecrm-db-1 psql -U crm -d "$db_name" -tAc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='contacts' AND column_name IN ('kpp','account','bik','corrAccount','bankName')")
+            requisite_columns=$(docker exec wecrm-db-1 psql -U crm -d "$db_name" -tAc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='organization_requisites' AND column_name='kpp'")
+            test "$contact_columns" = 5
+            test "$requisite_columns" = 1
+            echo "Schema OK: $db_name"
+          done
 
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
           test -n "$admin_id"
@@ -283,6 +331,58 @@ jobs:
             echo 'No reserves on the platform; reserve documents API check skipped'
           fi
           rm -f /tmp/documents-sales.json /tmp/documents-reserves.json /tmp/documents-inventory.json
+
+          echo '=== Production document generators: synthetic KPP in PDF and UPD XML ==='
+          cat > /tmp/wecrm-kpp-check.ts <<'TSKPP'
+          import assert from 'node:assert/strict';
+          import { createRequire } from 'node:module';
+          import { buildSalePdf } from '/app/src/lib/sale-pdf.js';
+          import { buildInvoicePdf } from '/app/src/lib/invoice-pdf.js';
+          import { buildAktPdf, buildUpdPdf, buildUpdXml } from '/app/src/lib/akt-upd.js';
+          import { buildPkoPdf } from '/app/src/lib/pko.js';
+          const require = createRequire('/app/package.json');
+          const pdfParse = require('pdf-parse');
+          const iconv = require('iconv-lite');
+          const seller = { fullName: 'ООО «Проверка продавца»', inn: '1234567890', kpp: '123456789', legalAddress: 'Тестовый адрес', account: '40702810123456789012', corrAccount: '30101810123456789012', bankName: 'ТЕСТОВЫЙ БАНК', bik: '045402123' };
+          const buyer = { name: 'ООО «Проверка покупателя»', inn: '0987654321', kpp: '987654321', legalAddress: 'Адрес покупателя' };
+          const items = [{ name: 'Проверка КПП', qty: 1, price: 100, sum: 100, unit: 'шт', kind: 'service' }];
+          const common = { number: 'KPP-TEST', date: '18.12.2026', organization: seller.fullName, customer: buyer.name, basis: 'Проверка', basisName: 'Заказ', seller, buyer, items, total: 100, totalWords: 'Сто рублей 00 копеек', directorName: 'Иванов Иван Иванович', directorPosition: 'Директор' };
+          async function streamDoc(doc: any) { const chunks: Buffer[] = []; doc.on('data', (c: Buffer) => chunks.push(c)); const done = new Promise<Buffer>((resolve, reject) => { doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); }); doc.end(); return done; }
+          async function main() {
+            const pdfs: Record<string, Buffer> = {
+              sale: await streamDoc(buildSalePdf({ number: 'KPP-TEST', createdAt: new Date('2026-12-18T12:00:00Z'), total: 100, contact: buyer, user: { name: 'Тест' }, items: [{ quantity: 1, price: 100, sum: 100, product: { name: 'Проверка КПП', unit: 'шт' } }] }, seller)),
+              invoice: await streamDoc(await buildInvoicePdf({ number: 1, createdAt: new Date('2026-12-18T12:00:00Z'), total: 100, contact: buyer, items: [{ quantity: 1, price: 100, sum: 100, product: { name: 'Проверка КПП', unit: 'шт' } }] }, seller, null, null, 'KPP-TEST')),
+              akt: await buildAktPdf(common as any),
+              upd: await buildUpdPdf(common as any),
+              pko: await buildPkoPdf({ number: 'KPP-TEST', date: '18.12.2026', dateShort: '18.12.2026', organization: seller.fullName, payer: `${buyer.name}, ИНН ${buyer.inn}, КПП ${buyer.kpp}`, basis: 'Проверка', amount: 100, amountWords: 'Сто рублей 00 копеек' }),
+            };
+            for (const [name, pdf] of Object.entries(pdfs)) {
+              const parsed = await pdfParse(pdf);
+              assert(parsed.numpages >= 1, `${name}: no pages`);
+              assert(parsed.text.includes(buyer.kpp), `${name}: buyer KPP missing`);
+              if (name !== 'pko') assert(parsed.text.includes(seller.kpp), `${name}: seller KPP missing`);
+              console.log(`${name}: KPP OK, pages=${parsed.numpages}`);
+            }
+            const xml = buildUpdXml(common as any);
+            const text = iconv.decode(xml.content, 'win1251');
+            assert(xml.fileName.includes(`_${buyer.inn}_${buyer.kpp}_`));
+            assert(text.includes(`ИННЮЛ="${seller.inn}" КПП="${seller.kpp}"`));
+            assert(text.includes(`ИННЮЛ="${buyer.inn}" КПП="${buyer.kpp}"`));
+            console.log('UPD XML: buyer/seller KPP and recipient filename OK');
+          }
+          main().catch((e) => { console.error(e); process.exit(1); });
+          TSKPP
+          docker cp /tmp/wecrm-kpp-check.ts "$be_container:/tmp/wecrm-kpp-check.ts"
+          docker exec "$be_container" npx tsx /tmp/wecrm-kpp-check.ts
+          docker exec "$be_container" rm -f /tmp/wecrm-kpp-check.ts
+          rm -f /tmp/wecrm-kpp-check.ts
+
+          tenant_slug=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT slug FROM tenants ORDER BY slug LIMIT 1")
+          if [ -n "$tenant_slug" ]; then
+            curl -fsSk -m 20 --resolve "$tenant_slug.welans.cc:443:127.0.0.1" "https://$tenant_slug.welans.cc/" | grep -q '/assets/'
+            curl -fsSk -m 20 --resolve "$tenant_slug.welans.cc:443:127.0.0.1" "https://$tenant_slug.welans.cc/api/health" | grep -q '"status":"ok"'
+            echo "Tenant frontend and backend OK: $tenant_slug.welans.cc"
+          fi
 
           echo '=== Production installer API: universal ==='
           curl -fsS -m 180 -D /tmp/weagent-universal.headers -H "X-Auth-Token: $token" \
