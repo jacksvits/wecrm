@@ -719,11 +719,10 @@ router.get('/meta/inventory', async (req, res) => {
       rowsByHolder.set(holderId, row);
       items.push(row);
     }
-    // Текущий остаток на складах — только у держателя группы (остаток единый)
+    // Текущий остаток на складах показываем один раз в строке товара/держателя группы.
     for (const p of products) {
-      if (!p.analogGroupId) continue;
-      const holderId = holderByGroup.get(p.analogGroupId);
-      const row = rowsByHolder.get(holderId || '');
+      const holderId = p.analogGroupId ? (holderByGroup.get(p.analogGroupId) || p.id) : p.id;
+      const row = rowsByHolder.get(holderId);
       if (row && p.id === holderId) {
         row.currentQty = (p.stocks || []).reduce((s, b) => s + b.quantity, 0);
       }

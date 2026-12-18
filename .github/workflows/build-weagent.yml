@@ -159,10 +159,23 @@ jobs:
           curl -fsSk -m 20 -o /dev/null --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset"
           docker exec "$fe_container" sh -c "grep -R -q 'Универсальный EXE' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'Запрос на скачивание передан браузеру' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Состав отправления' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Остаток за период' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Резервы склада · состав и документы' /usr/share/nginx/html/assets"
 
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
           test -n "$admin_id"
           token=$(docker exec -e ADMIN_ID="$admin_id" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'10m'}))")
+
+          echo '=== Documents tabs API: orders, reserves, inventory ==='
+          curl -fsS -m 30 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/sales" -o /tmp/documents-sales.json
+          curl -fsS -m 30 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/reservations" -o /tmp/documents-reserves.json
+          python3 -c 'import json; data=[json.load(open(p)) for p in ["/tmp/documents-sales.json", "/tmp/documents-reserves.json"]]; assert all(isinstance(x, list) for x in data); print("Orders and reserves API OK")'
+          inventory_from=$(date +%Y-%m-01)
+          inventory_to=$(date +%F)
+          curl -fsS -m 30 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/products/meta/inventory?dateFrom=$inventory_from&dateTo=$inventory_to" -o /tmp/documents-inventory.json
+          python3 -c 'import json; d=json.load(open("/tmp/documents-inventory.json")); assert isinstance(d.get("items"), list) and "totals" in d; assert all("currentQty" in x and "incomeQty" in x and "outcomeQty" in x for x in d["items"]); print("Inventory API OK:", len(d["items"]), "rows")'
+          rm -f /tmp/documents-sales.json /tmp/documents-reserves.json /tmp/documents-inventory.json
 
           echo '=== Production installer API: universal ==='
           curl -fsS -m 180 -D /tmp/weagent-universal.headers -H "X-Auth-Token: $token" \

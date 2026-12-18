@@ -58,7 +58,9 @@ const responsiveCss = `
 .documents-responsive .documents-group-row:hover td { background: var(--text-muted); color: var(--bg-card); }
 @media (max-width: 768px) {
   .documents-page { padding: 14px 12px !important; }
-  .documents-toolbar { align-items: stretch !important; }
+  .documents-header, .documents-toolbar { align-items: stretch !important; }
+  .documents-tabs { width: 100%; overflow-x: auto; }
+  .documents-tabs button { flex: 0 0 auto; }
   .documents-controls { width: 100%; display: grid !important; grid-template-columns: 1fr; gap: 8px; }
   .documents-controls input,
   .documents-controls select,
@@ -259,17 +261,16 @@ export default function Documents() {
     <div className="documents-page documents-responsive" style={{ padding: '20px 24px', maxWidth: 1400, margin: '0 auto' }}>
       <style>{responsiveCss}</style>
 
-      {docTab === 'onec' && (<>
-      <div className="documents-toolbar" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
+      <div className="documents-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Документы</h2>
           <div style={{ marginTop: 4, fontSize: 13, color: 'var(--text-muted)' }}>
-            Заказы клиента из 1С · только просмотр
+            {{ onec: 'Заказы клиента из 1С · только просмотр', orders: 'Заказы CRM · состав и документы', reserves: 'Резервы склада · состав и документы', inventory: 'Движение товаров и остатки за период', ozon: 'Отправления OZON · состав и документы' }[docTab]}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid var(--border-color)' }}>
+        <div className="documents-tabs" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-color)' }}>
           {([['onec', '1C'], ['orders', 'Заказы'], ['reserves', 'Резервы'], ['inventory', 'Инвентаризация'], ['ozon', 'Озон']] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setDocTab(k)} style={{
+            <button key={k} onClick={() => setDocTab(k)} aria-pressed={docTab === k} style={{
               padding: '8px 18px', fontSize: 14, fontWeight: docTab === k ? 600 : 500,
               color: docTab === k ? 'var(--text-primary)' : 'var(--text-muted)',
               background: 'none', border: 'none', cursor: 'pointer',
@@ -277,6 +278,10 @@ export default function Documents() {
             }}>{label}</button>
           ))}
         </div>
+      </div>
+
+      {docTab === 'onec' && (<>
+      <div className="documents-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
         <div className="documents-controls" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <select value={grouping} onChange={(e) => changeGrouping(e.target.value as 'default' | 'month' | 'counterparty')} style={inputStyle} title="Группировка документов">
             <option value="default">По умолчанию</option>
@@ -444,22 +449,23 @@ export default function Documents() {
         </div>
       </div>
       </>)}
-      {docTab === 'orders' && <OrdersTab onBack={() => setDocTab('onec')} />}
-      {docTab === 'reserves' && <ReservesTab onBack={() => setDocTab('onec')} />}
-      {docTab === 'inventory' && <InventoryTab onBack={() => setDocTab('onec')} />}
-      {docTab === 'ozon' && <OzonTab onBack={() => setDocTab('onec')} />}
+      {docTab === 'orders' && <OrdersTab />}
+      {docTab === 'reserves' && <ReservesTab />}
+      {docTab === 'inventory' && <InventoryTab />}
+      {docTab === 'ozon' && <OzonTab />}
     </div>
   );
 }
 
-// Общая шапка вкладок: кнопка «Назад» (к документам 1C) + заголовок.
-function TabShell({ title, onBack, children }: { title: string; onBack: () => void; children?: any }) {
+// Единая карточка списка: постоянные вкладки находятся выше, меняются только действия и таблица.
+function TabShell({ title, meta, actions, children }: { title: string; meta?: string; actions?: any; children?: any }) {
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-        <button onClick={onBack} style={{ padding: '6px 14px', fontSize: 13, borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer' }}>← Назад</button>
-        <h2 style={{ fontSize: 16, margin: 0 }}>{title}</h2>
+    <div style={{ border: '1px solid var(--border-color)', borderRadius: 16, overflow: 'hidden', background: 'var(--bg-card)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'rgba(127,127,127,0.10)' }}>
+        <div style={{ fontWeight: 700, fontSize: 14 }}>{title}</div>
+        {meta && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{meta}</div>}
       </div>
+      {actions && <div className="documents-controls" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', borderBottom: '1px solid var(--border-color)' }}>{actions}</div>}
       {children}
     </div>
   );
@@ -471,101 +477,167 @@ const docTd: any = { padding: '8px 10px', fontSize: 13, borderBottom: '1px solid
 const docSum = (items: any[]) => (items || []).reduce((a: number, it: any) => a + Number(it.sum ?? ((Number(it.qty) * Number(it.price)) || 0)), 0);
 const docDate = (x: string) => (x ? new Date(x).toLocaleDateString('ru-RU') : '—');
 
-// Заказы витрины (продажи CRM) с документами: накладная/АВР/УПД/ПКО
-function OrdersTab({ onBack }: { onBack: () => void }) {
+function ProductItemsTable({ items }: { items: any[] }) {
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, minWidth: 480 }}>
+        <thead><tr><th style={docTh}>Товар</th><th style={{ ...docTh, textAlign: 'right' }}>Кол-во</th><th style={{ ...docTh, textAlign: 'right' }}>Цена</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
+        <tbody>
+          {(items || []).map((item: any, index: number) => (
+            <tr key={item.id || `${item.productId || item.offer_id}-${index}`}>
+              <td style={docTd}>{item.product?.name || item.name || '—'}{item.product?.sku ? ` (арт. ${item.product.sku})` : ''}</td>
+              <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{Number(item.quantity) || 0} {item.product?.unit || 'шт'}</td>
+              <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(Number(item.price) || 0)}</td>
+              <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600 }}>{formatAmount(Number(item.sum ?? (Number(item.price) * Number(item.quantity))) || 0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {(!items || items.length === 0) && <div style={{ padding: '10px 0', fontSize: 12.5, color: 'var(--text-muted)' }}>Состав не указан</div>}
+    </div>
+  );
+}
+
+function ExpandedCell({ colSpan, children }: { colSpan: number; children: any }) {
+  return <tr><td colSpan={colSpan} style={{ ...docTd, background: 'rgba(127,127,127,0.08)', padding: '12px 14px 14px' }}>{children}</td></tr>;
+}
+
+// Заказы витрины (продажи CRM) с раскрывающимся составом и документами.
+function OrdersTab() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
-  useEffect(() => {
-    (async () => {
-      try { const s: any = await api.sales.list(); setItems(Array.isArray(s) ? s : s?.items || []); }
-      catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
-      finally { setLoading(false); }
-    })();
-  }, []);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState('');
+  const load = async () => {
+    setLoading(true); setErr('');
+    try { const s: any = await api.sales.list(); setItems(Array.isArray(s) ? s : s?.items || []); }
+    catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void load(); }, []);
+  const runDocument = async (key: string, action: () => Promise<any>) => {
+    setActionBusy(key); setErr('');
+    try { await action(); }
+    catch (e: any) { setErr(e.message || 'Не удалось сформировать документ'); }
+    finally { setActionBusy(''); }
+  };
   return (
-    <TabShell title="Заказы" onBack={onBack}>
-      {loading ? <div style={{ padding: 30, color: 'var(--text-muted)' }}>Загрузка...</div>
-        : err ? <div style={{ padding: 30, color: '#c0392b' }}>{err}</div>
-        : items.length === 0 ? <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Нет заказов</div>
-        : (
-        <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Сумма</th><th style={docTh}>Документы</th></tr></thead>
+    <TabShell title="Заказы CRM" meta={loading ? 'Загружаем…' : `Показано: ${items.length}`} actions={<button onClick={load} disabled={loading} style={buttonStyle}>Обновить</button>}>
+      {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
+          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Склад</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
           <tbody>
-            {items.map((s: any) => (
-              <tr key={s.id}>
-                <td style={docTd}>#{s.number}</td>
-                <td style={docTd}>{docDate(s.createdAt)}</td>
-                <td style={docTd}>{s.contact?.name || s.contactName || '—'}</td>
-                <td style={docTd}>{docSum(s.items).toFixed(2)} ₽</td>
-                <td style={{ ...docTd, whiteSpace: 'nowrap' }}>
-                  <button style={docBtn} onClick={() => api.sales.downloadPdf(s.id, Number(s.number))}>Накладная</button>{' '}
-                  <button style={docBtn} onClick={() => api.sales.aktPdf(s.id, String(s.number))}>АВР</button>{' '}
-                  <button style={docBtn} onClick={() => api.sales.updPdf(s.id, String(s.number))}>УПД</button>{' '}
-                  <button style={docBtn} onClick={() => api.sales.pkoPdf(s.id, String(s.number))}>ПКО</button>
-                </td>
-              </tr>
-            ))}
+            {loading && <tr><td colSpan={5} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
+            {!loading && items.length === 0 && <tr><td colSpan={5} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Нет заказов</td></tr>}
+            {!loading && items.map((s: any) => {
+              const expanded = expandedId === s.id;
+              return (
+                <Fragment key={s.id}>
+                  <tr onClick={() => setExpandedId(expanded ? null : s.id)} style={{ cursor: 'pointer' }}>
+                    <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>#{s.number}</td>
+                    <td style={docTd}>{docDate(s.createdAt)}</td>
+                    <td style={docTd}>{s.contact?.name || s.contactName || '—'}</td>
+                    <td style={docTd}>{s.warehouse?.name || '—'}</td>
+                    <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(Number(s.total ?? docSum(s.items)) || 0)}</td>
+                  </tr>
+                  {expanded && <ExpandedCell colSpan={5}>
+                    <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
+                      <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав заказа</div><ProductItemsTable items={s.items || []} /></div>
+                      <div style={detailCardStyle}>
+                        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:invoice`, () => api.sales.downloadPdf(s.id, Number(s.number)))}>{actionBusy === `${s.id}:invoice` ? 'Накладная…' : 'Накладная'}</button>
+                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:akt`, () => api.sales.aktPdf(s.id, String(s.number)))}>АВР</button>
+                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:upd`, () => api.sales.updPdf(s.id, String(s.number)))}>УПД</button>
+                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:pko`, () => api.sales.pkoPdf(s.id, String(s.number)))}>ПКО</button>
+                        </div>
+                      </div>
+                    </div>
+                  </ExpandedCell>}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
-        </div>
-      )}
+      </div>
     </TabShell>
   );
 }
 
-// Резервы склада с документами: счёт/АВР/УПД
-function ReservesTab({ onBack }: { onBack: () => void }) {
+// Резервы склада с раскрывающимся составом и документами.
+function ReservesTab() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
-  useEffect(() => {
-    (async () => {
-      try { const r: any = await api.reservations.list(); setItems(Array.isArray(r) ? r : r?.items || []); }
-      catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
-      finally { setLoading(false); }
-    })();
-  }, []);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState('');
+  const load = async () => {
+    setLoading(true); setErr('');
+    try { const r: any = await api.reservations.list(); setItems(Array.isArray(r) ? r : r?.items || []); }
+    catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void load(); }, []);
+  const runDocument = async (key: string, action: () => Promise<any>) => {
+    setActionBusy(key); setErr('');
+    try { await action(); }
+    catch (e: any) { setErr(e.message || 'Не удалось сформировать документ'); }
+    finally { setActionBusy(''); }
+  };
   return (
-    <TabShell title="Резервы" onBack={onBack}>
-      {loading ? <div style={{ padding: 30, color: 'var(--text-muted)' }}>Загрузка...</div>
-        : err ? <div style={{ padding: 30, color: '#c0392b' }}>{err}</div>
-        : items.length === 0 ? <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Нет резервов</div>
-        : (
-        <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Сумма</th><th style={docTh}>Документы</th></tr></thead>
+    <TabShell title="Резервы склада" meta={loading ? 'Загружаем…' : `Показано: ${items.length}`} actions={<button onClick={load} disabled={loading} style={buttonStyle}>Обновить</button>}>
+      {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
+          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Склад</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
           <tbody>
-            {items.map((r: any) => (
-              <tr key={r.id}>
-                <td style={docTd}>#{r.number}</td>
-                <td style={docTd}>{docDate(r.createdAt)}</td>
-                <td style={docTd}>{r.contact?.name || r.contactName || '—'}</td>
-                <td style={docTd}>{docSum(r.items).toFixed(2)} ₽</td>
-                <td style={{ ...docTd, whiteSpace: 'nowrap' }}>
-                  <button style={docBtn} onClick={() => api.reservations.downloadPdf(r.id, Number(r.number))}>Счёт</button>{' '}
-                  <button style={docBtn} onClick={() => api.reservations.aktPdf(r.id, String(r.number))}>АВР</button>{' '}
-                  <button style={docBtn} onClick={() => api.reservations.updPdf(r.id, String(r.number))}>УПД</button>
-                </td>
-              </tr>
-            ))}
+            {loading && <tr><td colSpan={5} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
+            {!loading && items.length === 0 && <tr><td colSpan={5} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Нет резервов</td></tr>}
+            {!loading && items.map((r: any) => {
+              const expanded = expandedId === r.id;
+              return (
+                <Fragment key={r.id}>
+                  <tr onClick={() => setExpandedId(expanded ? null : r.id)} style={{ cursor: 'pointer' }}>
+                    <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>#{r.number}</td>
+                    <td style={docTd}>{docDate(r.createdAt)}</td>
+                    <td style={docTd}>{r.contact?.name || r.contactName || '—'}</td>
+                    <td style={docTd}>{r.warehouse?.name || '—'}</td>
+                    <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(Number(r.total ?? docSum(r.items)) || 0)}</td>
+                  </tr>
+                  {expanded && <ExpandedCell colSpan={5}>
+                    <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
+                      <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав резерва</div><ProductItemsTable items={r.items || []} /></div>
+                      <div style={detailCardStyle}>
+                        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:invoice`, () => api.reservations.downloadPdf(r.id, Number(r.number)))}>{actionBusy === `${r.id}:invoice` ? 'Счёт…' : 'Счёт'}</button>
+                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:akt`, () => api.reservations.aktPdf(r.id, String(r.number)))}>АВР</button>
+                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:upd`, () => api.reservations.updPdf(r.id, String(r.number)))}>УПД</button>
+                        </div>
+                      </div>
+                    </div>
+                  </ExpandedCell>}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
-        </div>
-      )}
+      </div>
     </TabShell>
   );
 }
 
-// Инвентаризация: движения товаров за период (продажи/производство) — база для пересчёта
-function InventoryTab({ onBack }: { onBack: () => void }) {
+// Инвентаризация: движения товаров за период с раскрытием остатка и закупочной цены.
+function InventoryTab() {
   const now = new Date();
   const [from, setFrom] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`);
   const [to, setTo] = useState(now.toISOString().slice(0, 10));
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const load = async () => {
     setLoading(true); setErr('');
     try { setData(await api.products.inventory(from, to)); }
@@ -574,40 +646,53 @@ function InventoryTab({ onBack }: { onBack: () => void }) {
   };
   useEffect(() => { void load(); }, []);
   const items: any[] = data?.items || [];
+  const qty = (value: any, unit = 'шт') => `${Number(value || 0).toLocaleString('ru-RU', { maximumFractionDigits: 3 })} ${unit}`;
   return (
-    <TabShell title="Инвентаризация" onBack={onBack}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Период:</span>
-        <input type="date" value={from} onChange={e => setFrom(e.target.value)} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
-        <span>—</span>
-        <input type="date" value={to} onChange={e => setTo(e.target.value)} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
-        <button onClick={load} style={docBtn}>Показать</button>
-        {loading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Загрузка...</span>}
-      </div>
-      {err && <div style={{ padding: 20, color: '#c0392b' }}>{err}</div>}
-      {data?.totals && (
-        <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 }}>
-          Продано: <b>{data.totals.sale?.qty ?? 0}</b> шт на <b>{(data.totals.sale?.sum ?? 0).toFixed(2)} ₽</b>
-          {' · '}Производство: <b>{data.totals.production?.qty ?? 0}</b> шт на <b>{(data.totals.production?.sum ?? 0).toFixed(2)} ₽</b>
-        </div>
-      )}
-      {items.length > 0 && (
-        <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={docTh}>Товар</th><th style={docTh}>Артикул</th><th style={docTh}>Продано (шт)</th><th style={docTh}>Сумма продаж</th></tr></thead>
+    <TabShell title="Инвентаризация" meta={loading ? 'Загружаем…' : `Показано: ${items.length}`} actions={<>
+      <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Период:</span>
+      <input type="date" value={from} onChange={e => setFrom(e.target.value)} style={inputStyle} />
+      <span>—</span>
+      <input type="date" value={to} onChange={e => setTo(e.target.value)} style={inputStyle} />
+      <button onClick={load} disabled={loading} style={buttonStyle}>{loading ? 'Загрузка…' : 'Показать'}</button>
+    </>}>
+      {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
+      {data?.totals && <div style={{ padding: '10px 14px', fontSize: 13, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)' }}>
+        Реализация: остаток <b>{qty(data.totals.sale?.qty)}</b> на <b>{formatAmount(data.totals.sale?.sum)}</b>
+        {' · '}Производство: остаток <b>{qty(data.totals.production?.qty)}</b> на <b>{formatAmount(data.totals.production?.sum)}</b>
+      </div>}
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 880 }}>
+          <thead><tr><th style={docTh}>Товар</th><th style={docTh}>Контур</th><th style={{ ...docTh, textAlign: 'right' }}>Приход</th><th style={{ ...docTh, textAlign: 'right' }}>Расход</th><th style={{ ...docTh, textAlign: 'right' }}>Остаток за период</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма остатка</th></tr></thead>
           <tbody>
-            {items.map((it: any, i: number) => (
-              <tr key={it.productId || i}>
-                <td style={docTd}>{it.name || it.productName || it.title || '—'}</td>
-                <td style={docTd}>{it.article || it.sku || '—'}</td>
-                <td style={docTd}>{it.sale?.qty ?? it.qty ?? 0}</td>
-                <td style={docTd}>{Number(it.sale?.sum ?? it.sum ?? 0).toFixed(2)} ₽</td>
-              </tr>
-            ))}
+            {loading && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
+            {!loading && items.length === 0 && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Движений за выбранный период нет</td></tr>}
+            {!loading && items.map((it: any, i: number) => {
+              const id = it.productId || String(i);
+              const expanded = expandedId === id;
+              return (
+                <Fragment key={id}>
+                  <tr onClick={() => setExpandedId(expanded ? null : id)} style={{ cursor: 'pointer' }}>
+                    <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>{it.name || it.productName || it.title || '—'}</td>
+                    <td style={docTd}>{it.division === 'production' ? 'Производство' : 'Реализация'}</td>
+                    <td style={{ ...docTd, textAlign: 'right' }}>{qty(it.incomeQty, it.unit)}</td>
+                    <td style={{ ...docTd, textAlign: 'right' }}>{qty(it.outcomeQty, it.unit)}</td>
+                    <td style={{ ...docTd, textAlign: 'right', fontWeight: 600 }}>{qty(it.remainderQty, it.unit)}</td>
+                    <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(it.sum)}</td>
+                  </tr>
+                  {expanded && <ExpandedCell colSpan={6}>
+                    <div style={{ ...detailCardStyle, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
+                      <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Закупочная цена</div><div style={{ fontWeight: 700, marginTop: 4 }}>{formatAmount(it.purchasePrice)}</div></div>
+                      <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Текущий остаток</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.currentQty, it.unit)}</div></div>
+                      <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Приход за период</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.incomeQty, it.unit)}</div></div>
+                      <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Расход за период</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.outcomeQty, it.unit)}</div></div>
+                    </div>
+                  </ExpandedCell>}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
-        </div>
-      )}
+      </div>
     </TabShell>
   );
 }
@@ -618,44 +703,76 @@ const OZON_STATUS: Record<string, string> = {
   delivered: 'Доставлен', cancelled: 'Отменён',
 };
 
-// Заказы из кабинета OZON (только просмотр)
-function OzonTab({ onBack }: { onBack: () => void }) {
+// Заказы из кабинета OZON с раскрывающимся составом и PDF-этикеткой.
+function OzonTab() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
-  useEffect(() => {
-    (async () => {
-      try {
-        const d: any = await api.ozonPlugin.postings(90);
-        setItems(d?.postings || d?.items || (Array.isArray(d) ? d : []));
-      } catch (e: any) { setErr(e.message || 'Ошибка загрузки заказов OZON (проверьте ключи в настройках плагина)'); }
-      finally { setLoading(false); }
-    })();
-  }, []);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [labelBusyId, setLabelBusyId] = useState('');
+  const load = async () => {
+    setLoading(true); setErr('');
+    try {
+      const d: any = await api.ozonPlugin.postings(90);
+      setItems(d?.postings || d?.items || (Array.isArray(d) ? d : []));
+    } catch (e: any) { setErr(e.message || 'Ошибка загрузки заказов OZON (проверьте ключи в настройках плагина)'); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { void load(); }, []);
+  const downloadLabel = async (postingNumber: string) => {
+    setLabelBusyId(postingNumber); setErr('');
+    try {
+      const blob = await api.ozonPlugin.label(postingNumber);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `OZON-${postingNumber}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e: any) { setErr(e.message || 'Не удалось получить этикетку OZON'); }
+    finally { setLabelBusyId(''); }
+  };
   return (
-    <TabShell title="Заказы OZON" onBack={onBack}>
-      {loading ? <div style={{ padding: 30, color: 'var(--text-muted)' }}>Загрузка...</div>
-        : err ? <div style={{ padding: 30, color: '#c0392b' }}>{err}</div>
-        : items.length === 0 ? <div style={{ padding: '20px 0', color: 'var(--text-muted)' }}>Заказов за период нет</div>
-        : (
-        <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={docTh}>Отправление</th><th style={docTh}>Заказ</th><th style={docTh}>Дата</th><th style={docTh}>Статус</th><th style={docTh}>Товары</th><th style={docTh}>Сумма</th></tr></thead>
+    <TabShell title="Заказы OZON" meta={loading ? 'Загружаем…' : `Показано: ${items.length} · за 90 дней`} actions={<button onClick={load} disabled={loading} style={buttonStyle}>Обновить</button>}>
+      {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900 }}>
+          <thead><tr><th style={docTh}>Отправление</th><th style={docTh}>Заказ</th><th style={docTh}>Дата</th><th style={docTh}>Статус</th><th style={{ ...docTh, textAlign: 'right' }}>Товаров</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
           <tbody>
-            {items.map((p: any) => (
-              <tr key={p.posting_number}>
-                <td style={docTd}>{p.posting_number}</td>
-                <td style={docTd}>{p.order_number || '—'}</td>
-                <td style={docTd}>{docDate(p.created_at)}</td>
-                <td style={docTd}>{OZON_STATUS[p.status] || p.status}</td>
-                <td style={docTd}>{(p.products || []).map((x: any) => `${x.name}${x.quantity > 1 ? ` ×${x.quantity}` : ''}`).join('; ')}</td>
-                <td style={docTd}>{(p.products || []).reduce((a: number, x: any) => a + Number(x.price || 0) * Number(x.quantity || 0), 0).toFixed(2)} ₽</td>
-              </tr>
-            ))}
+            {loading && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
+            {!loading && items.length === 0 && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Заказов за период нет</td></tr>}
+            {!loading && items.map((p: any) => {
+              const id = p.posting_number;
+              const expanded = expandedId === id;
+              const products = p.products || [];
+              return (
+                <Fragment key={id}>
+                  <tr onClick={() => setExpandedId(expanded ? null : id)} style={{ cursor: 'pointer' }}>
+                    <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>{id}</td>
+                    <td style={docTd}>{p.order_number || '—'}</td>
+                    <td style={docTd}>{docDate(p.created_at)}</td>
+                    <td style={docTd}>{OZON_STATUS[p.status] || p.status}</td>
+                    <td style={{ ...docTd, textAlign: 'right' }}>{products.reduce((sum: number, x: any) => sum + (Number(x.quantity) || 0), 0)}</td>
+                    <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(products.reduce((sum: number, x: any) => sum + Number(x.price || 0) * Number(x.quantity || 0), 0))}</td>
+                  </tr>
+                  {expanded && <ExpandedCell colSpan={6}>
+                    <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
+                      <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав отправления</div><ProductItemsTable items={products} /></div>
+                      <div style={detailCardStyle}>
+                        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
+                        <button disabled={labelBusyId === id} style={docBtn} onClick={() => downloadLabel(id)}>{labelBusyId === id ? 'Формируем…' : 'Этикетка PDF'}</button>
+                        {p.shipment_date && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>Дата отгрузки: {docDate(p.shipment_date)}</div>}
+                      </div>
+                    </div>
+                  </ExpandedCell>}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
-        </div>
-      )}
+      </div>
     </TabShell>
   );
 }
