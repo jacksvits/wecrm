@@ -3,16 +3,16 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Run backup and blue-green deploy
+        description: Reserved legacy input; verification is read-only except a self-notification
         type: boolean
         default: false
 
 jobs:
-  diagnose:
-    if: ${{ !inputs.deploy }}
+  verify:
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - name: Inspect production badges
+      - name: Verify production in desktop and mobile browsers
         env:
           SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
           SSH_USER: ${{ secrets.WECRM_SSH_USER }}
@@ -22,115 +22,300 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq sshpass openssh-client >/dev/null
           export SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20)
-          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
-          set -euo pipefail
-          cd /home/crm/wecrm
-          active=$(cat .active-pair 2>/dev/null || echo blue)
-          if [ "$active" = green ]; then
-            backend=wecrm-green-backend-1
-            be_port=4002
-          else
-            backend=wecrm-backend-1
-            be_port=4000
-          fi
-          echo "active_pair=$active backend=$backend port=$be_port"
-          docker ps --filter "name=$backend" --format 'backend={{.Names}} status={{.Status}}'
-          admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' AND u.email NOT LIKE '%@wecrm.local' ORDER BY u.\"createdAt\" ASC LIMIT 1")
-          echo "admin_found=$([ -n "$admin_id" ] && echo yes || echo no)"
-          docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT r.name AS role, r.\"can_see_all_support_tickets\", COUNT(u.id) AS users FROM roles r LEFT JOIN users u ON u.\"roleId\"=r.id WHERE r.name='admin' OR r.\"can_see_all_support_tickets\"=true GROUP BY r.id,r.name,r.\"can_see_all_support_tickets\" ORDER BY r.name"
-          token=$(docker exec "$backend" node -e "console.log(require('jsonwebtoken').sign({id:process.argv[1]},process.env.JWT_SECRET,{expiresIn:'10m'}))" "$admin_id")
-          for n in 1 2; do
-            echo "menu_badges_call=$n"
-            curl -fsS -m 90 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/menu-badges"
-            echo
-          done
-          curl -fsS -m 20 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/auth/me" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s);const u=x.user||x;console.log(JSON.stringify({role:u.role,canSeeAllSupportTickets:u.canSeeAllSupportTickets,allowedPages:u.allowedPages,soundEnabled:u.soundEnabled}))})"
-          docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT url,type,COUNT(*) AS unread FROM notifications WHERE \"user_id\"='$admin_id' AND \"read_at\" IS NULL GROUP BY url,type ORDER BY url,type"
-          index=$(curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/)
-          asset=$(printf '%s' "$index" | grep -oE '/assets/index-[^\" ]+\.js' | head -1)
-          echo "served_asset=$asset"
-          curl -fsSk -m 30 --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset" | grep -o 'menu-badges' | wc -l
-          REMOTE
+          mkdir -p /tmp/wecrm-browser-check
+          cd /tmp/wecrm-browser-check
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright@1.58.2 >/dev/null
+          npx playwright install chromium >/dev/null
 
-  deploy:
-    if: ${{ inputs.deploy }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    steps:
-      - name: Backup, deploy and verify realtime
-        env:
-          SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
-          SSH_USER: ${{ secrets.WECRM_SSH_USER }}
-          SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq sshpass openssh-client >/dev/null
-          export SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20)
-          echo '=== NFS backup before deploy ==='
-          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'cd /home/crm/wecrm && ./backup.sh download && ls -lt /mnt/nfs/wecrm-uploads/backup/download/ | head -12'
-          echo '=== Blue-green deploy ==='
-          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          admin_json=$(sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /home/crm/wecrm
-          setsid nohup ./deploy.sh > /tmp/menu-realtime-deploy.log 2>&1 < /dev/null &
-          pid=$!
-          for i in $(seq 1 180); do
-            if ! kill -0 "$pid" 2>/dev/null; then break; fi
-            if [ $((i % 6)) -eq 0 ]; then echo "deploy_wait=${i}0s"; tail -5 /tmp/menu-realtime-deploy.log; fi
-            sleep 10
-          done
-          if kill -0 "$pid" 2>/dev/null; then echo 'Deploy timeout'; tail -100 /tmp/menu-realtime-deploy.log; exit 1; fi
-          wait "$pid"
-          echo '=== Deploy log tail ==='
-          tail -70 /tmp/menu-realtime-deploy.log
-          echo '=== Live API and realtime verification ==='
           active=$(cat .active-pair)
-          if [ "$active" = green ]; then backend=wecrm-green-backend-1; be_port=4002; else backend=wecrm-backend-1; be_port=4000; fi
-          echo "active_pair=$active backend=$backend port=$be_port"
-          docker ps --filter "name=$backend" --format 'backend={{.Names}} status={{.Status}}'
-          git merge-base --is-ancestor 5f09e4dc HEAD
+          if [ "$active" = green ]; then backend=wecrm-green-backend-1; else backend=wecrm-backend-1; fi
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' AND u.email NOT LIKE '%@wecrm.local' ORDER BY u.\"createdAt\" ASC LIMIT 1")
           token=$(docker exec "$backend" node -e "console.log(require('jsonwebtoken').sign({id:process.argv[1]},process.env.JWT_SECRET,{expiresIn:'20m'}))" "$admin_id")
-          for suffix in '' '?refresh=1' '?refresh=1&mail=1'; do
-            echo "menu_badges$suffix"
-            curl -fsS -m 90 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/menu-badges$suffix"
-            echo
-          done
-          curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/api/health
-          echo
-          index=$(curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/)
-          asset=$(printf '%s' "$index" | grep -oE '/assets/index-[^\" ]+\.js' | head -1)
-          echo "served_asset=$asset"
-          curl -fsSk -m 30 --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset" -o /tmp/menu-live-index.js
-          grep -q 'mail_changed' /tmp/menu-live-index.js
-          grep -q 'support_read' /tmp/menu-live-index.js
-          grep -q 'notifications_changed' /tmp/menu-live-index.js
-          rm -f /tmp/menu-sse.log /tmp/menu-notif-sse.log
-          timeout 15s curl -NsS --max-time 14 "http://127.0.0.1:$be_port/api/events?channels=chat&token=$token" > /tmp/menu-sse.log &
-          sse_pid=$!
-          sleep 1
-          curl -fsS -m 20 -X PATCH -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/notifications/regression-noop/read" >/dev/null
-          wait "$sse_pid" || true
-          grep -q 'notifications_changed' /tmp/menu-sse.log
-          echo 'SSE menu refresh: ok'
-          timeout 15s curl -NsS --max-time 14 "http://127.0.0.1:$be_port/api/notifications/stream?token=$token" > /tmp/menu-notif-sse.log &
-          notif_pid=$!
-          sleep 1
-          curl -fsS -m 20 -X PATCH -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/notifications/regression-noop-2/read" >/dev/null
-          wait "$notif_pid" || true
-          grep -q '"type":"read"' /tmp/menu-notif-sse.log
-          echo 'SSE notification read: ok'
-          for i in $(seq 1 12); do
-            if docker logs "$backend" --since 15m 2>&1 | grep -q '\[MailRealtime\] IDLE'; then break; fi
-            sleep 10
-          done
-          docker logs "$backend" --since 15m 2>&1 | grep '\[MailRealtime\]' | tail -20
-          docker logs "$backend" --since 15m 2>&1 | grep '\[MailRealtime\] IDLE' | grep -q .
-          echo 'IMAP IDLE: active'
-          if docker logs "$backend" --since 15m 2>&1 | grep -iE 'uncaught|unhandled|TypeError|ReferenceError' | grep -v 'favicon' | grep -q .; then
-            docker logs "$backend" --since 15m 2>&1 | grep -iE 'uncaught|unhandled|TypeError|ReferenceError' | tail -30
-            exit 1
-          fi
-          echo 'Backend runtime errors: none'
+          recipients=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT COUNT(*) FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' OR r.can_see_all_support_tickets=true")
+          push_state=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.push_enabled::text || ':' || u.notify_chat::text || ':' || (SELECT COUNT(*) FROM push_subscriptions ps WHERE ps.user_id=u.id) FROM users u WHERE u.id='$admin_id'")
+          node -e 'const a=JSON.parse(process.argv[1]); console.log(JSON.stringify({id:a[0],token:a[1],recipients:Number(a[2]),pushState:a[3]}))' "$(printf '%s\n' "$admin_id" "$token" "$recipients" "$push_state" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.stringify(s.trim().split(/\\n/))))")"
           REMOTE
+          )
+          export ADMIN_JSON="$admin_json"
+          export SMOKE_CHAT_ID="realtime-smoke-${GITHUB_RUN_ID}-$$"
+          node -e 'const a=JSON.parse(process.env.ADMIN_JSON); if(a.recipients!==1) throw new Error(`Expected one platform support recipient, got ${a.recipients}`); console.log(`support_recipients=${a.recipients} push_state=${a.pushState}`)'
+          export SMOKE_TOKEN=$(node -e 'process.stdout.write(JSON.parse(process.env.ADMIN_JSON).token)')
+
+          rm -f /tmp/wecrm-browser-ready /tmp/wecrm-support-trigger.log
+          (
+            for i in $(seq 1 180); do
+              [ -f /tmp/wecrm-browser-ready ] && break
+              sleep 1
+            done
+            [ -f /tmp/wecrm-browser-ready ]
+            sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" "SMOKE_CHAT_ID='$SMOKE_CHAT_ID' bash -s" <<'REMOTE'
+            set -euo pipefail
+            cd /home/crm/wecrm
+            active=$(cat .active-pair)
+            if [ "$active" = green ]; then backend=wecrm-green-backend-1; be_port=4002; else backend=wecrm-backend-1; be_port=4000; fi
+            started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            support_token=$(docker exec "$backend" printenv SUPPORT_SYNC_TOKEN)
+            response=$(curl -fsS -m 90 -X POST -H "content-type: application/json" -H "x-support-token: $support_token" --data "{\"tenant\":\"main\",\"tenantName\":\"WeLANS\",\"chatId\":\"$SMOKE_CHAT_ID\",\"fromName\":\"Автопроверка\",\"content\":\"$SMOKE_CHAT_ID\"}" "http://127.0.0.1:$be_port/api/platform-support/notify")
+            echo "support_notify_response=$response"
+            sleep 3
+            push_logs=$(docker logs "$backend" --since "$started" 2>&1 | grep '\[Push\]' || true)
+            echo "push_send_batches=$(printf '%s\n' "$push_logs" | grep -c '\[Push\] Sending to user' || true)"
+            echo "push_successes=$(printf '%s\n' "$push_logs" | grep -c '\[Push\] Success' || true)"
+            echo "push_failures=$(printf '%s\n' "$push_logs" | grep -c '\[Push\] Failed' || true)"
+            echo "push_skips=$(printf '%s\n' "$push_logs" | grep -c '\[Push\] Skipped' || true)"
+            echo "push_without_subscriptions=$(printf '%s\n' "$push_logs" | grep -c '\[Push\] No subscriptions' || true)"
+            REMOTE
+          ) > /tmp/wecrm-support-trigger.log 2>&1 &
+          trigger_pid=$!
+
+          cat > browser-check.js <<'NODE'
+          const { chromium } = require('playwright');
+          const fs = require('fs');
+          const assert = require('assert');
+          const token = process.env.SMOKE_TOKEN;
+          const chatId = process.env.SMOKE_CHAT_ID;
+          const entityId = `main:${chatId}`;
+          const base = 'https://welans.cc';
+          const results = { desktop: {}, support: {}, mobile: {}, errors: [] };
+
+          async function api(page, path, options = {}) {
+            return page.evaluate(async ({ path, options }) => {
+              const r = await fetch(path, {
+                ...options,
+                cache: 'no-store',
+                headers: {
+                  'content-type': 'application/json',
+                  'X-Auth-Token': localStorage.getItem('token') || '',
+                  ...(options.headers || {}),
+                },
+              });
+              const text = await r.text();
+              let data = null;
+              try { data = JSON.parse(text); } catch { data = text; }
+              return { status: r.status, data, cacheControl: r.headers.get('cache-control') };
+            }, { path, options });
+          }
+
+          async function badges(page) {
+            const r = await api(page, '/api/menu-badges?refresh=1');
+            assert.equal(r.status, 200, JSON.stringify(r));
+            return r.data;
+          }
+
+          async function pillState(page) {
+            return page.evaluate(() => [...document.querySelectorAll('button')].map((button) => {
+              const rect = button.getBoundingClientRect();
+              const style = getComputedStyle(button);
+              const badges = [...button.querySelectorAll('span')].filter((s) => /^\d+$/.test((s.textContent || '').trim())).map((s) => {
+                const r = s.getBoundingClientRect();
+                const cs = getComputedStyle(s);
+                return { value: Number(s.textContent.trim()), width: r.width, height: r.height, radius: cs.borderRadius, visible: r.width > 0 && r.height > 0 };
+              });
+              return {
+                text: (button.textContent || '').replace(/\s+/g, ' ').trim(),
+                title: button.getAttribute('title') || '',
+                visible: rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden',
+                badges,
+              };
+            }).filter((x) => x.visible && x.badges.length));
+          }
+
+          function assertDesktopPills(state, values) {
+            const labels = [
+              ['/tasks', 'Задачи', values.tasks],
+              ['/reminders', 'Напоминания', values.reminders],
+              ['/mail', 'Почтовый клиент', values.mailUnread],
+              ['/chat', 'Чат', values.chat],
+              ['/platform/support-chats', 'Поддержка организаций', values.support],
+            ];
+            for (const [path, label, value] of labels) {
+              if (!(value > 0)) continue;
+              const match = state.find((x) => (x.title === label || x.text.startsWith(label)) && x.badges.some((b) => b.value === value && b.visible));
+              assert(match, `Desktop pill missing: ${path}=${value}; ${JSON.stringify(state)}`);
+            }
+          }
+
+          async function instrument(page) {
+            await page.addInitScript((value) => {
+              localStorage.setItem('token', value);
+              window.__soundPlays = [];
+              const originalPlay = HTMLMediaElement.prototype.play;
+              HTMLMediaElement.prototype.play = function () {
+                const item = { src: this.currentSrc || this.src, volume: this.volume, at: Date.now(), resolved: null };
+                window.__soundPlays.push(item);
+                const result = originalPlay.call(this);
+                if (result && result.then) result.then(() => { item.resolved = true; }, (e) => { item.resolved = String(e && e.name || e); });
+                return result;
+              };
+            }, token);
+          }
+
+          async function openStreams(page) {
+            await page.evaluate(() => {
+              window.__smokeNotifications = [];
+              window.__smokeChat = [];
+              window.__smokePageMarker = Math.random().toString(36);
+              const token = localStorage.getItem('token') || '';
+              const ns = new EventSource('/api/notifications/stream?token=' + encodeURIComponent(token));
+              ns.onmessage = (e) => window.__smokeNotifications.push(JSON.parse(e.data));
+              const cs = new EventSource('/api/events?channels=chat&token=' + encodeURIComponent(token));
+              cs.onmessage = (e) => window.__smokeChat.push(JSON.parse(e.data));
+              window.__smokeCloseStreams = () => { ns.close(); cs.close(); };
+            });
+          }
+
+          async function waitFor(fn, arg, timeout = 60000) {
+            await pageWait(fn.page, fn.fn, arg, timeout);
+          }
+          async function pageWait(page, fn, arg, timeout) {
+            await page.waitForFunction(fn, arg, { timeout });
+          }
+
+          (async () => {
+            const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+            const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: 'ru-RU', permissions: ['notifications'] });
+            const page = await context.newPage();
+            page.on('pageerror', (e) => results.errors.push(`pageerror: ${e.message}`));
+            page.on('console', (m) => { if (m.type() === 'error') results.errors.push(`console: ${m.text()}`); });
+            page.on('requestfailed', (r) => {
+              const failure = r.failure();
+              if (failure && !/ERR_ABORTED/.test(failure.errorText)) results.errors.push(`request: ${r.url()} ${failure.errorText}`);
+            });
+            await instrument(page);
+            await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+            await page.waitForFunction(() => document.body.innerText.includes('Задачи'), null, { timeout: 90000 });
+            await page.waitForTimeout(2500);
+            const initial = await badges(page);
+            const desktopPills = await pillState(page);
+            assertDesktopPills(desktopPills, initial);
+            results.desktop = { api: initial, pills: desktopPills };
+            await page.screenshot({ path: '/tmp/wecrm-browser-desktop.png', fullPage: true });
+
+            const tenantsResponse = await api(page, '/api/platform-support/tenants');
+            assert.equal(tenantsResponse.status, 200, JSON.stringify(tenantsResponse));
+            let target = null;
+            for (const tenant of tenantsResponse.data.slice(0, 8)) {
+              const threads = await api(page, '/api/platform-support/threads?slug=' + encodeURIComponent(tenant.slug));
+              if (threads.status === 200 && Array.isArray(threads.data.threads) && threads.data.threads.length) {
+                target = { slug: tenant.slug, chatId: threads.data.threads[0].chatId };
+                break;
+              }
+            }
+            assert(target, 'No existing support thread available for direct-link verification');
+            const readResponse = page.waitForResponse((r) => r.url().includes('/api/platform-support/read') && r.request().method() === 'POST', { timeout: 90000 });
+            await page.goto(`${base}/platform/support-chats?tenant=${encodeURIComponent(target.slug)}&chatId=${encodeURIComponent(target.chatId)}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+            await page.waitForSelector('.spa-root.spa-m-room .spa-room', { timeout: 90000 });
+            const threadResponse = await api(page, `/api/platform-support/thread?slug=${encodeURIComponent(target.slug)}&chatId=${encodeURIComponent(target.chatId)}`);
+            assert.equal(threadResponse.status, 200);
+            assert.equal(threadResponse.data.chatId, target.chatId);
+            const readStatus = (await readResponse).status();
+            assert.equal(readStatus, 200);
+            results.support.directLink = { opened: true, readStatus, tenantMatched: threadResponse.data.tenant === target.slug };
+            await page.screenshot({ path: '/tmp/wecrm-browser-support.png', fullPage: true });
+
+            await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+            await page.waitForFunction(() => document.body.innerText.includes('Задачи'), null, { timeout: 90000 });
+            await openStreams(page);
+            await page.waitForTimeout(2000);
+            const before = await badges(page);
+            const beforeNotifications = await api(page, '/api/notifications?limit=9999');
+            assert.equal(beforeNotifications.status, 200);
+            assert.equal(beforeNotifications.data.items.filter((n) => n.entityId === entityId).length, 0);
+            await page.evaluate(() => { window.__soundPlays = []; });
+            fs.writeFileSync('/tmp/wecrm-browser-ready', 'ready');
+
+            await page.waitForFunction((id) => window.__smokeNotifications.some((e) => e.type === 'notification' && e.notification?.entityId === id), entityId, { timeout: 90000 });
+            await page.waitForFunction((id) => window.__smokeChat.some((e) => e.action === 'new_message' && e.message?.chatId === id), chatId, { timeout: 90000 });
+            await page.waitForTimeout(2500);
+            const after = await badges(page);
+            assert.equal(after.support, before.support + 1, `Support badge did not increase: ${before.support} -> ${after.support}`);
+            const markerKept = await page.evaluate(() => Boolean(window.__smokePageMarker));
+            assert(markerKept, 'Page reloaded during realtime notification');
+            const afterNotifications = await api(page, '/api/notifications?limit=9999');
+            const created = afterNotifications.data.items.filter((n) => n.entityId === entityId);
+            assert.equal(created.length, 1, `Expected one persistent notification, got ${created.length}`);
+            assert.equal(created[0].type, 'comment');
+            assert.equal(created[0].readAt, null);
+            const sounds = await page.evaluate(() => window.__soundPlays);
+            assert.equal(sounds.length, 1, `Expected one message sound, got ${JSON.stringify(sounds)}`);
+            assert.equal(sounds[0].resolved, true, `Sound playback did not resolve: ${JSON.stringify(sounds)}`);
+            const afterPills = await pillState(page);
+            assertDesktopPills(afterPills, after);
+            results.support.realtime = {
+              before: before.support,
+              after: after.support,
+              persistentNotifications: created.length,
+              soundCalls: sounds.length,
+              soundPlayResolved: sounds[0].resolved,
+              noReload: markerKept,
+            };
+
+            const read = await api(page, `/api/notifications/${encodeURIComponent(created[0].id)}/read`, { method: 'PATCH' });
+            assert.equal(read.status, 200);
+            await page.waitForTimeout(1800);
+            const afterRead = await badges(page);
+            assert.equal(afterRead.support, before.support, `Support badge did not decrease: ${after.support} -> ${afterRead.support}`);
+            const readNotifications = await api(page, '/api/notifications?limit=9999');
+            assert(readNotifications.data.items.find((n) => n.id === created[0].id).readAt);
+            results.support.afterRead = afterRead.support;
+
+            const removed = await api(page, `/api/notifications/${encodeURIComponent(created[0].id)}`, { method: 'DELETE' });
+            assert.equal(removed.status, 200);
+            const cleaned = await api(page, '/api/notifications?limit=9999');
+            assert.equal(cleaned.data.items.filter((n) => n.entityId === entityId).length, 0);
+            results.support.testNotificationRemoved = true;
+            await page.evaluate(() => window.__smokeCloseStreams());
+            await context.close();
+
+            const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, locale: 'ru-RU' });
+            const mp = await mobile.newPage();
+            mp.on('pageerror', (e) => results.errors.push(`mobile pageerror: ${e.message}`));
+            mp.on('console', (m) => { if (m.type() === 'error') results.errors.push(`mobile console: ${m.text()}`); });
+            await instrument(mp);
+            await mp.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 90000 });
+            await mp.waitForFunction(() => document.body.innerText.includes('Задачи'), null, { timeout: 90000 });
+            await mp.waitForTimeout(2500);
+            const mobileValues = await badges(mp);
+            const bottomPills = await pillState(mp);
+            await mp.screenshot({ path: '/tmp/wecrm-browser-mobile.png', fullPage: true });
+            await mp.getByRole('button', { name: '☰' }).click();
+            await mp.waitForTimeout(500);
+            const drawerPills = await pillState(mp);
+            assertDesktopPills(drawerPills, mobileValues);
+            assert(bottomPills.length > 0, 'No visible mobile bottom-nav pills despite positive API counters');
+            results.mobile = { api: mobileValues, bottomPills, drawerPills };
+            await mp.screenshot({ path: '/tmp/wecrm-browser-mobile-drawer.png', fullPage: true });
+            await mobile.close();
+            await browser.close();
+
+            fs.writeFileSync('/tmp/wecrm-browser-results.json', JSON.stringify(results, null, 2));
+            console.log(JSON.stringify(results, null, 2));
+          })().catch((error) => {
+            console.error(error.stack || error);
+            try { fs.writeFileSync('/tmp/wecrm-browser-results.json', JSON.stringify({ ...results, fatal: String(error) }, null, 2)); } catch {}
+            process.exit(1);
+          });
+          NODE
+          set +e
+          node browser-check.js
+          browser_status=$?
+          set -e
+          wait "$trigger_pid" || true
+          cat /tmp/wecrm-support-trigger.log
+          cat /tmp/wecrm-browser-results.json 2>/dev/null || true
+          exit "$browser_status"
+
+      - name: Publish browser verification screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wecrm-browser-verification-${{ github.run_id }}
+          path: |
+            /tmp/wecrm-browser-*.png
+            /tmp/wecrm-browser-results.json
+          if-no-files-found: warn
+          retention-days: 1
