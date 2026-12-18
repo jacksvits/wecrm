@@ -28,7 +28,13 @@ function Build-Installer([string]$Contact, [string]$Output) {
 }
 
 function Invoke-Installer([string]$Path, [string[]]$Arguments) {
-  $process = Start-Process -FilePath $Path -ArgumentList $Arguments -Wait -PassThru
+  Write-Host "RUN: $Path $($Arguments -join ' ')"
+  $process = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
+  if (-not $process.WaitForExit(180000)) {
+    $process.Kill()
+    throw "Installer timed out: $Path"
+  }
+  Write-Host "EXIT $($process.ExitCode): $Path"
   return $process.ExitCode
 }
 

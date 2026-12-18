@@ -135,7 +135,7 @@ Function ConfigPageLeave
   ${NSD_GetText} $ContactText $ContactKey
   Call ValidateConfig
   StrCmp $ConfigValid "1" config_ok
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Укажите адрес сервера и корректный ID контакта в формате 000-000-000."
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Укажите адрес сервера и корректный ID контакта в формате 000-000-000." /SD IDOK
   Abort
   config_ok:
 FunctionEnd
@@ -148,7 +148,7 @@ Section "WeAGENT" SEC01
   Call ValidateConfig
   StrCmp $ConfigValid "1" config_valid
   SetErrorLevel 2
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Установка остановлена: ID контакта должен иметь формат 000-000-000."
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Установка остановлена: ID контакта должен иметь формат 000-000-000." /SD IDOK
   Quit
   config_valid:
 
@@ -191,7 +191,7 @@ Section "WeAGENT" SEC01
   Pop $1
   StrCmp $0 "0" service_installed
   SetErrorLevel 3
-  MessageBox MB_OK|MB_ICONSTOP "Не удалось установить службу WecrmAgent.$\r$\n$1"
+  MessageBox MB_OK|MB_ICONSTOP "Не удалось установить службу WecrmAgent.$\r$\n$1" /SD IDOK
   Quit
   service_installed:
 
@@ -204,7 +204,7 @@ Section "WeAGENT" SEC01
   Pop $1
   StrCmp $0 "0" service_started
   SetErrorLevel 4
-  MessageBox MB_OK|MB_ICONSTOP "Служба установлена, но не запустилась.$\r$\n$1"
+  MessageBox MB_OK|MB_ICONSTOP "Служба установлена, но не запустилась.$\r$\n$1" /SD IDOK
   Quit
   service_started:
 
@@ -213,7 +213,7 @@ Section "WeAGENT" SEC01
   Pop $0
   Pop $1
   StrCmp $0 "0" report_ok
-  MessageBox MB_OK|MB_ICONEXCLAMATION "WeAGENT установлен и запущен, но первый отчёт пока не отправлен. Служба повторит попытку автоматически.$\r$\n$1"
+  MessageBox MB_OK|MB_ICONEXCLAMATION "WeAGENT установлен и запущен, но первый отчёт пока не отправлен. Служба повторит попытку автоматически.$\r$\n$1" /SD IDOK
   report_ok:
   SetErrorLevel 0
 SectionEnd
