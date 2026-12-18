@@ -132,8 +132,10 @@ try {
   Assert-Installation $exitCode
   Start-Sleep -Seconds 2
   $logPath = Join-Path $env:ProgramData 'WeCRM\agent.log'
-  Assert-True ((Select-String -Path $logPath -Pattern 'HTTP 200' -ErrorAction SilentlyContinue) -ne $null) 'No successful report in agent.log'
-  Assert-True (-not (Select-String -Path $logPath -Pattern 'CoInitialize has not been called' -ErrorAction SilentlyContinue)) 'WMI worker COM initialization error in agent.log'
+  $successReports = @(Select-String -Path $logPath -Pattern 'HTTP 200' -ErrorAction SilentlyContinue)
+  $comErrors = @(Select-String -Path $logPath -Pattern 'CoInitialize has not been called' -ErrorAction SilentlyContinue)
+  Assert-True ($successReports.Count -gt 0) 'No successful report in agent.log'
+  Assert-True ($comErrors.Count -eq 0) 'WMI worker COM initialization error in agent.log'
   $exitCode = Invoke-Installer (Join-Path $Target 'Uninstall.exe') @('/S')
   Assert-True ($exitCode -eq 0) 'Personal uninstall failed'
   Assert-ServiceAbsent
