@@ -2,6 +2,10 @@ FROM node:22-slim
 
 WORKDIR /app
 
+# Не прерывать сборку/запуск при недоступности только checksum-файлов Prisma.
+# Сами engine-файлы по-прежнему скачиваются и проверяются Prisma штатно.
+ENV PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING=1
+
 RUN apt-get update -o Acquire::ForceIPv4=true -qq && apt-get install -y -o Acquire::ForceIPv4=true -qq --no-install-recommends openssl wget ffmpeg ca-certificates fonts-liberation fonts-dejavu-core poppler-utils nfs-common libreoffice-writer nsis && rm -rf /var/lib/apt/lists/*
 
 # Устанавливаем сертификаты Минцифры (требуются для API MAX)

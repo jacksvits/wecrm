@@ -1,6 +1,10 @@
 #!/bin/sh
 set -e
 
+# Сеть до binaries.prisma.sh периодически обрывает именно запросы .sha256.
+# Не блокируем запуск backend из-за недоступного необязательного checksum-файла.
+export PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING=1
+
 echo "[Entrypoint] Clearing Prisma Client cache..."
 rm -rf node_modules/.prisma/client
 
