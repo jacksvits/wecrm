@@ -27,13 +27,18 @@ function Build-Installer([string]$Contact, [string]$Output) {
   Assert-True ($bytes[0] -eq 0x4d -and $bytes[1] -eq 0x5a) "Installer is not a PE/MZ file: $Output"
 }
 
+function Invoke-Installer([string]$Path, [string[]]$Arguments) {
+  $process = Start-Process -FilePath $Path -ArgumentList $Arguments -Wait -PassThru
+  return $process.ExitCode
+}
+
 function Assert-ServiceAbsent {
   Start-Sleep -Seconds 2
   Assert-True (-not (Get-Service -Name WecrmAgent -ErrorAction SilentlyContinue)) 'WecrmAgent service still exists'
 }
 
-function Assert-Installation {
-  Assert-True ($LASTEXITCODE -eq 0) "Installer returned $LASTEXITCODE"
+function Assert-Installation([int]$ExitCode) {
+  Assert-True ($ExitCode -eq 0) "Installer returned $ExitCode"
   Assert-True (Test-Path (Join-Path $Target 'WeAGENT.exe')) 'Installed WeAGENT.exe is missing'
   Assert-True (Test-Path (Join-Path $Target 'Uninstall.exe')) 'Uninstall.exe is missing'
   $service = Get-Service -Name WecrmAgent -ErrorAction Stop
@@ -61,10 +66,10 @@ Build-Installer $TestContact $Personal
 Build-Installer '123-45-789' $Invalid
 
 # Пустой и неверный ID обязаны остановить установку даже в silent-режиме.
-& $Universal /S
-Assert-True ($LASTEXITCODE -ne 0) 'Universal installer accepted an empty contact ID'
-& $Invalid /S
-Assert-True ($LASTEXITCODE -ne 0) 'Installer accepted a malformed contact ID'
+$exitCode = Invoke-Installer $Universal @('/S')
+Assert-True ($exitCode -ne 0) 'Universal installer accepted an empty contact ID'
+$exitCode = Invoke-Installer $Invalid @('/S')
+Assert-True ($exitCode -ne 0) 'Installer accepted a malformed contact ID'
 Assert-ServiceAbsent
 Assert-True (-not (Test-Path $Target)) 'Invalid installation created the target directory'
 
@@ -103,23 +108,23 @@ try {
   Assert-True ($HttpJob.State -eq 'Running') "Local HTTP server did not start: $($HttpJob | Out-String)"
 
   # Персональная установка и повторная установка поверх существующей версии.
-  & $Personal /S
-  Assert-Installation
-  & $Personal /S
-  Assert-Installation
+  $exitCode = Invoke-Installer $Personal @('/S')
+  Assert-Installation $exitCode
+  $exitCode = Invoke-Installer $Personal @('/S')
+  Assert-Installation $exitCode
   Start-Sleep -Seconds 2
   $logPath = Join-Path $env:ProgramData 'WeCRM\agent.log'
   Assert-True ((Select-String -Path $logPath -Pattern 'HTTP 200' -ErrorAction SilentlyContinue) -ne $null) 'No successful report in agent.log'
-  & (Join-Path $Target 'Uninstall.exe') /S
-  Assert-True ($LASTEXITCODE -eq 0) 'Personal uninstall failed'
+  $exitCode = Invoke-Installer (Join-Path $Target 'Uninstall.exe') @('/S')
+  Assert-True ($exitCode -eq 0) 'Personal uninstall failed'
   Assert-ServiceAbsent
   Assert-True (-not (Test-Path (Join-Path $Target 'WeAGENT.exe'))) 'Personal agent was not removed'
 
   # Универсальный вариант получает ID через то же runtime-поле/параметр.
-  & $Universal /S "/SERVER=$TestServer" "/CONTACT=$TestContact"
-  Assert-Installation
-  & (Join-Path $Target 'Uninstall.exe') /S
-  Assert-True ($LASTEXITCODE -eq 0) 'Universal uninstall failed'
+  $exitCode = Invoke-Installer $Universal @('/S', "/SERVER=$TestServer", "/CONTACT=$TestContact")
+  Assert-Installation $exitCode
+  $exitCode = Invoke-Installer (Join-Path $Target 'Uninstall.exe') @('/S')
+  Assert-True ($exitCode -eq 0) 'Universal uninstall failed'
   Assert-ServiceAbsent
 }
 finally {
