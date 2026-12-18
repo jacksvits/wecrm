@@ -100,7 +100,7 @@ jobs:
               }
             };
             main().catch((error) => { console.error(error); process.exit(1); });
-            TS
+          TS
             docker cp /tmp/onec-deep-diagnose.ts "$be_container:/tmp/onec-deep-diagnose.ts"
             docker exec -e ONEC_URL="$onec_url" -e ONEC_LOGIN="$onec_login" -e ONEC_PASSWORD="$onec_password" -e DOCUMENT_ID="$diag_document_id" "$be_container" npx tsx /tmp/onec-deep-diagnose.ts
             docker exec "$be_container" rm -f /tmp/onec-deep-diagnose.ts
