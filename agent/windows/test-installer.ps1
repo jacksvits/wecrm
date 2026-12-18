@@ -171,3 +171,6 @@ finally {
 }
 
 Write-Host 'WeAGENT standalone EXE and NSIS installer smoke tests passed.'
+# finally содержит диагностический sc.exe delete для уже удалённой службы;
+# не позволяем его ожидаемому коду ошибки перекрыть успешный результат теста.
+exit 0
