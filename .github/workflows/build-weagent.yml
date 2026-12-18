@@ -221,7 +221,8 @@ jobs:
           invoice = document.find('СвСчФакт')
           assert invoice is not None and invoice.get('НомерДок') == os.environ['EXPECTED_NUMBER'] and invoice.get('ДатаДок') == os.environ['EXPECTED_DATE']
           assert document.find('СвСчФакт/СвПрод') is not None and document.find('СвСчФакт/СвПокуп') is not None
-          source = json.load(open(f'/tmp/documents-{entity}.json'))
+          source_name = 'reserves' if entity == 'reservations' else 'sales'
+          source = json.load(open(f'/tmp/documents-{source_name}.json'))
           order = next(x for x in source if str(x['id']) == os.environ['DOCUMENT_ID'])
           source_items = order.get('items') or []
           xml_items = document.findall('ТаблСчФакт/СведТов')
