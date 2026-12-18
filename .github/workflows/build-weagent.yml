@@ -179,15 +179,16 @@ jobs:
           python3 -c 'import json; d=json.load(open("/tmp/documents-inventory.json")); assert isinstance(d.get("items"), list) and "totals" in d; assert all("currentQty" in x and "incomeQty" in x and "outcomeQty" in x for x in d["items"]); print("Inventory API OK:", len(d["items"]), "rows")'
 
           echo '=== Documents: real prefixed PKO PDF ==='
-          read -r sale_id sale_number < <(python3 -c 'import json; d=json.load(open("/tmp/documents-sales.json")); print((str(d[0]["id"])+" "+str(d[0]["number"])) if d else "")')
+          read -r sale_id sale_number sale_created_at < <(python3 -c 'import json; d=json.load(open("/tmp/documents-sales.json")); print((str(d[0]["id"])+" "+str(d[0]["number"])+" "+str(d[0]["createdAt"])) if d else "")')
           if [ -n "$sale_id" ]; then
             curl -fsS -m 20 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/number-prefixes" -o /tmp/documents-prefixes.json
             expected_number=$(python3 -c 'import json; p=json.load(open("/tmp/documents-prefixes.json")); n=int("'"$sale_number"'"); print((p.get("salePrefix") or "WE-")+str(n).zfill(9))')
+            expected_reference=$(SALE_CREATED_AT="$sale_created_at" EXPECTED_NUMBER="$expected_number" python3 -c 'import datetime,os; d=datetime.date.fromisoformat(os.environ["SALE_CREATED_AT"][:10]).strftime("%d.%m.%Y"); print("Заказ {} от {}".format(os.environ["EXPECTED_NUMBER"],d))')
             curl -fsS -m 45 -D /tmp/documents-pko.headers -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/sales/$sale_id/pko.pdf" -o /tmp/documents-pko.pdf
             test "$(head -c 4 /tmp/documents-pko.pdf)" = '%PDF'
             grep -qi "filename=\"PKO-$expected_number.pdf\"" /tmp/documents-pko.headers
             docker cp /tmp/documents-pko.pdf "$be_container":/tmp/documents-pko.pdf
-            docker exec -e EXPECTED_NUMBER="$expected_number" "$be_container" node -e "const fs=require('fs'); const parse=require('pdf-parse'); parse(fs.readFileSync('/tmp/documents-pko.pdf')).then(r=>{if(r.numpages!==1)throw new Error('PKO pages='+r.numpages); if(!r.text.includes(process.env.EXPECTED_NUMBER)||!r.text.includes('КВИТАНЦИЯ')||!r.text.includes('ПРИХОДНЫЙ КАССОВЫЙ ОРДЕР'))throw new Error('PKO text mismatch'); console.log('Real PKO PDF OK: one page, prefix and KO-1 text');}).catch(e=>{console.error(e);process.exit(1)})"
+            docker exec -e EXPECTED_NUMBER="$expected_number" -e EXPECTED_REFERENCE="$expected_reference" "$be_container" node -e "const fs=require('fs'); const parse=require('pdf-parse'); parse(fs.readFileSync('/tmp/documents-pko.pdf')).then(r=>{if(r.numpages!==1)throw new Error('PKO pages='+r.numpages); const refs=r.text.split(process.env.EXPECTED_REFERENCE).length-1; if(!r.text.includes(process.env.EXPECTED_NUMBER)||!r.text.includes('КВИТАНЦИЯ')||!r.text.includes('ПРИХОДНЫЙ КАССОВЫЙ ОРДЕР')||refs!==3||r.text.includes('Оплата по заказу витрины')||r.text.includes('Заказ витрины'))throw new Error('PKO text mismatch, order references='+refs); console.log('Real PKO PDF OK: one page, prefix and corrected basis/attachment');}).catch(e=>{console.error(e);process.exit(1)})"
             docker exec "$be_container" rm -f /tmp/documents-pko.pdf
             rm -f /tmp/documents-pko.pdf /tmp/documents-pko.headers /tmp/documents-prefixes.json
           else
