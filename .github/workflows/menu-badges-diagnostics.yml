@@ -1,9 +1,15 @@
 name: Diagnose menu badges
 on:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Run backup and blue-green deploy
+        type: boolean
+        default: false
 
 jobs:
   diagnose:
+    if: ${{ !inputs.deploy }}
     runs-on: ubuntu-24.04
     steps:
       - name: Inspect production badges
@@ -44,4 +50,87 @@ jobs:
           asset=$(printf '%s' "$index" | grep -oE '/assets/index-[^\" ]+\.js' | head -1)
           echo "served_asset=$asset"
           curl -fsSk -m 30 --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset" | grep -o 'menu-badges' | wc -l
+          REMOTE
+
+  deploy:
+    if: ${{ inputs.deploy }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Backup, deploy and verify realtime
+        env:
+          SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+          SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+          SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass openssh-client >/dev/null
+          export SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20)
+          echo '=== NFS backup before deploy ==='
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'cd /home/crm/wecrm && ./backup.sh download && ls -lt /mnt/nfs/wecrm-uploads/backup/download/ | head -12'
+          echo '=== Blue-green deploy ==='
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+          setsid nohup ./deploy.sh > /tmp/menu-realtime-deploy.log 2>&1 < /dev/null &
+          pid=$!
+          for i in $(seq 1 180); do
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            if [ $((i % 6)) -eq 0 ]; then echo "deploy_wait=${i}0s"; tail -5 /tmp/menu-realtime-deploy.log; fi
+            sleep 10
+          done
+          if kill -0 "$pid" 2>/dev/null; then echo 'Deploy timeout'; tail -100 /tmp/menu-realtime-deploy.log; exit 1; fi
+          wait "$pid"
+          echo '=== Deploy log tail ==='
+          tail -70 /tmp/menu-realtime-deploy.log
+          echo '=== Live API and realtime verification ==='
+          active=$(cat .active-pair)
+          if [ "$active" = green ]; then backend=wecrm-green-backend-1; be_port=4002; else backend=wecrm-backend-1; be_port=4000; fi
+          echo "active_pair=$active backend=$backend port=$be_port"
+          docker ps --filter "name=$backend" --format 'backend={{.Names}} status={{.Status}}'
+          test "$(git rev-parse --short HEAD)" = "5f09e4dc"
+          admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' AND u.email NOT LIKE '%@wecrm.local' ORDER BY u.\"createdAt\" ASC LIMIT 1")
+          token=$(docker exec "$backend" node -e "console.log(require('jsonwebtoken').sign({id:process.argv[1]},process.env.JWT_SECRET,{expiresIn:'20m'}))" "$admin_id")
+          for suffix in '' '?refresh=1' '?refresh=1&mail=1'; do
+            echo "menu_badges$suffix"
+            curl -fsS -m 90 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/menu-badges$suffix"
+            echo
+          done
+          curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/api/health
+          echo
+          index=$(curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/)
+          asset=$(printf '%s' "$index" | grep -oE '/assets/index-[^\" ]+\.js' | head -1)
+          echo "served_asset=$asset"
+          curl -fsSk -m 30 --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset" -o /tmp/menu-live-index.js
+          grep -q 'mail_changed' /tmp/menu-live-index.js
+          grep -q 'support_read' /tmp/menu-live-index.js
+          grep -q 'notifications_changed' /tmp/menu-live-index.js
+          rm -f /tmp/menu-sse.log /tmp/menu-notif-sse.log
+          timeout 15s curl -NsS --max-time 14 "http://127.0.0.1:$be_port/api/events?channels=chat&token=$token" > /tmp/menu-sse.log &
+          sse_pid=$!
+          sleep 1
+          curl -fsS -m 20 -X PATCH -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/notifications/regression-noop/read" >/dev/null
+          wait "$sse_pid" || true
+          grep -q 'notifications_changed' /tmp/menu-sse.log
+          echo 'SSE menu refresh: ok'
+          timeout 15s curl -NsS --max-time 14 "http://127.0.0.1:$be_port/api/notifications/stream?token=$token" > /tmp/menu-notif-sse.log &
+          notif_pid=$!
+          sleep 1
+          curl -fsS -m 20 -X PATCH -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/notifications/regression-noop-2/read" >/dev/null
+          wait "$notif_pid" || true
+          grep -q '"type":"read"' /tmp/menu-notif-sse.log
+          echo 'SSE notification read: ok'
+          for i in $(seq 1 12); do
+            if docker logs "$backend" --since 15m 2>&1 | grep -q '\[MailRealtime\] IDLE'; then break; fi
+            sleep 10
+          done
+          docker logs "$backend" --since 15m 2>&1 | grep '\[MailRealtime\]' | tail -20
+          docker logs "$backend" --since 15m 2>&1 | grep '\[MailRealtime\] IDLE' | grep -q .
+          echo 'IMAP IDLE: active'
+          if docker logs "$backend" --since 15m 2>&1 | grep -iE 'uncaught|unhandled|TypeError|ReferenceError' | grep -v 'favicon' | grep -q .; then
+            docker logs "$backend" --since 15m 2>&1 | grep -iE 'uncaught|unhandled|TypeError|ReferenceError' | tail -30
+            exit 1
+          fi
+          echo 'Backend runtime errors: none'
           REMOTE
