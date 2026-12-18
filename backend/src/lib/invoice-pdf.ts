@@ -141,8 +141,10 @@ export async function buildInvoicePdf(
   } | null,
   logoPng?: Buffer | null,
   stampPng?: Buffer | null,
+  displayNumber?: string,
 ) {
   const doc = new PDFDocument({ size: 'A4', margin: 50 });
+  const number = displayNumber || `We-${r.number}`;
   const fonts = resolveFonts();
   if (fonts) {
     doc.registerFont('reg', fonts.regular);
@@ -180,7 +182,7 @@ export async function buildInvoicePdf(
         `CorrespAcc=${req.corrAccount}`,
         ...(req.inn ? [`PayeeINN=${req.inn}`] : []),
         ...(sumKop > 0 ? [`Sum=${sumKop}`] : []),
-        `Purpose=Оплата по счёту №We-${r.number} от ${dateShort(billDate)}`,
+        `Purpose=Оплата по счёту №${number} от ${dateShort(billDate)}`,
       ];
       // ГОСТ требует windows-1251 — кодируем вручную (binarytext ожидает байты как latin1)
       const qrText = iconv.encode(qrParts.join('|'), 'win1251').toString('latin1');
@@ -258,7 +260,7 @@ export async function buildInvoicePdf(
   doc.font('reg').fontSize(9).fillColor('#111').text(v(req?.fullName) || '—', L + 2, yInnEnd + 2.5, { width: X - L - 4, lineGap: 0 });
   labTop(L, yInnEnd + 10.5, 'Получатель');
   doc.font('reg').fontSize(9.5).fillColor('#111').text(
-    `Оплата заказа клиента №We-${r.number} от ${dateShort(billDate)}`,
+    `Оплата заказа клиента №${number} от ${dateShort(billDate)}`,
     L + 2,
     yPolEnd + 2,
     { width: X - L - 4, lineGap: 0 },
@@ -282,12 +284,12 @@ export async function buildInvoicePdf(
   labTop(XM, r1, 'Очер. плат.', XR - XM);
   doc.font('reg').fontSize(9).fillColor('#111').text('5', XR + 2, r1 + 2.2, { width: R - XR - 4, align: 'center', lineGap: 0 });
   labTop(X, r2, 'Код');
-  doc.font('reg').fontSize(7.5).fillColor('#111').text(`3К261100WE ${String(r.number).padStart(10, '0')}`, XL + 2, r2 + 2.6, { width: XM - XL - 2, lineGap: 0 });
+  doc.font('reg').fontSize(7.5).fillColor('#111').text(`3К261100 ${number}`, XL + 2, r2 + 2.6, { width: XM - XL - 2, lineGap: 0 });
   labTop(XM, r2, 'Рез. поле', XR - XM);
 
   // === Заголовок ===
   y = yNazEnd + 14;
-  doc.font('bold').fontSize(13).fillColor('#111').text(`Счёт на оплату № We-${r.number} от ${dateTitle(billDate)}`, L, y, { width: W, align: 'left' });
+  doc.font('bold').fontSize(13).fillColor('#111').text(`Счёт на оплату № ${number} от ${dateTitle(billDate)}`, L, y, { width: W, align: 'left' });
   y = doc.y + 6;
   doc.moveTo(L, y).lineTo(R, y).stroke();
 

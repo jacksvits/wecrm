@@ -42,6 +42,26 @@ type OrderGroup = {
   total: number;
 };
 
+type DocTab = 'onec' | 'orders' | 'reserves' | 'inventory' | 'ozon';
+type ListGrouping = 'default' | 'month' | 'counterparty' | 'division' | 'status';
+type ListState = { loading: boolean; total: number };
+type CommonTabProps = {
+  search: string;
+  grouping: ListGrouping;
+  pageOffset: number;
+  pageSize: number;
+  reloadKey: number;
+  prefix: string;
+  onState: (state: ListState) => void;
+};
+
+type ListGroup<T> = { key: string; label: string; items: T[]; total: number };
+
+const RESERVE_DEFAULT_PREFIX = '00We-';
+const SALE_DEFAULT_PREFIX = 'WE-';
+const fmtReserveNo = (prefix: string, n: number) => `${(prefix || '').trim() || RESERVE_DEFAULT_PREFIX}${String(n).padStart(6, '0')}`;
+const fmtSaleNo = (prefix: string, n: number) => `${(prefix || '').trim() || SALE_DEFAULT_PREFIX}${String(n).padStart(9, '0')}`;
+
 const thStyle: React.CSSProperties = { textAlign: 'left', fontSize: 12, color: 'var(--text-muted)', fontWeight: 600, padding: '8px 10px', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
 const tdStyle: React.CSSProperties = { padding: '8px 10px', borderBottom: '1px solid var(--border-color)', fontSize: 13, verticalAlign: 'middle', overflow: 'hidden', textOverflow: 'ellipsis' };
 const inputStyle: React.CSSProperties = { padding: '8px 10px', borderRadius: 10, border: '1px solid var(--border-color)', fontSize: 13, background: 'var(--bg-card)', color: 'var(--text-primary)' };
@@ -156,6 +176,67 @@ function buildOrderGroups(orders: OneCDocumentOrder[], grouping: 'default' | 'mo
       : a.label.localeCompare(b.label, 'ru'));
 }
 
+function crmPaymentMeta(status?: string, paidAt?: string | null) {
+  if (status === 'cancelled' || status === 'canceled') return { label: 'Отменён', color: '#6b7280', bg: '#f3f4f6' };
+  if (status === 'refund') return { label: 'Возврат', color: '#1d4ed8', bg: '#dbeafe' };
+  if (status === 'partial') return { label: 'Частично оплачен', color: '#b45309', bg: '#fef3c7' };
+  if (status === 'paid' || status === 'issued' || status === 'completed' || paidAt) return { label: 'Оплачен', color: '#16a34a', bg: '#dcfce7' };
+  if (status === 'new' || status === 'held' || status === 'unpaid') return { label: 'Не оплачен', color: '#b91c1c', bg: '#fee2e2' };
+  return { label: 'Оплата не определена', color: '#6b7280', bg: '#f3f4f6' };
+}
+
+function searchList<T>(items: T[], search: string, fields: (item: T) => any[]) {
+  const query = search.trim().toLocaleLowerCase('ru');
+  if (!query) return items;
+  return items.filter((item) => fields(item).some((value) => String(value ?? '').toLocaleLowerCase('ru').includes(query)));
+}
+
+function buildListGroups<T>(
+  source: T[],
+  grouping: ListGrouping,
+  groupOf: (item: T) => { key: string; label: string },
+  dateOf: (item: T) => string | undefined,
+  amountOf: (item: T) => number,
+): ListGroup<T>[] {
+  const byDate = (a: T, b: T) => new Date(dateOf(b) || 0).getTime() - new Date(dateOf(a) || 0).getTime();
+  if (grouping === 'default') {
+    const items = [...source];
+    if (items.some((item) => !!dateOf(item))) items.sort(byDate);
+    return [{ key: 'default', label: 'Все документы', items, total: items.reduce((sum, item) => sum + amountOf(item), 0) }];
+  }
+  const groups = new Map<string, ListGroup<T>>();
+  for (const item of source) {
+    const descriptor = groupOf(item);
+    const current = groups.get(descriptor.key) || { ...descriptor, items: [], total: 0 };
+    current.items.push(item);
+    current.total += amountOf(item);
+    groups.set(descriptor.key, current);
+  }
+  return [...groups.values()].map((group) => ({ ...group, items: group.items.sort(byDate) })).sort((a, b) =>
+    grouping === 'month' ? b.key.localeCompare(a.key) : a.label.localeCompare(b.label, 'ru'));
+}
+
+function clientListMeta(loading: boolean, total: number, pageOffset: number, pageSize: number) {
+  if (loading) return 'Загружаем…';
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(pages, Math.floor(pageOffset / pageSize) + 1);
+  const shown = Math.max(0, Math.min(pageSize, total - pageOffset));
+  return `Страница ${page} из ${pages} · показано ${shown} из ${total}`;
+}
+
+function ListGroupRow({ label, count, total, colSpan }: { label: string; count: number; total: number; colSpan: number }) {
+  return (
+    <tr className="documents-group-row">
+      <td colSpan={colSpan} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)', background: 'var(--text-primary)', color: 'var(--bg-card)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 700, fontSize: 13 }}>{label}</span>
+          <span style={{ fontSize: 12, opacity: 0.82 }}>{count} · {formatAmount(total)}</span>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 function LinkedDocRow({ doc }: { doc: OneCLinkedDocument }) {
   return (
     <div className="documents-doc-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) 105px 92px 105px 92px', gap: 8, padding: '7px 0', borderBottom: '1px solid var(--border-color)', fontSize: 12.5, alignItems: 'center', minWidth: 520 }}>
@@ -176,10 +257,13 @@ function LinkedDocRow({ doc }: { doc: OneCLinkedDocument }) {
 export default function Documents() {
   const [orders, setOrders] = useState<OneCDocumentOrder[]>([]);
   const PAGE_SIZE = 50;
-  const [grouping, setGrouping] = useState<'default' | 'month' | 'counterparty'>('default');
+  const [grouping, setGrouping] = useState<ListGrouping>('default');
   // Вкладки страницы: документы 1C и витрина CRM (заказы/резервы с документами)
-  const [docTab, setDocTab] = useState<'onec' | 'orders' | 'reserves' | 'inventory' | 'ozon'>('onec');
+  const [docTab, setDocTab] = useState<DocTab>('onec');
   const [pageOffset, setPageOffset] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [listState, setListState] = useState<ListState>({ loading: false, total: 0 });
+  const [prefixes, setPrefixes] = useState({ reservePrefix: '', salePrefix: '' });
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -218,16 +302,67 @@ export default function Documents() {
     }
   };
 
-  const changeGrouping = (value: 'default' | 'month' | 'counterparty') => {
+  const changeGrouping = (value: ListGrouping) => {
     setGrouping(value);
     setPageOffset(0);
     setExpandedId(null);
-    load(appliedSearch, 0, value);
+    if (docTab === 'onec') load(appliedSearch, 0, value as 'default' | 'month' | 'counterparty');
+  };
+
+  const changeTab = (value: DocTab) => {
+    setDocTab(value);
+    setGrouping('default');
+    setPageOffset(0);
+    setSearch('');
+    setAppliedSearch('');
+    setExpandedId(null);
+    setListState({ loading: true, total: 0 });
+    setError('');
+    if (value === 'onec') load('', 0, 'default');
+  };
+
+  const applySearch = () => {
+    const value = search.trim();
+    setAppliedSearch(value);
+    setPageOffset(0);
+    setExpandedId(null);
+    if (docTab === 'onec') load(value, 0, grouping as 'default' | 'month' | 'counterparty');
+  };
+
+  const refresh = () => {
+    setExpandedId(null);
+    if (docTab === 'onec') load(appliedSearch, pageOffset, grouping as 'default' | 'month' | 'counterparty');
+    else setReloadKey((value) => value + 1);
+  };
+
+  const activeBusy = docTab === 'onec' ? busy : listState.loading;
+  const activeTotal = docTab === 'onec' ? (meta?.total ?? orders.length) : listState.total;
+  const changePage = (nextOffset: number) => {
+    setExpandedId(null);
+    if (docTab === 'onec') load(appliedSearch, nextOffset, grouping as 'default' | 'month' | 'counterparty');
+    else setPageOffset(nextOffset);
   };
 
   useEffect(() => { load('', 0, 'default'); }, []);
+  useEffect(() => {
+    api.numberPrefixes.get().then(setPrefixes).catch(() => setPrefixes({ reservePrefix: '', salePrefix: '' }));
+  }, []);
+  useEffect(() => {
+    if (docTab === 'onec' || pageOffset === 0) return;
+    const lastOffset = Math.max(0, (Math.max(1, Math.ceil(listState.total / PAGE_SIZE)) - 1) * PAGE_SIZE);
+    if (pageOffset > lastOffset) setPageOffset(lastOffset);
+  }, [docTab, listState.total, pageOffset]);
 
-  const groupedOrders = useMemo(() => buildOrderGroups(orders, grouping), [orders, grouping]);
+  const onecGrouping = grouping === 'month' || grouping === 'counterparty' ? grouping : 'default';
+  const groupedOrders = useMemo(() => buildOrderGroups(orders, onecGrouping), [orders, onecGrouping]);
+  const commonProps = {
+    search: appliedSearch,
+    grouping,
+    pageOffset,
+    pageSize: PAGE_SIZE,
+    reloadKey,
+    onState: setListState,
+  };
 
   const loadDetails = async (order: OneCDocumentOrder) => {
     if (detailsById[order.id]) return;
@@ -270,7 +405,7 @@ export default function Documents() {
         </div>
         <div className="documents-tabs" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-color)' }}>
           {([['onec', '1C'], ['orders', 'Заказы'], ['reserves', 'Резервы'], ['inventory', 'Инвентаризация'], ['ozon', 'Озон']] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setDocTab(k)} aria-pressed={docTab === k} style={{
+            <button key={k} onClick={() => changeTab(k)} aria-pressed={docTab === k} style={{
               padding: '8px 18px', fontSize: 14, fontWeight: docTab === k ? 600 : 500,
               color: docTab === k ? 'var(--text-primary)' : 'var(--text-muted)',
               background: 'none', border: 'none', cursor: 'pointer',
@@ -280,47 +415,45 @@ export default function Documents() {
         </div>
       </div>
 
-      {docTab === 'onec' && (<>
       <div className="documents-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 18 }}>
         <div className="documents-controls" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select value={grouping} onChange={(e) => changeGrouping(e.target.value as 'default' | 'month' | 'counterparty')} style={inputStyle} title="Группировка документов">
+          <select value={grouping} onChange={(e) => changeGrouping(e.target.value as ListGrouping)} style={inputStyle} title="Группировка документов">
             <option value="default">По умолчанию</option>
-            <option value="month">По месяцам</option>
-            <option value="counterparty">По контрагентам</option>
+            {(docTab === 'onec' || docTab === 'orders' || docTab === 'reserves' || docTab === 'ozon') && <option value="month">По месяцам</option>}
+            {(docTab === 'onec' || docTab === 'orders' || docTab === 'reserves') && <option value="counterparty">По контрагентам</option>}
+            {docTab === 'inventory' && <option value="division">По контуру</option>}
+            {docTab === 'ozon' && <option value="status">По статусу</option>}
           </select>
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { setAppliedSearch(search.trim()); load(search.trim(), 0, grouping); } }}
-            placeholder="Поиск по номеру или контрагенту..."
+            onKeyDown={(e) => { if (e.key === 'Enter') applySearch(); }}
+            placeholder={docTab === 'inventory' ? 'Поиск по товару...' : docTab === 'ozon' ? 'Поиск по отправлению, заказу или товару...' : 'Поиск по номеру или контрагенту...'}
             style={{ ...inputStyle, width: 280, maxWidth: '60vw' }}
           />
-          <button onClick={() => { setAppliedSearch(search.trim()); load(search.trim(), 0, grouping); }} disabled={busy} style={buttonStyle}>
-            {busy ? 'Загрузка…' : 'Найти'}
+          <button onClick={applySearch} disabled={activeBusy} style={buttonStyle}>
+            {activeBusy ? 'Загрузка…' : 'Найти'}
           </button>
-          <button onClick={() => load(appliedSearch, pageOffset, grouping)} disabled={busy} style={buttonStyle}>Обновить</button>
-          {grouping === 'default' && (
-            <>
-              <button onClick={() => load(appliedSearch, Math.max(0, pageOffset - PAGE_SIZE), grouping)} disabled={busy || pageOffset === 0} style={buttonStyle}>Назад</button>
-              <button onClick={() => load(appliedSearch, pageOffset + PAGE_SIZE, grouping)} disabled={busy || (meta?.total !== undefined && pageOffset + orders.length >= meta.total)} style={buttonStyle}>Вперёд</button>
-            </>
-          )}
+          <button onClick={refresh} disabled={activeBusy} style={buttonStyle}>Обновить</button>
+          <button onClick={() => changePage(Math.max(0, pageOffset - PAGE_SIZE))} disabled={activeBusy || pageOffset === 0 || (docTab === 'onec' && grouping !== 'default')} style={buttonStyle}>Назад</button>
+          <button onClick={() => changePage(pageOffset + PAGE_SIZE)} disabled={activeBusy || (docTab === 'onec' && grouping !== 'default') || pageOffset + PAGE_SIZE >= activeTotal} style={buttonStyle}>Вперёд</button>
         </div>
       </div>
 
-      {error && (
+      {docTab === 'onec' && error && (
         <div style={{ padding: '12px 14px', borderRadius: 12, fontSize: 13, background: 'rgba(239,68,68,0.12)', color: '#991b1b', border: '1px solid rgba(239,68,68,0.3)', marginBottom: 14 }}>
           {error}
         </div>
       )}
 
+      {docTab === 'onec' && (<>
       <div style={{ border: '1px solid var(--border-color)', borderRadius: 16, overflow: 'hidden', background: 'var(--bg-card)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: '1px solid var(--border-color)', background: 'rgba(127,127,127,0.10)' }}>
           <div style={{ fontWeight: 700, fontSize: 14 }}>Заказы 1С</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {busy
               ? 'Загружаем…'
-              : grouping === 'default'
+              : onecGrouping === 'default'
                 ? `Страница ${Math.floor((meta?.offset ?? pageOffset) / PAGE_SIZE) + 1} · показано ${orders.length} из ${meta?.total ?? orders.length}`
                 : `Показано: ${orders.length} · лимит: ${meta?.limit ?? 500}`}
           </div>
@@ -355,10 +488,10 @@ export default function Documents() {
                 </tr>
               )}
               {groupedOrders.map((group) => {
-                const isGroupCollapsed = grouping === 'default' ? false : (collapsedGroups[group.key] ?? true);
+                const isGroupCollapsed = onecGrouping === 'default' ? false : (collapsedGroups[group.key] ?? true);
                 return (
                 <Fragment key={group.key}>
-                  {grouping !== 'default' && (
+                  {onecGrouping !== 'default' && (
                   <tr className="documents-group-row" onClick={() => toggleGroup(group.key)} style={{ cursor: 'pointer' }}>
                     <td colSpan={6} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border-color)', background: 'var(--text-primary)', color: 'var(--bg-card)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -449,10 +582,10 @@ export default function Documents() {
         </div>
       </div>
       </>)}
-      {docTab === 'orders' && <OrdersTab />}
-      {docTab === 'reserves' && <ReservesTab />}
-      {docTab === 'inventory' && <InventoryTab />}
-      {docTab === 'ozon' && <OzonTab />}
+      {docTab === 'orders' && <OrdersTab {...commonProps} prefix={prefixes.salePrefix} />}
+      {docTab === 'reserves' && <ReservesTab {...commonProps} prefix={prefixes.reservePrefix} />}
+      {docTab === 'inventory' && <InventoryTab {...commonProps} prefix="" />}
+      {docTab === 'ozon' && <OzonTab {...commonProps} prefix="" />}
     </div>
   );
 }
@@ -503,7 +636,7 @@ function ExpandedCell({ colSpan, children }: { colSpan: number; children: any })
 }
 
 // Заказы витрины (продажи CRM) с раскрывающимся составом и документами.
-function OrdersTab() {
+function OrdersTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, onState }: CommonTabProps) {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -515,7 +648,16 @@ function OrdersTab() {
     catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
     finally { setLoading(false); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [reloadKey]);
+  useEffect(() => { setExpandedId(null); }, [search, grouping, pageOffset]);
+  const filtered = searchList(items, search, (s) => [fmtSaleNo(prefix, Number(s.number)), s.number, s.contact?.name, s.contactName, s.warehouse?.name]);
+  const ordered = [...filtered].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+  const pageItems = ordered.slice(pageOffset, pageOffset + pageSize);
+  const groups = buildListGroups(pageItems, grouping, (s) => grouping === 'month'
+    ? { key: s.createdAt?.slice(0, 7) || 'unknown', label: s.createdAt ? formatMonthLabel(s.createdAt) : 'Без даты' }
+    : { key: s.contact?.name || s.contactName || 'Без контрагента', label: s.contact?.name || s.contactName || 'Без контрагента' },
+  (s) => s.createdAt, (s) => Number(s.total ?? docSum(s.items)) || 0);
+  useEffect(() => { onState({ loading, total: filtered.length }); }, [loading, filtered.length, onState]);
   const runDocument = async (key: string, action: () => Promise<any>) => {
     setActionBusy(key); setErr('');
     try { await action(); }
@@ -523,42 +665,48 @@ function OrdersTab() {
     finally { setActionBusy(''); }
   };
   return (
-    <TabShell title="Заказы CRM" meta={loading ? 'Загружаем…' : `Показано: ${items.length}`} actions={<button onClick={load} disabled={loading} style={buttonStyle}>Обновить</button>}>
+    <TabShell title="Заказы CRM" meta={clientListMeta(loading, filtered.length, pageOffset, pageSize)}>
       {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
-          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Склад</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
+          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Склад</th><th style={docTh}>Оплата</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={5} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
-            {!loading && items.length === 0 && <tr><td colSpan={5} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Нет заказов</td></tr>}
-            {!loading && items.map((s: any) => {
-              const expanded = expandedId === s.id;
-              return (
-                <Fragment key={s.id}>
-                  <tr onClick={() => setExpandedId(expanded ? null : s.id)} style={{ cursor: 'pointer' }}>
-                    <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>#{s.number}</td>
-                    <td style={docTd}>{docDate(s.createdAt)}</td>
-                    <td style={docTd}>{s.contact?.name || s.contactName || '—'}</td>
-                    <td style={docTd}>{s.warehouse?.name || '—'}</td>
-                    <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(Number(s.total ?? docSum(s.items)) || 0)}</td>
-                  </tr>
-                  {expanded && <ExpandedCell colSpan={5}>
-                    <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
-                      <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав заказа</div><ProductItemsTable items={s.items || []} /></div>
-                      <div style={detailCardStyle}>
-                        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:invoice`, () => api.sales.downloadPdf(s.id, Number(s.number)))}>{actionBusy === `${s.id}:invoice` ? 'Накладная…' : 'Накладная'}</button>
-                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:akt`, () => api.sales.aktPdf(s.id, String(s.number)))}>АВР</button>
-                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:upd`, () => api.sales.updPdf(s.id, String(s.number)))}>УПД</button>
-                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:pko`, () => api.sales.pkoPdf(s.id, String(s.number)))}>ПКО</button>
+            {loading && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
+            {!loading && filtered.length === 0 && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Нет заказов</td></tr>}
+            {!loading && groups.map((group) => <Fragment key={group.key}>
+              {grouping !== 'default' && <ListGroupRow label={group.label} count={group.items.length} total={group.total} colSpan={6} />}
+              {group.items.map((s: any) => {
+                const expanded = expandedId === s.id;
+                const displayNumber = fmtSaleNo(prefix, Number(s.number));
+                const pay = crmPaymentMeta(s.status, s.paidAt);
+                return (
+                  <Fragment key={s.id}>
+                    <tr onClick={() => setExpandedId(expanded ? null : s.id)} style={{ cursor: 'pointer' }}>
+                      <td style={{ ...docTd, fontWeight: 600, whiteSpace: 'nowrap' }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>{displayNumber}</td>
+                      <td style={docTd}>{docDate(s.createdAt)}</td>
+                      <td style={docTd}>{s.contact?.name || s.contactName || '—'}</td>
+                      <td style={docTd}>{s.warehouse?.name || '—'}</td>
+                      <td style={docTd}><span style={{ ...compactBadge, fontWeight: 600, background: pay.bg, color: pay.color }}>{pay.label}</span></td>
+                      <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(Number(s.total ?? docSum(s.items)) || 0)}</td>
+                    </tr>
+                    {expanded && <ExpandedCell colSpan={6}>
+                      <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
+                        <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав заказа</div><ProductItemsTable items={s.items || []} /></div>
+                        <div style={detailCardStyle}>
+                          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:invoice`, () => api.sales.downloadPdf(s.id, displayNumber))}>{actionBusy === `${s.id}:invoice` ? 'Накладная…' : 'Накладная'}</button>
+                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:akt`, () => api.sales.aktPdf(s.id, displayNumber))}>АВР</button>
+                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:upd`, () => api.sales.updPdf(s.id, displayNumber))}>УПД</button>
+                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:pko`, () => api.sales.pkoPdf(s.id, displayNumber))}>ПКО</button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </ExpandedCell>}
-                </Fragment>
-              );
-            })}
+                    </ExpandedCell>}
+                  </Fragment>
+                );
+              })}
+            </Fragment>)}
           </tbody>
         </table>
       </div>
@@ -567,7 +715,7 @@ function OrdersTab() {
 }
 
 // Резервы склада с раскрывающимся составом и документами.
-function ReservesTab() {
+function ReservesTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, onState }: CommonTabProps) {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -579,7 +727,16 @@ function ReservesTab() {
     catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
     finally { setLoading(false); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [reloadKey]);
+  useEffect(() => { setExpandedId(null); }, [search, grouping, pageOffset]);
+  const filtered = searchList(items, search, (r) => [fmtReserveNo(prefix, Number(r.number)), r.number, r.contact?.name, r.contactName, r.warehouse?.name]);
+  const ordered = [...filtered].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+  const pageItems = ordered.slice(pageOffset, pageOffset + pageSize);
+  const groups = buildListGroups(pageItems, grouping, (r) => grouping === 'month'
+    ? { key: r.createdAt?.slice(0, 7) || 'unknown', label: r.createdAt ? formatMonthLabel(r.createdAt) : 'Без даты' }
+    : { key: r.contact?.name || r.contactName || 'Без контрагента', label: r.contact?.name || r.contactName || 'Без контрагента' },
+  (r) => r.createdAt, (r) => Number(r.total ?? docSum(r.items)) || 0);
+  useEffect(() => { onState({ loading, total: filtered.length }); }, [loading, filtered.length, onState]);
   const runDocument = async (key: string, action: () => Promise<any>) => {
     setActionBusy(key); setErr('');
     try { await action(); }
@@ -587,41 +744,47 @@ function ReservesTab() {
     finally { setActionBusy(''); }
   };
   return (
-    <TabShell title="Резервы склада" meta={loading ? 'Загружаем…' : `Показано: ${items.length}`} actions={<button onClick={load} disabled={loading} style={buttonStyle}>Обновить</button>}>
+    <TabShell title="Резервы склада" meta={clientListMeta(loading, filtered.length, pageOffset, pageSize)}>
       {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
-          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Склад</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
+          <thead><tr><th style={docTh}>№</th><th style={docTh}>Дата</th><th style={docTh}>Контрагент</th><th style={docTh}>Склад</th><th style={docTh}>Оплата</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={5} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
-            {!loading && items.length === 0 && <tr><td colSpan={5} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Нет резервов</td></tr>}
-            {!loading && items.map((r: any) => {
-              const expanded = expandedId === r.id;
-              return (
-                <Fragment key={r.id}>
-                  <tr onClick={() => setExpandedId(expanded ? null : r.id)} style={{ cursor: 'pointer' }}>
-                    <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>#{r.number}</td>
-                    <td style={docTd}>{docDate(r.createdAt)}</td>
-                    <td style={docTd}>{r.contact?.name || r.contactName || '—'}</td>
-                    <td style={docTd}>{r.warehouse?.name || '—'}</td>
-                    <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(Number(r.total ?? docSum(r.items)) || 0)}</td>
-                  </tr>
-                  {expanded && <ExpandedCell colSpan={5}>
-                    <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
-                      <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав резерва</div><ProductItemsTable items={r.items || []} /></div>
-                      <div style={detailCardStyle}>
-                        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:invoice`, () => api.reservations.downloadPdf(r.id, Number(r.number)))}>{actionBusy === `${r.id}:invoice` ? 'Счёт…' : 'Счёт'}</button>
-                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:akt`, () => api.reservations.aktPdf(r.id, String(r.number)))}>АВР</button>
-                          <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:upd`, () => api.reservations.updPdf(r.id, String(r.number)))}>УПД</button>
+            {loading && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
+            {!loading && filtered.length === 0 && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Нет резервов</td></tr>}
+            {!loading && groups.map((group) => <Fragment key={group.key}>
+              {grouping !== 'default' && <ListGroupRow label={group.label} count={group.items.length} total={group.total} colSpan={6} />}
+              {group.items.map((r: any) => {
+                const expanded = expandedId === r.id;
+                const displayNumber = fmtReserveNo(prefix, Number(r.number));
+                const pay = crmPaymentMeta(r.status);
+                return (
+                  <Fragment key={r.id}>
+                    <tr onClick={() => setExpandedId(expanded ? null : r.id)} style={{ cursor: 'pointer' }}>
+                      <td style={{ ...docTd, fontWeight: 600, whiteSpace: 'nowrap' }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>{displayNumber}</td>
+                      <td style={docTd}>{docDate(r.createdAt)}</td>
+                      <td style={docTd}>{r.contact?.name || r.contactName || '—'}</td>
+                      <td style={docTd}>{r.warehouse?.name || '—'}</td>
+                      <td style={docTd}><span style={{ ...compactBadge, fontWeight: 600, background: pay.bg, color: pay.color }}>{pay.label}</span></td>
+                      <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(Number(r.total ?? docSum(r.items)) || 0)}</td>
+                    </tr>
+                    {expanded && <ExpandedCell colSpan={6}>
+                      <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
+                        <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав резерва</div><ProductItemsTable items={r.items || []} /></div>
+                        <div style={detailCardStyle}>
+                          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:invoice`, () => api.reservations.downloadPdf(r.id, displayNumber))}>{actionBusy === `${r.id}:invoice` ? 'Счёт…' : 'Счёт'}</button>
+                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:akt`, () => api.reservations.aktPdf(r.id, displayNumber))}>АВР</button>
+                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:upd`, () => api.reservations.updPdf(r.id, displayNumber))}>УПД</button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </ExpandedCell>}
-                </Fragment>
-              );
-            })}
+                    </ExpandedCell>}
+                  </Fragment>
+                );
+              })}
+            </Fragment>)}
           </tbody>
         </table>
       </div>
@@ -630,7 +793,7 @@ function ReservesTab() {
 }
 
 // Инвентаризация: движения товаров за период с раскрытием остатка и закупочной цены.
-function InventoryTab() {
+function InventoryTab({ search, grouping, pageOffset, pageSize, reloadKey, onState }: CommonTabProps) {
   const now = new Date();
   const [from, setFrom] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`);
   const [to, setTo] = useState(now.toISOString().slice(0, 10));
@@ -644,11 +807,18 @@ function InventoryTab() {
     catch (e: any) { setErr(e.message || 'Ошибка загрузки'); }
     finally { setLoading(false); }
   };
-  useEffect(() => { void load(); }, []);
-  const items: any[] = data?.items || [];
+  useEffect(() => { void load(); }, [reloadKey]);
+  useEffect(() => { setExpandedId(null); }, [search, grouping, pageOffset]);
+  const items: any[] = searchList(data?.items || [], search, (it) => [it.name, it.productName, it.title, it.sku, it.division === 'production' ? 'Производство' : 'Реализация']);
+  const pageItems = items.slice(pageOffset, pageOffset + pageSize);
+  const groups = buildListGroups(pageItems, grouping, (it) => {
+    const label = it.division === 'production' ? 'Производство' : 'Реализация';
+    return { key: it.division || 'sale', label };
+  }, () => undefined, (it) => Number(it.sum) || 0);
+  useEffect(() => { onState({ loading, total: items.length }); }, [loading, items.length, onState]);
   const qty = (value: any, unit = 'шт') => `${Number(value || 0).toLocaleString('ru-RU', { maximumFractionDigits: 3 })} ${unit}`;
   return (
-    <TabShell title="Инвентаризация" meta={loading ? 'Загружаем…' : `Показано: ${items.length}`} actions={<>
+    <TabShell title="Инвентаризация" meta={clientListMeta(loading, items.length, pageOffset, pageSize)} actions={<>
       <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Период:</span>
       <input type="date" value={from} onChange={e => setFrom(e.target.value)} style={inputStyle} />
       <span>—</span>
@@ -666,30 +836,33 @@ function InventoryTab() {
           <tbody>
             {loading && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
             {!loading && items.length === 0 && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Движений за выбранный период нет</td></tr>}
-            {!loading && items.map((it: any, i: number) => {
-              const id = it.productId || String(i);
-              const expanded = expandedId === id;
-              return (
-                <Fragment key={id}>
-                  <tr onClick={() => setExpandedId(expanded ? null : id)} style={{ cursor: 'pointer' }}>
-                    <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>{it.name || it.productName || it.title || '—'}</td>
-                    <td style={docTd}>{it.division === 'production' ? 'Производство' : 'Реализация'}</td>
-                    <td style={{ ...docTd, textAlign: 'right' }}>{qty(it.incomeQty, it.unit)}</td>
-                    <td style={{ ...docTd, textAlign: 'right' }}>{qty(it.outcomeQty, it.unit)}</td>
-                    <td style={{ ...docTd, textAlign: 'right', fontWeight: 600 }}>{qty(it.remainderQty, it.unit)}</td>
-                    <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(it.sum)}</td>
-                  </tr>
-                  {expanded && <ExpandedCell colSpan={6}>
-                    <div style={{ ...detailCardStyle, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-                      <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Закупочная цена</div><div style={{ fontWeight: 700, marginTop: 4 }}>{formatAmount(it.purchasePrice)}</div></div>
-                      <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Текущий остаток</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.currentQty, it.unit)}</div></div>
-                      <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Приход за период</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.incomeQty, it.unit)}</div></div>
-                      <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Расход за период</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.outcomeQty, it.unit)}</div></div>
-                    </div>
-                  </ExpandedCell>}
-                </Fragment>
-              );
-            })}
+            {!loading && groups.map((group) => <Fragment key={group.key}>
+              {grouping !== 'default' && <ListGroupRow label={group.label} count={group.items.length} total={group.total} colSpan={6} />}
+              {group.items.map((it: any, i: number) => {
+                const id = it.productId || `${it.division || 'sale'}-${i}`;
+                const expanded = expandedId === id;
+                return (
+                  <Fragment key={id}>
+                    <tr onClick={() => setExpandedId(expanded ? null : id)} style={{ cursor: 'pointer' }}>
+                      <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>{it.name || it.productName || it.title || '—'}</td>
+                      <td style={docTd}>{it.division === 'production' ? 'Производство' : 'Реализация'}</td>
+                      <td style={{ ...docTd, textAlign: 'right' }}>{qty(it.incomeQty, it.unit)}</td>
+                      <td style={{ ...docTd, textAlign: 'right' }}>{qty(it.outcomeQty, it.unit)}</td>
+                      <td style={{ ...docTd, textAlign: 'right', fontWeight: 600 }}>{qty(it.remainderQty, it.unit)}</td>
+                      <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(it.sum)}</td>
+                    </tr>
+                    {expanded && <ExpandedCell colSpan={6}>
+                      <div style={{ ...detailCardStyle, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
+                        <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Закупочная цена</div><div style={{ fontWeight: 700, marginTop: 4 }}>{formatAmount(it.purchasePrice)}</div></div>
+                        <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Текущий остаток</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.currentQty, it.unit)}</div></div>
+                        <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Приход за период</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.incomeQty, it.unit)}</div></div>
+                        <div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Расход за период</div><div style={{ fontWeight: 700, marginTop: 4 }}>{qty(it.outcomeQty, it.unit)}</div></div>
+                      </div>
+                    </ExpandedCell>}
+                  </Fragment>
+                );
+              })}
+            </Fragment>)}
           </tbody>
         </table>
       </div>
@@ -704,7 +877,7 @@ const OZON_STATUS: Record<string, string> = {
 };
 
 // Заказы из кабинета OZON с раскрывающимся составом и PDF-этикеткой.
-function OzonTab() {
+function OzonTab({ search, grouping, pageOffset, pageSize, reloadKey, onState }: CommonTabProps) {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -718,7 +891,17 @@ function OzonTab() {
     } catch (e: any) { setErr(e.message || 'Ошибка загрузки заказов OZON (проверьте ключи в настройках плагина)'); }
     finally { setLoading(false); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [reloadKey]);
+  useEffect(() => { setExpandedId(null); }, [search, grouping, pageOffset]);
+  const filtered = searchList(items, search, (p) => [p.posting_number, p.order_number, OZON_STATUS[p.status] || p.status, ...(p.products || []).map((x: any) => x.name || x.product?.name)]);
+  const ordered = [...filtered].sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+  const pageItems = ordered.slice(pageOffset, pageOffset + pageSize);
+  const groups = buildListGroups(pageItems, grouping, (p) => {
+    if (grouping === 'month') return { key: p.created_at?.slice(0, 7) || 'unknown', label: p.created_at ? formatMonthLabel(p.created_at) : 'Без даты' };
+    const label = OZON_STATUS[p.status] || p.status || 'Без статуса';
+    return { key: p.status || 'unknown', label };
+  }, (p) => p.created_at, (p) => (p.products || []).reduce((sum: number, x: any) => sum + Number(x.price || 0) * Number(x.quantity || 0), 0));
+  useEffect(() => { onState({ loading, total: filtered.length }); }, [loading, filtered.length, onState]);
   const downloadLabel = async (postingNumber: string) => {
     setLabelBusyId(postingNumber); setErr('');
     try {
@@ -735,41 +918,44 @@ function OzonTab() {
     finally { setLabelBusyId(''); }
   };
   return (
-    <TabShell title="Заказы OZON" meta={loading ? 'Загружаем…' : `Показано: ${items.length} · за 90 дней`} actions={<button onClick={load} disabled={loading} style={buttonStyle}>Обновить</button>}>
+    <TabShell title="Заказы OZON" meta={`${clientListMeta(loading, filtered.length, pageOffset, pageSize)} · за 90 дней`}>
       {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900 }}>
           <thead><tr><th style={docTh}>Отправление</th><th style={docTh}>Заказ</th><th style={docTh}>Дата</th><th style={docTh}>Статус</th><th style={{ ...docTh, textAlign: 'right' }}>Товаров</th><th style={{ ...docTh, textAlign: 'right' }}>Сумма</th></tr></thead>
           <tbody>
             {loading && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Загрузка...</td></tr>}
-            {!loading && items.length === 0 && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Заказов за период нет</td></tr>}
-            {!loading && items.map((p: any) => {
-              const id = p.posting_number;
-              const expanded = expandedId === id;
-              const products = p.products || [];
-              return (
-                <Fragment key={id}>
-                  <tr onClick={() => setExpandedId(expanded ? null : id)} style={{ cursor: 'pointer' }}>
-                    <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>{id}</td>
-                    <td style={docTd}>{p.order_number || '—'}</td>
-                    <td style={docTd}>{docDate(p.created_at)}</td>
-                    <td style={docTd}>{OZON_STATUS[p.status] || p.status}</td>
-                    <td style={{ ...docTd, textAlign: 'right' }}>{products.reduce((sum: number, x: any) => sum + (Number(x.quantity) || 0), 0)}</td>
-                    <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(products.reduce((sum: number, x: any) => sum + Number(x.price || 0) * Number(x.quantity || 0), 0))}</td>
-                  </tr>
-                  {expanded && <ExpandedCell colSpan={6}>
-                    <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
-                      <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав отправления</div><ProductItemsTable items={products} /></div>
-                      <div style={detailCardStyle}>
-                        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
-                        <button disabled={labelBusyId === id} style={docBtn} onClick={() => downloadLabel(id)}>{labelBusyId === id ? 'Формируем…' : 'Этикетка PDF'}</button>
-                        {p.shipment_date && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>Дата отгрузки: {docDate(p.shipment_date)}</div>}
+            {!loading && filtered.length === 0 && <tr><td colSpan={6} style={{ ...docTd, textAlign: 'center', color: 'var(--text-muted)', padding: 28 }}>Заказов за период нет</td></tr>}
+            {!loading && groups.map((group) => <Fragment key={group.key}>
+              {grouping !== 'default' && <ListGroupRow label={group.label} count={group.items.length} total={group.total} colSpan={6} />}
+              {group.items.map((p: any) => {
+                const id = p.posting_number;
+                const expanded = expandedId === id;
+                const products = p.products || [];
+                return (
+                  <Fragment key={id}>
+                    <tr onClick={() => setExpandedId(expanded ? null : id)} style={{ cursor: 'pointer' }}>
+                      <td style={{ ...docTd, fontWeight: 600 }}><span style={{ color: 'var(--text-muted)', marginRight: 7 }}>{expanded ? '▾' : '▸'}</span>{id}</td>
+                      <td style={docTd}>{p.order_number || '—'}</td>
+                      <td style={docTd}>{docDate(p.created_at)}</td>
+                      <td style={docTd}>{OZON_STATUS[p.status] || p.status}</td>
+                      <td style={{ ...docTd, textAlign: 'right' }}>{products.reduce((sum: number, x: any) => sum + (Number(x.quantity) || 0), 0)}</td>
+                      <td style={{ ...docTd, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatAmount(products.reduce((sum: number, x: any) => sum + Number(x.price || 0) * Number(x.quantity || 0), 0))}</td>
+                    </tr>
+                    {expanded && <ExpandedCell colSpan={6}>
+                      <div className="documents-detail-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(220px, 1fr)', gap: 10, alignItems: 'start' }}>
+                        <div style={detailCardStyle}><div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Состав отправления</div><ProductItemsTable items={products} /></div>
+                        <div style={detailCardStyle}>
+                          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
+                          <button disabled={labelBusyId === id} style={docBtn} onClick={() => downloadLabel(id)}>{labelBusyId === id ? 'Формируем…' : 'Этикетка PDF'}</button>
+                          {p.shipment_date && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>Дата отгрузки: {docDate(p.shipment_date)}</div>}
+                        </div>
                       </div>
-                    </div>
-                  </ExpandedCell>}
-                </Fragment>
-              );
-            })}
+                    </ExpandedCell>}
+                  </Fragment>
+                );
+              })}
+            </Fragment>)}
           </tbody>
         </table>
       </div>

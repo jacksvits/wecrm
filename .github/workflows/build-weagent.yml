@@ -162,6 +162,8 @@ jobs:
           docker exec "$fe_container" sh -c "grep -R -q 'Состав отправления' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'Остаток за период' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'Резервы склада · состав и документы' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Поиск по отправлению, заказу или товару' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'По контуру' /usr/share/nginx/html/assets"
 
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
           test -n "$admin_id"
@@ -175,6 +177,22 @@ jobs:
           inventory_to=$(date +%F)
           curl -fsS -m 30 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/products/meta/inventory?dateFrom=$inventory_from&dateTo=$inventory_to" -o /tmp/documents-inventory.json
           python3 -c 'import json; d=json.load(open("/tmp/documents-inventory.json")); assert isinstance(d.get("items"), list) and "totals" in d; assert all("currentQty" in x and "incomeQty" in x and "outcomeQty" in x for x in d["items"]); print("Inventory API OK:", len(d["items"]), "rows")'
+
+          echo '=== Documents: real prefixed PKO PDF ==='
+          read -r sale_id sale_number < <(python3 -c 'import json; d=json.load(open("/tmp/documents-sales.json")); print((str(d[0]["id"])+" "+str(d[0]["number"])) if d else "")')
+          if [ -n "$sale_id" ]; then
+            curl -fsS -m 20 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/number-prefixes" -o /tmp/documents-prefixes.json
+            expected_number=$(python3 -c 'import json; p=json.load(open("/tmp/documents-prefixes.json")); n=int("'"$sale_number"'"); print((p.get("salePrefix") or "WE-")+str(n).zfill(9))')
+            curl -fsS -m 45 -D /tmp/documents-pko.headers -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/sales/$sale_id/pko.pdf" -o /tmp/documents-pko.pdf
+            test "$(head -c 4 /tmp/documents-pko.pdf)" = '%PDF'
+            grep -qi "filename=\"PKO-$expected_number.pdf\"" /tmp/documents-pko.headers
+            docker cp /tmp/documents-pko.pdf "$be_container":/tmp/documents-pko.pdf
+            docker exec -e EXPECTED_NUMBER="$expected_number" "$be_container" node -e "const fs=require('fs'); const parse=require('pdf-parse'); parse(fs.readFileSync('/tmp/documents-pko.pdf')).then(r=>{if(r.numpages!==1)throw new Error('PKO pages='+r.numpages); if(!r.text.includes(process.env.EXPECTED_NUMBER)||!r.text.includes('КВИТАНЦИЯ')||!r.text.includes('ПРИХОДНЫЙ КАССОВЫЙ ОРДЕР'))throw new Error('PKO text mismatch'); console.log('Real PKO PDF OK: one page, prefix and KO-1 text');}).catch(e=>{console.error(e);process.exit(1)})"
+            docker exec "$be_container" rm -f /tmp/documents-pko.pdf
+            rm -f /tmp/documents-pko.pdf /tmp/documents-pko.headers /tmp/documents-prefixes.json
+          else
+            echo 'No sales on the platform; PKO API check skipped'
+          fi
           rm -f /tmp/documents-sales.json /tmp/documents-reserves.json /tmp/documents-inventory.json
 
           echo '=== Production installer API: universal ==='

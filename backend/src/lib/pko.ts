@@ -80,50 +80,160 @@ export async function buildPkoPdf(data: PkoData): Promise<Buffer> {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      doc.registerFont('DejaVu', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf');
-      doc.font('DejaVu');
+      doc.registerFont('reg', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf');
+      doc.registerFont('bold', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf');
+      doc.lineWidth(0.65).strokeColor('#000000').fillColor('#000000');
 
-      doc.image('/app/templates/pko-template.png', 0, 0, { width: 595, height: 842 });
-
-      const amount = data.amount.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const director = data.directorName || '';
-      const shortDirector = (data.directorName || '').trim().split(/\s+/).filter(Boolean).map((part, index) => index === 0 ? part : (part.endsWith('.') ? part : `${part.charAt(0)}.`)).join(' ');
-      const orgParts = data.organization.trim().split(/\s+/);
-      const shortOrganization = orgParts.length > 2
-        ? `${orgParts[0]} ${orgParts[1]} ${orgParts.slice(2).map((part) => `${part.charAt(0)}.`).join('')}`
-        : data.organization;
-
-      const white = (x: number, y: number, w: number, h: number) => doc.rect(x, y, w, h).fill('#ffffff');
-      const text = (value: string, x: number, y: number, size = 10, width = 100, align: PDFKit.Mixins.TextOptions['align'] = 'left') => {
-        doc.fillColor('#000000').fontSize(size).text(value, x, y, { width, align, lineGap: 0 });
+      const text = (value: string, x: number, y: number, width: number, size = 8, options: PDFKit.Mixins.TextOptions = {}, font = 'reg') => {
+        doc.font(font).fontSize(size).fillColor('#000000').text(value || '', x, y, { width, lineGap: 0, ...options });
       };
+      const fitText = (value: string, x: number, y: number, width: number, size = 8, align: PDFKit.Mixins.TextOptions['align'] = 'left', font = 'reg') => {
+        let actualSize = size;
+        doc.font(font);
+        while (actualSize > 5 && doc.fontSize(actualSize).widthOfString(value || '') > width) actualSize -= 0.25;
+        text(value, x, y, width, actualSize, { align, height: actualSize + 2, ellipsis: true }, font);
+      };
+      const multiline = (value: string, x: number, y: number, width: number, height: number, size = 7, align: PDFKit.Mixins.TextOptions['align'] = 'left') => {
+        let actualSize = size;
+        while (actualSize > 4.5) {
+          const needed = doc.font('reg').fontSize(actualSize).heightOfString(value || '', { width, lineGap: 1 });
+          if (needed <= height) break;
+          actualSize -= 0.25;
+        }
+        text(value, x, y, width, actualSize, { align, height, ellipsis: true, lineGap: 1 });
+      };
+      const hline = (x1: number, x2: number, y: number) => doc.moveTo(x1, y).lineTo(x2, y).stroke();
+      const vline = (x: number, y1: number, y2: number) => doc.moveTo(x, y1).lineTo(x, y2).stroke();
 
-      // Main organization
-      white(25, 118, 130, 16); text(shortOrganization, 35, 120, 10, 240);
-      // Receipt organization
-      white(422, 78, 138, 14); text(shortOrganization, 422, 80, 9, 138);
-      // Number/date: cover only inside cell areas, not cell borders
-      white(236, 190, 80, 12); text(data.number, 235, 191, 6, 83, 'center');
-      white(320, 190, 78, 12); text(data.date, 318, 191, 7, 82, 'center');
-      // Amount in accounting table
-      white(285, 259, 65, 12); text(amount, 305, 260, 9, 45, 'center');
-      // Main payer/basis/sum/words/attachment/signatures
-      white(85, 280, 115, 14); text(data.payer, 87, 282, 10, 320);
-      text(data.basis, 105, 297, 8, 310);
-      white(32, 347, 185, 14); text(data.amountWords, 35, 350, 9, 300);
-      white(85, 366, 105, 14); text('Без налога (НДС)', 87, 368, 10, 130);
-      white(85, 386, 160, 14); text(data.attachment || '', 87, 388, 9, 260);
-      white(265, 432, 50, 14); text(shortDirector, 250, 433, 10, 140, 'center');
-      // Receipt fields
-      white(500, 123, 60, 15); text(data.number, 465, 125, 8, 95, 'center');
-      white(475, 136, 85, 14); text(data.date, 465, 138, 8, 95, 'center');
-      white(420, 158, 120, 14); text(data.payer, 422, 160, 10, 138);
-      text(data.basis, 490, 200, 7, 90);
-      white(470, 260, 55, 14); text(`${amount} руб. 00 коп.`, 478, 263, 8, 82, 'right');
-      white(420, 292, 140, 16); text(data.amountWords, 422, 294, 6, 150);
-      white(420, 316, 120, 14); text('Без налога (НДС)', 422, 318, 10, 138);
-      white(478, 346, 65, 12); text(data.date, 480, 348, 9, 65, 'center');
-      white(493, 432, 50, 14); text(shortDirector, 490, 433, 8, 70, 'center');
+      const safeAmount = Number.isFinite(data.amount) ? Math.abs(data.amount) : 0;
+      const totalKopecks = Math.round(safeAmount * 100);
+      const rubles = Math.floor(totalKopecks / 100);
+      const kopecks = String(totalKopecks % 100).padStart(2, '0');
+      const amount = `${rubles.toLocaleString('ru-RU')},${kopecks}`;
+      const shortDirector = (data.directorName || '').trim().split(/\s+/).filter(Boolean)
+        .map((part, index) => index === 0 ? part : (part.endsWith('.') ? part : `${part.charAt(0)}.`)).join(' ');
+
+      // Унифицированная форма КО-1: левая часть — ордер, правая — квитанция.
+      text('Унифицированная форма № КО-1', 92, 34, 175, 8, { align: 'center' }, 'bold');
+      text('Утверждена постановлением Госкомстата', 92, 45, 175, 7, { align: 'center' });
+      text('России от 18.08.98 № 88', 92, 55, 175, 7, { align: 'center' });
+
+      multiline(data.organization, 28, 82, 160, 19, 6.8, 'center');
+      hline(28, 218, 102);
+      text('(организация)', 28, 104, 190, 5.5, { align: 'center' });
+      hline(28, 340, 121);
+      text('(структурное подразделение)', 28, 123, 190, 5.5, { align: 'center' });
+
+      doc.rect(267, 69, 73, 52).stroke();
+      hline(267, 340, 85); hline(267, 340, 103);
+      text('Код', 267, 73, 73, 7, { align: 'center' });
+      text('Форма по ОКУД', 195, 86, 68, 7, { align: 'right' });
+      text('по ОКПО', 215, 104, 48, 7, { align: 'right' });
+      text('0310001', 267, 89, 73, 8, { align: 'center' });
+
+      fitText('ПРИХОДНЫЙ КАССОВЫЙ ОРДЕР', 28, 153, 203, 10.5, 'center', 'bold');
+      doc.rect(231, 132, 109, 33).stroke();
+      hline(231, 340, 150); vline(286, 132, 165);
+      text('Номер', 231, 135, 55, 6.8, { align: 'center' });
+      text('документа', 231, 143, 55, 6.8, { align: 'center' });
+      text('Дата', 286, 135, 54, 6.8, { align: 'center' });
+      text('составления', 286, 143, 54, 6.8, { align: 'center' });
+      fitText(data.number, 233, 154, 51, 7.2, 'center');
+      fitText(data.date, 288, 154, 50, 7.2, 'center');
+
+      // Бухгалтерская таблица ордера.
+      doc.rect(28, 174, 312, 65).stroke();
+      [54, 77, 120, 162, 218, 261, 312].forEach((x) => vline(x, 174, 239));
+      hline(77, 218, 187);
+      doc.lineWidth(1.15); hline(28, 340, 224); doc.lineWidth(0.65);
+      text('Дебет', 30, 178, 22, 6.7);
+      text('Кредит', 77, 176, 85, 7, { align: 'center' });
+      multiline('код структурного подразделения', 56, 190, 19, 31, 5.2, 'center');
+      multiline('корреспондирующий счет, субсчет', 79, 190, 39, 31, 5.2, 'center');
+      multiline('код аналитического учета', 122, 190, 38, 31, 5.2, 'center');
+      multiline('Сумма, руб. коп.', 164, 187, 52, 25, 6.4, 'center');
+      multiline('Код целевого назначения', 220, 187, 90, 25, 6.4, 'center');
+      fitText(amount, 164, 228, 52, 7.6, 'center');
+
+      text('Принято от', 28, 247, 55, 7.5);
+      multiline(data.payer, 84, 239, 256, 21, 7.2);
+      hline(80, 340, 248); hline(80, 340, 258);
+      text('Основание:', 28, 266, 55, 7.5);
+      multiline(data.basis, 84, 260, 256, 25, 6.6);
+      hline(80, 340, 269); hline(28, 340, 280);
+      text('Сумма', 28, 296, 32, 7.5);
+      multiline(data.amountWords, 62, 291, 278, 25, 6.5);
+      hline(60, 340, 300); hline(28, 340, 311);
+      text('(прописью)', 92, 320, 70, 5.3, { align: 'center' });
+      fitText(rubles.toLocaleString('ru-RU'), 218, 320, 55, 7, 'right');
+      text('руб.', 278, 320, 22, 7);
+      text(kopecks, 305, 320, 18, 7, { align: 'center' });
+      text('коп.', 325, 320, 15, 7);
+      text('В том числе', 28, 332, 52, 7.5);
+      fitText('Без налога (НДС)', 82, 330, 258, 7);
+      hline(80, 340, 342);
+      text('Приложение', 28, 350, 52, 7.5);
+      multiline(data.attachment || '', 82, 347, 258, 12, 6.8);
+      hline(80, 340, 360);
+
+      text('Главный бухгалтер', 28, 374, 82, 7);
+      hline(112, 163, 382); hline(175, 273, 382);
+      text('(подпись)', 112, 384, 51, 5.3, { align: 'center' });
+      text('(расшифровка подписи)', 175, 384, 98, 5.3, { align: 'center' });
+      fitText(shortDirector, 175, 371, 98, 6.6, 'center');
+      text('Получил кассир', 28, 394, 70, 7);
+      hline(100, 151, 402); hline(163, 261, 402);
+      text('(подпись)', 100, 404, 51, 5.3, { align: 'center' });
+      text('(расшифровка подписи)', 163, 404, 98, 5.3, { align: 'center' });
+
+      // Линия отреза между ордером и квитанцией.
+      vline(345, 35, 407); vline(378, 35, 407);
+      doc.save().dash(3, { space: 3 }).moveTo(365, 35).lineTo(365, 407).stroke().restore();
+      doc.save().translate(354, 302).rotate(-90);
+      text('Линия отреза', 0, 0, 100, 7, { align: 'center' });
+      doc.restore();
+
+      // Квитанция к приходному кассовому ордеру.
+      multiline(data.organization, 383, 40, 175, 19, 6.8, 'center');
+      hline(383, 558, 60);
+      text('(организация)', 383, 62, 175, 5.5, { align: 'center' });
+      text('КВИТАНЦИЯ', 383, 81, 175, 11, { align: 'center' }, 'bold');
+      fitText('к приходному кассовому ордеру №', 383, 115, 96, 6.7);
+      fitText(data.number, 483, 113, 75, 7.2, 'center');
+      hline(482, 558, 127);
+      fitText(`от «${data.dateShort}» г.`, 383, 132, 175, 7.2);
+      text('Принято от', 383, 150, 52, 7.2);
+      multiline(data.payer, 437, 145, 121, 23, 6.8);
+      hline(435, 558, 154); hline(383, 558, 166);
+      text('Основание:', 383, 179, 55, 7.2);
+      multiline(data.basis, 383, 187, 175, 39, 6.4);
+      hline(383, 558, 196); hline(383, 558, 205); hline(383, 558, 214);
+
+      text('Сумма', 383, 235, 38, 7.2);
+      fitText(rubles.toLocaleString('ru-RU'), 423, 233, 51, 7.2, 'right');
+      text('руб.', 480, 235, 23, 7.2);
+      text(kopecks, 514, 235, 20, 7.2, { align: 'center' });
+      text('коп.', 538, 235, 20, 7.2);
+      hline(421, 475, 247); hline(511, 535, 247);
+      multiline(data.amountWords, 383, 254, 175, 29, 6.3, 'center');
+      hline(383, 558, 263); hline(383, 558, 273);
+      text('(прописью)', 383, 282, 175, 5.3, { align: 'center' });
+      text('В том числе', 383, 294, 55, 7.2);
+      fitText('Без налога (НДС)', 440, 292, 118, 6.8);
+      hline(438, 558, 306);
+      fitText(`«${data.dateShort}» г.`, 383, 318, 175, 7.2, 'center');
+      text('М.П. (штампа)', 383, 340, 175, 7.2, { align: 'center' });
+
+      text('Главный бухгалтер', 383, 366, 78, 6.7);
+      hline(463, 497, 374); hline(503, 558, 374);
+      text('(подпись)', 463, 376, 34, 4.8, { align: 'center' });
+      text('(расшифровка подписи)', 501, 376, 57, 4.5, { align: 'center' });
+      fitText(shortDirector, 503, 363, 55, 5.8, 'center');
+      text('Кассир', 383, 388, 38, 7);
+      hline(422, 456, 396); hline(462, 558, 396);
+      text('(подпись)', 422, 398, 34, 4.8, { align: 'center' });
+      text('(расшифровка подписи)', 460, 398, 98, 4.8, { align: 'center' });
+
       doc.end();
     } catch (e) { reject(e); }
   });

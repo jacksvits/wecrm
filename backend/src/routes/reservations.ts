@@ -254,9 +254,10 @@ router.get('/:id/pdf', async (req, res) => {
   } catch {
     // штамп не найден — счёт без штампа
   }
-  const doc = await buildInvoicePdf(r as any, requisites as any, logoBuf, stampBuf);
+  const number = formatReserveNumber(await getReservePrefix(), r.number);
+  const doc = await buildInvoicePdf(r as any, requisites as any, logoBuf, stampBuf, number);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="schet-${formatReserveNumber(await getReservePrefix(), r.number)}.pdf"`);
+  res.setHeader('Content-Disposition', `attachment; filename="schet-${number}.pdf"`);
   doc.pipe(res);
   doc.end();
 });
