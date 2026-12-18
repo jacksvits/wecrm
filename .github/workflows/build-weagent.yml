@@ -128,7 +128,7 @@ jobs:
 
           echo '=== Explicit NFS backup before deploy ==='
           ./backup.sh download
-          latest_backup=$(find /mnt/nfs/wecrm-uploads/backup/download -maxdepth 1 -type f -name 'wecrm_backup_*.sql.gz' -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          latest_backup=$(find /mnt/nfs/wecrm-uploads/backup/download -maxdepth 1 -type f -name 'wecrm_backup_*.sql.gz' -printf '%T@ %p\n' | sort -nr | sed -n '1p' | cut -d' ' -f2-)
           test -n "$latest_backup"
           test -s "$latest_backup"
           gzip -t "$latest_backup"
@@ -154,10 +154,10 @@ jobs:
 
           curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/api/health | grep -q '"status":"ok"'
           index=$(curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/)
-          asset=$(printf '%s' "$index" | grep -oE '/assets/[^" ]+\.(js|css)' | head -1)
+          asset=$(printf '%s' "$index" | grep -oE '/assets/[^" ]+\.(js|css)' | sed -n '1p')
           test -n "$asset"
           curl -fsSk -m 20 -o /dev/null --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset"
-          docker exec "$fe_container" sh -c "grep -R -l 'Универсальный EXE' /usr/share/nginx/html/assets | head -1 | grep -q ."
+          docker exec "$fe_container" sh -c "grep -R -q 'Универсальный EXE' /usr/share/nginx/html/assets"
 
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
           test -n "$admin_id"
