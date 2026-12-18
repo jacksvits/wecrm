@@ -3,7 +3,7 @@ import { prisma } from '../lib/prisma.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { buildSalePdf } from '../lib/sale-pdf.js';
 import { amountToWords, buildPkoPdf, formatDate } from '../lib/pko.js';
-import { buildAktPdf, buildUpdPdf } from '../lib/akt-upd.js';
+import { buildAktPdf, buildUpdPdf, buildUpdXml } from '../lib/akt-upd.js';
 import { currentTenant } from '../lib/tenant.js';
 import { getSalePrefix, formatSaleNumber } from '../lib/number-prefixes.js';
 
@@ -221,9 +221,12 @@ router.get('/:id/akt.pdf', async (req: any, res) => {
     const number = formatSaleNumber(await getSalePrefix(), s.number);
     const items = s.items.map((it: any) => ({
       name: it.product?.name || 'Товар',
-      qty: Number(it.qty),
+      qty: Number(it.quantity),
       price: Number(it.price),
-      sum: Number(it.sum ?? Number(it.qty) * Number(it.price)),
+      sum: Number(it.sum ?? Number(it.quantity) * Number(it.price)),
+      unit: it.product?.unit || 'шт',
+      article: it.product?.article || it.product?.sku || '',
+      kind: it.product?.kind || 'product',
     }));
     const total = items.reduce((acc: number, it: any) => acc + it.sum, 0);
     const tenant = currentTenant();
@@ -234,6 +237,9 @@ router.get('/:id/akt.pdf', async (req: any, res) => {
       organization: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting',
       customer: s.contact?.name || '—',
       basis: `Заказ витрины ${number} от ${formatDate(new Date(s.createdAt))}`,
+      basisName: 'Заказ клиента',
+      seller: { ...(requisites as any), fullName: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting' },
+      buyer: s.contact as any,
       items,
       total,
       totalWords: amountToWords(total),
@@ -263,9 +269,12 @@ router.get('/:id/upd.pdf', async (req: any, res) => {
     const number = formatSaleNumber(await getSalePrefix(), s.number);
     const items = s.items.map((it: any) => ({
       name: it.product?.name || 'Товар',
-      qty: Number(it.qty),
+      qty: Number(it.quantity),
       price: Number(it.price),
-      sum: Number(it.sum ?? Number(it.qty) * Number(it.price)),
+      sum: Number(it.sum ?? Number(it.quantity) * Number(it.price)),
+      unit: it.product?.unit || 'шт',
+      article: it.product?.article || it.product?.sku || '',
+      kind: it.product?.kind || 'product',
     }));
     const total = items.reduce((acc: number, it: any) => acc + it.sum, 0);
     const tenant = currentTenant();
@@ -276,6 +285,9 @@ router.get('/:id/upd.pdf', async (req: any, res) => {
       organization: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting',
       customer: s.contact?.name || '—',
       basis: `Заказ витрины ${number} от ${formatDate(new Date(s.createdAt))}`,
+      basisName: 'Заказ клиента',
+      seller: { ...(requisites as any), fullName: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting' },
+      buyer: s.contact as any,
       items,
       total,
       totalWords: amountToWords(total),
@@ -287,6 +299,51 @@ router.get('/:id/upd.pdf', async (req: any, res) => {
     res.send(pdf);
   } catch (e: any) {
     res.status(500).json({ error: e.message || 'Ошибка формирования УПД' });
+  }
+});
+
+// Электронный УПД по заказу — XML 5.03, PDF выше остаётся для предпросмотра.
+router.get('/:id/upd.xml', async (req: any, res) => {
+  try {
+    const s = await prisma.sale.findUnique({
+      where: { id: req.params.id },
+      include: { items: { include: { product: true } }, contact: true, warehouse: true, user: true },
+    });
+    if (!s) return res.status(404).json({ error: 'Продажа не найдена' });
+    const isPrivileged = ['admin', 'manager'].includes(req.user?.role) || !!req.user?.stockAccess;
+    if (!isPrivileged && s.userId !== req.user?.id) return res.status(403).json({ error: 'Нет доступа к заказу' });
+    const number = formatSaleNumber(await getSalePrefix(), s.number);
+    const items = s.items.map((it: any) => ({
+      name: it.product?.name || 'Товар',
+      qty: Number(it.quantity),
+      price: Number(it.price),
+      sum: Number(it.sum ?? Number(it.quantity) * Number(it.price)),
+      unit: it.product?.unit || 'шт',
+      article: it.product?.article || it.product?.sku || '',
+      kind: it.product?.kind || 'product',
+    }));
+    const tenant = currentTenant();
+    const requisites = await prisma.organizationRequisites.findFirst();
+    const xml = buildUpdXml({
+      number,
+      date: formatDate(new Date(s.createdAt)),
+      organization: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting',
+      customer: s.contact?.name || '—',
+      basis: `Заказ витрины ${number} от ${formatDate(new Date(s.createdAt))}`,
+      basisName: 'Заказ клиента',
+      seller: { ...(requisites as any), fullName: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting' },
+      buyer: s.contact as any,
+      items,
+      total: items.reduce((sum: number, item: any) => sum + item.sum, 0),
+      totalWords: '',
+      directorName: requisites?.directorName || '',
+      directorPosition: requisites?.directorPosition || '',
+    });
+    res.setHeader('Content-Type', 'application/xml; charset=windows-1251');
+    res.setHeader('Content-Disposition', `attachment; filename="${xml.fileName}"`);
+    res.send(xml.content);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message || 'Ошибка формирования XML УПД' });
   }
 });
 

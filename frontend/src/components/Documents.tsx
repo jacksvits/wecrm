@@ -45,6 +45,12 @@ type OrderGroup = {
 type DocTab = 'onec' | 'orders' | 'reserves' | 'inventory' | 'ozon';
 type ListGrouping = 'default' | 'month' | 'counterparty' | 'division' | 'status';
 type ListState = { loading: boolean; total: number };
+type DocumentPreviewRequest = {
+  title: string;
+  load: () => Promise<Blob>;
+  download: () => Promise<any>;
+  downloadLabel?: string;
+};
 type CommonTabProps = {
   search: string;
   grouping: ListGrouping;
@@ -53,6 +59,7 @@ type CommonTabProps = {
   reloadKey: number;
   prefix: string;
   onState: (state: ListState) => void;
+  onPreview: (request: DocumentPreviewRequest) => void;
 };
 
 type ListGroup<T> = { key: string; label: string; items: T[]; total: number };
@@ -76,6 +83,12 @@ const responsiveCss = `
 .documents-responsive .documents-doc-row { min-width: 520px; }
 .documents-responsive .documents-group-row td { background: var(--text-primary); color: var(--bg-card); }
 .documents-responsive .documents-group-row:hover td { background: var(--text-muted); color: var(--bg-card); }
+.documents-preview-backdrop { position: fixed; inset: 0; z-index: 1000; padding: 24px; background: rgba(0,0,0,0.58); display: flex; align-items: center; justify-content: center; }
+.documents-preview-modal { width: min(1100px, 100%); height: min(920px, 94vh); max-height: 94vh; border-radius: 16px; background: var(--bg-card); color: var(--text-primary); box-shadow: 0 24px 70px rgba(0,0,0,0.32); display: flex; flex-direction: column; overflow: hidden; }
+.documents-preview-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
+.documents-preview-body { flex: 1; min-height: 0; background: #525659; display: flex; align-items: center; justify-content: center; }
+.documents-preview-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.documents-preview-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-color); }
 @media (max-width: 768px) {
   .documents-page { padding: 14px 12px !important; }
   .documents-header, .documents-toolbar { align-items: stretch !important; }
@@ -106,6 +119,10 @@ const responsiveCss = `
   .documents-doc-row { min-width: 0 !important; grid-template-columns: 1fr 1fr !important; gap: 6px 10px; }
   .documents-doc-row > div:first-child { grid-column: 1 / -1; }
   .documents-doc-row > div:nth-child(4) { text-align: left !important; }
+  .documents-preview-backdrop { padding: 0; }
+  .documents-preview-modal { width: 100%; height: 100dvh; max-height: none; border-radius: 0; }
+  .documents-preview-header, .documents-preview-footer { padding: 10px 12px; }
+  .documents-preview-footer button { min-height: 44px; flex: 1; }
 }
 `;
 
@@ -274,6 +291,7 @@ export default function Documents() {
   const [detailsById, setDetailsById] = useState<Record<string, OneCOrderDetails>>({});
   const [detailsBusyId, setDetailsBusyId] = useState<string | null>(null);
   const [detailsErrorById, setDetailsErrorById] = useState<Record<string, string>>({});
+  const [preview, setPreview] = useState<DocumentPreviewRequest | null>(null);
 
   const load = async (nextSearch = appliedSearch, nextOffset = pageOffset, mode = grouping) => {
     setBusy(true);
@@ -316,6 +334,7 @@ export default function Documents() {
     setSearch('');
     setAppliedSearch('');
     setExpandedId(null);
+    setPreview(null);
     setListState({ loading: true, total: 0 });
     setError('');
     if (value === 'onec') load('', 0, 'default');
@@ -362,6 +381,7 @@ export default function Documents() {
     pageSize: PAGE_SIZE,
     reloadKey,
     onState: setListState,
+    onPreview: setPreview,
   };
 
   const loadDetails = async (order: OneCDocumentOrder) => {
@@ -586,6 +606,78 @@ export default function Documents() {
       {docTab === 'reserves' && <ReservesTab {...commonProps} prefix={prefixes.reservePrefix} />}
       {docTab === 'inventory' && <InventoryTab {...commonProps} prefix="" />}
       {docTab === 'ozon' && <OzonTab {...commonProps} prefix="" />}
+      <DocumentPreviewModal request={preview} onClose={() => setPreview(null)} />
+    </div>
+  );
+}
+
+function DocumentPreviewModal({ request, onClose }: { request: DocumentPreviewRequest | null; onClose: () => void }) {
+  const [url, setUrl] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!request) return;
+    let active = true;
+    let objectUrl = '';
+    setLoading(true);
+    setError('');
+    setUrl('');
+    request.load().then((blob) => {
+      if (!active) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    }).catch((e: any) => {
+      if (active) setError(e.message || 'Не удалось загрузить PDF');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [request]);
+
+  useEffect(() => {
+    if (!request) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [request, onClose]);
+
+  if (!request) return null;
+  const download = async () => {
+    setDownloading(true);
+    setError('');
+    try { await request.download(); }
+    catch (e: any) { setError(e.message || 'Не удалось скачать документ'); }
+    finally { setDownloading(false); }
+  };
+  return (
+    <div className="documents-preview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="documents-preview-modal" role="dialog" aria-modal="true" aria-labelledby="document-preview-title">
+        <div className="documents-preview-header">
+          <div id="document-preview-title" style={{ fontWeight: 700, fontSize: 16, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{request.title}</div>
+          <button autoFocus onClick={onClose} aria-label="Закрыть предпросмотр" style={{ ...buttonStyle, padding: '6px 11px', flex: '0 0 auto' }}>✕</button>
+        </div>
+        <div className="documents-preview-body">
+          {loading && <div style={{ color: '#fff', fontSize: 14 }}>Загружаем предпросмотр…</div>}
+          {!loading && error && <div role="alert" style={{ margin: 20, padding: '12px 14px', borderRadius: 10, background: '#fef2f2', color: '#991b1b', fontSize: 13 }}>{error}</div>}
+          {!loading && !error && url && <iframe className="documents-preview-frame" src={url} title={request.title} />}
+        </div>
+        <div className="documents-preview-footer">
+          <button onClick={onClose} style={buttonStyle}>Закрыть</button>
+          <button onClick={download} disabled={loading || downloading || !url} style={{ ...buttonStyle, background: 'var(--accent-color)', color: '#fff', borderColor: 'var(--accent-color)' }}>
+            {downloading ? 'Скачивание…' : request.downloadLabel || 'Скачать PDF'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -636,12 +728,11 @@ function ExpandedCell({ colSpan, children }: { colSpan: number; children: any })
 }
 
 // Заказы витрины (продажи CRM) с раскрывающимся составом и документами.
-function OrdersTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, onState }: CommonTabProps) {
+function OrdersTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, onState, onPreview }: CommonTabProps) {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [actionBusy, setActionBusy] = useState('');
   const load = async () => {
     setLoading(true); setErr('');
     try { const s: any = await api.sales.list(); setItems(Array.isArray(s) ? s : s?.items || []); }
@@ -658,12 +749,6 @@ function OrdersTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, 
     : { key: s.contact?.name || s.contactName || 'Без контрагента', label: s.contact?.name || s.contactName || 'Без контрагента' },
   (s) => s.createdAt, (s) => Number(s.total ?? docSum(s.items)) || 0);
   useEffect(() => { onState({ loading, total: filtered.length }); }, [loading, filtered.length, onState]);
-  const runDocument = async (key: string, action: () => Promise<any>) => {
-    setActionBusy(key); setErr('');
-    try { await action(); }
-    catch (e: any) { setErr(e.message || 'Не удалось сформировать документ'); }
-    finally { setActionBusy(''); }
-  };
   return (
     <TabShell title="Заказы CRM" meta={clientListMeta(loading, filtered.length, pageOffset, pageSize)}>
       {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
@@ -695,10 +780,27 @@ function OrdersTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, 
                         <div style={detailCardStyle}>
                           <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:invoice`, () => api.sales.downloadPdf(s.id, displayNumber))}>{actionBusy === `${s.id}:invoice` ? 'Накладная…' : 'Накладная'}</button>
-                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:akt`, () => api.sales.aktPdf(s.id, displayNumber))}>АВР</button>
-                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:upd`, () => api.sales.updPdf(s.id, displayNumber))}>УПД</button>
-                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${s.id}:pko`, () => api.sales.pkoPdf(s.id, displayNumber))}>ПКО</button>
+                            <button style={docBtn} onClick={() => onPreview({
+                              title: `Накладная № ${displayNumber}`,
+                              load: () => api.sales.previewPdf(s.id, 'pdf'),
+                              download: () => api.sales.downloadPdf(s.id, displayNumber),
+                            })}>Накладная</button>
+                            <button style={docBtn} onClick={() => onPreview({
+                              title: `АВР № ${displayNumber}`,
+                              load: () => api.sales.previewPdf(s.id, 'akt.pdf'),
+                              download: () => api.sales.aktPdf(s.id, displayNumber),
+                            })}>АВР</button>
+                            <button style={docBtn} onClick={() => onPreview({
+                              title: `УПД № ${displayNumber}`,
+                              load: () => api.sales.previewPdf(s.id, 'upd.pdf'),
+                              download: () => api.sales.updXml(s.id),
+                              downloadLabel: 'Скачать XML',
+                            })}>УПД</button>
+                            <button style={docBtn} onClick={() => onPreview({
+                              title: `ПКО № ${displayNumber}`,
+                              load: () => api.sales.previewPdf(s.id, 'pko.pdf'),
+                              download: () => api.sales.pkoPdf(s.id, displayNumber),
+                            })}>ПКО</button>
                           </div>
                         </div>
                       </div>
@@ -715,12 +817,11 @@ function OrdersTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, 
 }
 
 // Резервы склада с раскрывающимся составом и документами.
-function ReservesTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, onState }: CommonTabProps) {
+function ReservesTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, onState, onPreview }: CommonTabProps) {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [actionBusy, setActionBusy] = useState('');
   const load = async () => {
     setLoading(true); setErr('');
     try { const r: any = await api.reservations.list(); setItems(Array.isArray(r) ? r : r?.items || []); }
@@ -737,12 +838,6 @@ function ReservesTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix
     : { key: r.contact?.name || r.contactName || 'Без контрагента', label: r.contact?.name || r.contactName || 'Без контрагента' },
   (r) => r.createdAt, (r) => Number(r.total ?? docSum(r.items)) || 0);
   useEffect(() => { onState({ loading, total: filtered.length }); }, [loading, filtered.length, onState]);
-  const runDocument = async (key: string, action: () => Promise<any>) => {
-    setActionBusy(key); setErr('');
-    try { await action(); }
-    catch (e: any) { setErr(e.message || 'Не удалось сформировать документ'); }
-    finally { setActionBusy(''); }
-  };
   return (
     <TabShell title="Резервы склада" meta={clientListMeta(loading, filtered.length, pageOffset, pageSize)}>
       {err && <div style={{ padding: '12px 14px', color: '#b91c1c', fontSize: 13 }}>{err}</div>}
@@ -774,9 +869,22 @@ function ReservesTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix
                         <div style={detailCardStyle}>
                           <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Документы</div>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:invoice`, () => api.reservations.downloadPdf(r.id, displayNumber))}>{actionBusy === `${r.id}:invoice` ? 'Счёт…' : 'Счёт'}</button>
-                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:akt`, () => api.reservations.aktPdf(r.id, displayNumber))}>АВР</button>
-                            <button disabled={!!actionBusy} style={docBtn} onClick={() => runDocument(`${r.id}:upd`, () => api.reservations.updPdf(r.id, displayNumber))}>УПД</button>
+                            <button style={docBtn} onClick={() => onPreview({
+                              title: `Счёт № ${displayNumber}`,
+                              load: () => api.reservations.previewPdf(r.id, 'pdf'),
+                              download: () => api.reservations.downloadPdf(r.id, displayNumber),
+                            })}>Счёт</button>
+                            <button style={docBtn} onClick={() => onPreview({
+                              title: `АВР № ${displayNumber}`,
+                              load: () => api.reservations.previewPdf(r.id, 'akt.pdf'),
+                              download: () => api.reservations.aktPdf(r.id, displayNumber),
+                            })}>АВР</button>
+                            <button style={docBtn} onClick={() => onPreview({
+                              title: `УПД № ${displayNumber}`,
+                              load: () => api.reservations.previewPdf(r.id, 'upd.pdf'),
+                              download: () => api.reservations.updXml(r.id),
+                              downloadLabel: 'Скачать XML',
+                            })}>УПД</button>
                           </div>
                         </div>
                       </div>

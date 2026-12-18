@@ -164,6 +164,9 @@ jobs:
           docker exec "$fe_container" sh -c "grep -R -q 'Резервы склада · состав и документы' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'Поиск по отправлению, заказу или товару' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'По контуру' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Загружаем предпросмотр' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Скачать XML' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Закрыть предпросмотр' /usr/share/nginx/html/assets"
 
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
           test -n "$admin_id"
@@ -178,12 +181,79 @@ jobs:
           curl -fsS -m 30 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/products/meta/inventory?dateFrom=$inventory_from&dateTo=$inventory_to" -o /tmp/documents-inventory.json
           python3 -c 'import json; d=json.load(open("/tmp/documents-inventory.json")); assert isinstance(d.get("items"), list) and "totals" in d; assert all("currentQty" in x and "incomeQty" in x and "outcomeQty" in x for x in d["items"]); print("Inventory API OK:", len(d["items"]), "rows")'
 
+          check_akt_and_upd() {
+            local entity="$1"
+            local document_id="$2"
+            local expected_number="$3"
+            local expected_date="$4"
+            echo "=== Documents: real $entity AVR, UPD preview and XML ==="
+            curl -fsS -m 45 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/$entity/$document_id/akt.pdf" -o "/tmp/documents-$entity-akt.pdf"
+            test "$(head -c 4 "/tmp/documents-$entity-akt.pdf")" = '%PDF'
+            docker cp "/tmp/documents-$entity-akt.pdf" "$be_container:/tmp/documents-akt.pdf"
+            docker exec -e EXPECTED_NUMBER="$expected_number" "$be_container" node -e "const fs=require('fs'); const parse=require('pdf-parse'); parse(fs.readFileSync('/tmp/documents-akt.pdf')).then(r=>{const t=r.text; if(r.numpages<1||!t.includes(process.env.EXPECTED_NUMBER)||!t.includes('Исполнитель')||!t.includes('Заказчик')||!t.includes('Сдал')||!t.includes('Принял')||t.includes('NaN'))throw new Error('AVR content mismatch'); console.log('Real AVR PDF OK: pages='+r.numpages+', parties, signatures and number');}).catch(e=>{console.error(e);process.exit(1)})"
+            docker exec "$be_container" rm -f /tmp/documents-akt.pdf
+
+            curl -fsS -m 45 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/$entity/$document_id/upd.pdf" -o "/tmp/documents-$entity-upd.pdf"
+            test "$(head -c 4 "/tmp/documents-$entity-upd.pdf")" = '%PDF'
+            curl -fsS -m 45 -D "/tmp/documents-$entity-upd.headers" -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/$entity/$document_id/upd.xml" -o "/tmp/documents-$entity-upd.xml"
+            grep -qi '^Content-Type: application/xml; charset=windows-1251' "/tmp/documents-$entity-upd.headers"
+            ENTITY="$entity" DOCUMENT_ID="$document_id" EXPECTED_NUMBER="$expected_number" EXPECTED_DATE="$expected_date" python3 - <<'PYUPD'
+          import os, re
+          from decimal import Decimal
+          from pathlib import Path
+          import json
+          import xml.etree.ElementTree as ET
+
+          entity = os.environ['ENTITY']
+          xml_path = Path(f'/tmp/documents-{entity}-upd.xml')
+          raw = xml_path.read_bytes()
+          text = raw.decode('cp1251')
+          root = ET.fromstring(raw)
+          headers = Path(f'/tmp/documents-{entity}-upd.headers').read_text()
+          match = re.search(r'filename="([^"]+\.xml)"', headers, re.I)
+          assert match, 'XML attachment filename missing'
+          file_name = match.group(1)
+          assert file_name.startswith('ON_NSCHFDOPPR_') and file_name.endswith('_0_0_0_0_0_00.xml')
+          assert root.tag == 'Файл' and root.get('ВерсФорм') == '5.03'
+          assert root.get('ИдФайл') == file_name[:-4]
+          document = root.find('Документ')
+          assert document is not None and document.get('КНД') == '1115131' and document.get('Функция') == 'ДОП'
+          invoice = document.find('СвСчФакт')
+          assert invoice is not None and invoice.get('НомерДок') == os.environ['EXPECTED_NUMBER'] and invoice.get('ДатаДок') == os.environ['EXPECTED_DATE']
+          assert document.find('СвСчФакт/СвПрод') is not None and document.find('СвСчФакт/СвПокуп') is not None
+          source = json.load(open(f'/tmp/documents-{entity}.json'))
+          order = next(x for x in source if str(x['id']) == os.environ['DOCUMENT_ID'])
+          source_items = order.get('items') or []
+          xml_items = document.findall('ТаблСчФакт/СведТов')
+          assert len(xml_items) == len(source_items) and xml_items, 'XML item count mismatch'
+          def item_sum(item):
+              if item.get('sum') is not None:
+                  return Decimal(str(item['sum']))
+              return Decimal(str(item.get('quantity', 0))) * Decimal(str(item.get('price', 0)))
+          expected_total = sum((item_sum(item) for item in source_items), Decimal('0'))
+          actual_total = sum((Decimal(item.get('СтТовУчНал')) for item in xml_items), Decimal('0'))
+          assert actual_total == expected_total, (actual_total, expected_total)
+          total = document.find('ТаблСчФакт/ВсегоОпл')
+          assert total is not None and Decimal(total.get('СтТовУчНалВсего')) == expected_total
+          for source_item, xml_item in zip(source_items, xml_items):
+              assert Decimal(xml_item.get('КолТов')) == Decimal(str(source_item.get('quantity', 0)))
+              assert Decimal(xml_item.get('СтТовУчНал')) == item_sum(source_item)
+              expected_kind = '3' if (source_item.get('product') or {}).get('kind') == 'service' else '1'
+              assert xml_item.find('ДопСведТов').get('ПрТовРаб') == expected_kind
+          assert 'NaN' not in text and 'undefined' not in text and 'null' not in text
+          print(f'Real {entity} UPD XML OK: 5.03, cp1251, filename, {len(xml_items)} items, total {expected_total}')
+          PYUPD
+            rm -f "/tmp/documents-$entity-akt.pdf" "/tmp/documents-$entity-upd.pdf" "/tmp/documents-$entity-upd.xml" "/tmp/documents-$entity-upd.headers"
+          }
+
           echo '=== Documents: real prefixed PKO PDF ==='
           read -r sale_id sale_number sale_created_at < <(python3 -c 'import json; d=json.load(open("/tmp/documents-sales.json")); print((str(d[0]["id"])+" "+str(d[0]["number"])+" "+str(d[0]["createdAt"])) if d else "")')
           if [ -n "$sale_id" ]; then
             curl -fsS -m 20 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/number-prefixes" -o /tmp/documents-prefixes.json
             expected_number=$(python3 -c 'import json; p=json.load(open("/tmp/documents-prefixes.json")); n=int("'"$sale_number"'"); print((p.get("salePrefix") or "WE-")+str(n).zfill(9))')
             expected_reference=$(SALE_CREATED_AT="$sale_created_at" EXPECTED_NUMBER="$expected_number" python3 -c 'import datetime,os; d=datetime.date.fromisoformat(os.environ["SALE_CREATED_AT"][:10]).strftime("%d.%m.%Y"); print("Заказ {} от {}".format(os.environ["EXPECTED_NUMBER"],d))')
+            expected_date=${expected_reference##* от }
+            check_akt_and_upd sales "$sale_id" "$expected_number" "$expected_date"
             curl -fsS -m 45 -D /tmp/documents-pko.headers -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/sales/$sale_id/pko.pdf" -o /tmp/documents-pko.pdf
             test "$(head -c 4 /tmp/documents-pko.pdf)" = '%PDF'
             grep -qi "filename=\"PKO-$expected_number.pdf\"" /tmp/documents-pko.headers
@@ -193,6 +263,23 @@ jobs:
             rm -f /tmp/documents-pko.pdf /tmp/documents-pko.headers /tmp/documents-prefixes.json
           else
             echo 'No sales on the platform; PKO API check skipped'
+          fi
+
+          read -r reserve_id reserve_number reserve_created_at < <(python3 -c 'import json; d=json.load(open("/tmp/documents-reserves.json")); print((str(d[0]["id"])+" "+str(d[0]["number"])+" "+str(d[0]["createdAt"])) if d else "")')
+          if [ -n "$reserve_id" ]; then
+            curl -fsS -m 20 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/number-prefixes" -o /tmp/documents-prefixes.json
+            reserve_display_number=$(python3 -c 'import json; p=json.load(open("/tmp/documents-prefixes.json")); n=int("'"$reserve_number"'"); print((p.get("reservePrefix") or "00We-")+str(n).zfill(6))')
+            reserve_date=$(RESERVE_CREATED_AT="$reserve_created_at" python3 -c 'import datetime,os; print(datetime.date.fromisoformat(os.environ["RESERVE_CREATED_AT"][:10]).strftime("%d.%m.%Y"))')
+            check_akt_and_upd reservations "$reserve_id" "$reserve_display_number" "$reserve_date"
+            echo '=== Documents: real reserve invoice PDF and payment purpose ==='
+            curl -fsS -m 45 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/reservations/$reserve_id/pdf" -o /tmp/documents-reserve-invoice.pdf
+            test "$(head -c 4 /tmp/documents-reserve-invoice.pdf)" = '%PDF'
+            docker cp /tmp/documents-reserve-invoice.pdf "$be_container":/tmp/documents-reserve-invoice.pdf
+            docker exec -e EXPECTED_NUMBER="$reserve_display_number" -e EXPECTED_DATE="$reserve_date" "$be_container" node -e "const fs=require('fs'); const parse=require('pdf-parse'); parse(fs.readFileSync('/tmp/documents-reserve-invoice.pdf')).then(r=>{const text=r.text.replace(/№/g,'No').replace(/\s+/g,' '); const expected=('Оплата заказа клиента №'+process.env.EXPECTED_NUMBER+' от '+process.env.EXPECTED_DATE).replace(/№/g,'No'); if(r.numpages!==1||!text.includes(expected)||!text.includes('Назначение платежа'))throw new Error('Invoice payment purpose mismatch'); console.log('Real reserve invoice PDF OK: one page, fitted payment purpose');}).catch(e=>{console.error(e);process.exit(1)})"
+            docker exec "$be_container" rm -f /tmp/documents-reserve-invoice.pdf
+            rm -f /tmp/documents-reserve-invoice.pdf /tmp/documents-prefixes.json
+          else
+            echo 'No reserves on the platform; reserve documents API check skipped'
           fi
           rm -f /tmp/documents-sales.json /tmp/documents-reserves.json /tmp/documents-inventory.json
 

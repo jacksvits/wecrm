@@ -259,11 +259,19 @@ export async function buildInvoicePdf(
   labTop(122, yBankEnd, 'КПП', X - 122);
   doc.font('reg').fontSize(9).fillColor('#111').text(v(req?.fullName) || '—', L + 2, yInnEnd + 2.5, { width: X - L - 4, lineGap: 0 });
   labTop(L, yInnEnd + 10.5, 'Получатель');
-  doc.font('reg').fontSize(9.5).fillColor('#111').text(
-    `Оплата заказа клиента №${number} от ${dateShort(billDate)}`,
+  const paymentPurpose = `Оплата заказа клиента №${number} от ${dateShort(billDate)}`;
+  const paymentPurposeWidth = X - L - 4;
+  let paymentPurposeSize = 8;
+  doc.font('reg').fontSize(paymentPurposeSize);
+  while (paymentPurposeSize > 5 && doc.widthOfString(paymentPurpose) > paymentPurposeWidth) {
+    paymentPurposeSize -= 0.25;
+    doc.fontSize(paymentPurposeSize);
+  }
+  doc.font('reg').fillColor('#111').text(
+    paymentPurpose,
     L + 2,
     yPolEnd + 2,
-    { width: X - L - 4, lineGap: 0 },
+    { width: paymentPurposeWidth, height: 9, lineGap: 0 },
   );
   labTop(L, yPolEnd + 12, 'Назначение платежа');
 
