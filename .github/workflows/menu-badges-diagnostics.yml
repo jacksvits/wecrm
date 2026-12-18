@@ -36,7 +36,7 @@ jobs:
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' AND u.email NOT LIKE '%@wecrm.local' ORDER BY u.\"createdAt\" ASC LIMIT 1")
           token=$(docker exec "$backend" node -e "console.log(require('jsonwebtoken').sign({id:process.argv[1]},process.env.JWT_SECRET,{expiresIn:'20m'}))" "$admin_id")
           recipients=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT COUNT(*) FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' OR r.can_see_all_support_tickets=true")
-          push_state=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.push_enabled::text || ':' || u.notify_chat::text || ':' || (SELECT COUNT(*) FROM push_subscriptions ps WHERE ps.user_id=u.id) FROM users u WHERE u.id='$admin_id'")
+          push_state=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.push_enabled::text || ':' || u.notify_chat::text || ':' || (SELECT COUNT(*) FROM push_subscriptions ps WHERE ps."userId"=u.id) FROM users u WHERE u.id='$admin_id'")
           node -e 'const a=JSON.parse(process.argv[1]); console.log(JSON.stringify({id:a[0],token:a[1],recipients:Number(a[2]),pushState:a[3]}))' "$(printf '%s\n' "$admin_id" "$token" "$recipients" "$push_state" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(JSON.stringify(s.trim().split(/\\n/))))")"
           REMOTE
           )
