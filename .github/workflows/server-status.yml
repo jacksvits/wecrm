@@ -16,7 +16,9 @@ jobs:
           sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           cd /home/crm/wecrm
           echo '=== deploy processes ==='
-          ps aux | grep -E '[d]eploy.sh|[d]ocker.*build|[a]pt-get|[n]pm (ci|install)' || true
+          ps aux | grep -E '[d]eploy.sh|[d]ocker.*build|[a]pt-get|[n]pm (ci|install)|[p]risma|[n]ode.*/prisma' || true
+          echo '=== prepared Prisma engines ==='
+          ls -lh backend/prisma/engines/*/ 2>/dev/null || true
           echo '=== active pair / HEAD ==='
           cat .active-pair 2>/dev/null || true
           git log -1 --oneline
