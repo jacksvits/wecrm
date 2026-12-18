@@ -2,15 +2,15 @@
 -- PostgreSQL database dump
 --
 
-\restrict ZlJDvdDBLYg7XpNV0kDSACY7UnhYCeEZbm88c8CrW9EDr4EYs4WMOwTWhj8PWxB
+\restrict ZtVdXIVebVzfbeKQalgNkQKhMXWpYryTfzFfRHJGi9RLfgBET3vxfTeKIQwBvYh
 
--- Dumped from database version 16.15
--- Dumped by pg_dump version 16.15
+-- Dumped from database version 15.20 (Debian 15.20-0+deb12u1)
+-- Dumped by pg_dump version 15.20 (Debian 15.20-0+deb12u1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
-SET client_encoding = 'UTF8';
+SET client_encoding = 'SQL_ASCII';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
 SET check_function_bodies = false;
@@ -132,6 +132,17 @@ CREATE TABLE public.ad_blocks (
 
 
 --
+-- Name: assembly_expense_types; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assembly_expense_types (
+    id text NOT NULL,
+    name text NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: assembly_operations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -149,7 +160,9 @@ CREATE TABLE public.assembly_operations (
     user_id text,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     warehouse_to_id text DEFAULT ''::text NOT NULL,
-    warehouse_to_name text DEFAULT ''::text NOT NULL
+    warehouse_to_name text DEFAULT ''::text NOT NULL,
+    pricing_mode text DEFAULT 'quantity'::text NOT NULL,
+    expenses jsonb DEFAULT '[]'::jsonb NOT NULL
 );
 
 
@@ -242,7 +255,10 @@ CREATE TABLE public.avito_settings (
     feed_token text,
     user_access_token text,
     user_refresh_token text,
-    user_token_expires_at timestamp(3) without time zone
+    user_token_expires_at timestamp(3) without time zone,
+    feed_category text,
+    feed_city text,
+    feed_goods_type text
 );
 
 
@@ -301,7 +317,7 @@ CREATE TABLE public.branding (
     login_subtitle text,
     product_default_image_path text,
     product_card_style text,
-    timezone text DEFAULT 'UTC'::text NOT NULL
+    timezone text DEFAULT 'Europe/Moscow'::text NOT NULL
 );
 
 
@@ -333,6 +349,21 @@ CREATE TABLE public.call_conferences (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     started_at timestamp(3) without time zone,
     ended_at timestamp(3) without time zone
+);
+
+
+--
+-- Name: call_transcriptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.call_transcriptions (
+    id text NOT NULL,
+    call_id text NOT NULL,
+    text text NOT NULL,
+    highlights jsonb,
+    model text DEFAULT 'faster-whisper-small'::text NOT NULL,
+    duration_ms integer DEFAULT 0 NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -397,14 +428,14 @@ CREATE TABLE public.cdek_settings (
     account text DEFAULT ''::text NOT NULL,
     secure_password text DEFAULT ''::text NOT NULL,
     access_token text DEFAULT ''::text NOT NULL,
-    token_expires_at timestamp with time zone,
+    token_expires_at timestamp(3) without time zone,
     webhook_token text DEFAULT ''::text NOT NULL,
     sender_city_code integer,
     sender_company text DEFAULT ''::text NOT NULL,
     sender_name text DEFAULT ''::text NOT NULL,
     sender_phone text DEFAULT ''::text NOT NULL,
     sender_address text DEFAULT ''::text NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp(3) without time zone NOT NULL
 );
 
 
@@ -440,12 +471,12 @@ CREATE TABLE public.cdek_shipments (
     comment text DEFAULT ''::text NOT NULL,
     status_code text,
     status_name text,
-    status_at timestamp with time zone,
+    status_at timestamp(3) without time zone,
     status_history text,
     request_state text,
     last_error text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp(3) without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
 );
 
 
@@ -596,7 +627,7 @@ CREATE TABLE public.client_devices (
     first_seen_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     last_seen_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp(3) without time zone NOT NULL
 );
 
 
@@ -726,7 +757,7 @@ CREATE TABLE public.dashboard_metric_settings (
     sort_order integer DEFAULT 0 NOT NULL,
     visible boolean DEFAULT true NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL
+    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -1008,8 +1039,8 @@ CREATE TABLE public.header_menu_links (
     url text NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
-    created_at timestamp without time zone DEFAULT now() NOT NULL,
-    updated_at timestamp without time zone DEFAULT now() NOT NULL
+    created_at timestamp(3) without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp(3) without time zone DEFAULT now() NOT NULL
 );
 
 
@@ -1060,7 +1091,7 @@ CREATE TABLE public.hikvision_plugin_settings (
     password text DEFAULT ''::text NOT NULL,
     api_base_url text DEFAULT 'https://api.hik-connect.com'::text NOT NULL,
     is_active boolean DEFAULT false NOT NULL,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     validate_code text DEFAULT ''::text NOT NULL
 );
 
@@ -1269,10 +1300,11 @@ CREATE TABLE public.news_categories (
 CREATE TABLE public.news_comments (
     id text NOT NULL,
     news_id text NOT NULL,
-    author_id text NOT NULL,
+    author_id text,
     content text NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL
+    updated_at timestamp(3) without time zone NOT NULL,
+    author_name text DEFAULT ''::text NOT NULL
 );
 
 
@@ -1387,31 +1419,11 @@ CREATE TABLE public.notifications (
 --
 
 CREATE TABLE public.number_prefix_settings (
-    id integer NOT NULL,
+    id integer DEFAULT 1 NOT NULL,
     reserve_prefix text DEFAULT ''::text NOT NULL,
     sale_prefix text DEFAULT ''::text NOT NULL,
     updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
-
-
---
--- Name: number_prefix_settings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.number_prefix_settings_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: number_prefix_settings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.number_prefix_settings_id_seq OWNED BY public.number_prefix_settings.id;
 
 
 --
@@ -1430,16 +1442,6 @@ CREATE TABLE public.onec_plugin_settings (
     updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     entity_sync jsonb,
     kind_folder text DEFAULT ''::text NOT NULL
-);
-
-
---
--- Name: onec_sync_lock; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.onec_sync_lock (
-    id integer NOT NULL,
-    started_at timestamp with time zone NOT NULL
 );
 
 
@@ -1467,6 +1469,18 @@ CREATE TABLE public.organization_requisites (
     "directorPosition" text DEFAULT ''::text NOT NULL,
     phone text DEFAULT ''::text NOT NULL,
     "stampPath" text DEFAULT ''::text NOT NULL
+);
+
+
+--
+-- Name: ozon_posting_stock; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ozon_posting_stock (
+    id text NOT NULL,
+    posting_number text NOT NULL,
+    action text NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -1522,15 +1536,18 @@ CREATE TABLE public.price_types (
     sort_order integer DEFAULT 0 NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    for_vitrine boolean DEFAULT false NOT NULL,
-    for_vk boolean DEFAULT false NOT NULL,
     is_retail boolean DEFAULT false NOT NULL,
     for_cashless boolean DEFAULT false NOT NULL,
     for_ozon boolean DEFAULT false NOT NULL,
     for_wb boolean DEFAULT false NOT NULL,
     division text DEFAULT 'sale'::text NOT NULL,
     for_avito boolean DEFAULT false NOT NULL,
-    for_drom boolean DEFAULT false NOT NULL
+    for_drom boolean DEFAULT false NOT NULL,
+    kind text DEFAULT 'fixed'::text NOT NULL,
+    base_price_type_id text,
+    markup_percent numeric(65,30),
+    round_enabled boolean DEFAULT false NOT NULL,
+    round_to numeric(65,30) DEFAULT 100 NOT NULL
 );
 
 
@@ -1541,21 +1558,6 @@ CREATE TABLE public.price_types (
 CREATE TABLE public.product_analog_groups (
     id text NOT NULL,
     stock_product_id text NOT NULL
-);
-
-
---
--- Name: variant_groups; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.variant_groups (
-    id text NOT NULL,
-    name text,
-    key_field text NOT NULL,
-    key_fields text,
-    main_product_id text,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL
 );
 
 
@@ -1601,8 +1603,7 @@ CREATE TABLE public.product_prices (
     price_type_id text NOT NULL,
     price double precision DEFAULT 0 NOT NULL,
     currency text DEFAULT 'RUB'::text NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL,
-    price_from boolean DEFAULT false NOT NULL
+    updated_at timestamp(3) without time zone NOT NULL
 );
 
 
@@ -1618,7 +1619,7 @@ CREATE TABLE public.product_subscriptions (
     user_id text,
     price numeric(65,30) DEFAULT 0 NOT NULL,
     period text DEFAULT 'month'::text NOT NULL,
-    status text DEFAULT 'new'::text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
     comment text DEFAULT ''::text NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL,
@@ -1672,7 +1673,7 @@ CREATE TABLE public.products (
     crm_renew_months integer,
     sync_to_wb boolean DEFAULT false NOT NULL,
     wb_product_id bigint,
-    wb_synced_at timestamp with time zone,
+    wb_synced_at timestamp(3) without time zone,
     source text DEFAULT 'system'::text NOT NULL,
     pay_link_year text,
     division text DEFAULT 'sale'::text NOT NULL,
@@ -1735,7 +1736,7 @@ CREATE TABLE public.promo_blocks (
     sort_order integer DEFAULT 0 NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL,
     button_style text DEFAULT 'blue'::text NOT NULL
 );
 
@@ -1838,8 +1839,7 @@ CREATE TABLE public.reminder_recipients (
     id text NOT NULL,
     reminder_id text NOT NULL,
     user_id text NOT NULL,
-    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    completed_at timestamp(3) without time zone
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -1936,7 +1936,8 @@ CREATE TABLE public.roles (
     can_edit_contact_accesses boolean DEFAULT false NOT NULL,
     can_delete_contact_accesses boolean DEFAULT false NOT NULL,
     is_employee boolean DEFAULT false NOT NULL,
-    is_default boolean DEFAULT false NOT NULL
+    is_default boolean DEFAULT false NOT NULL,
+    can_access_telegram_client boolean DEFAULT true NOT NULL
 );
 
 
@@ -1945,7 +1946,7 @@ CREATE TABLE public.roles (
 --
 
 CREATE TABLE public.rss_settings (
-    id integer NOT NULL,
+    id integer DEFAULT 1 NOT NULL,
     is_active boolean DEFAULT false NOT NULL,
     auto_sync boolean DEFAULT true NOT NULL,
     interval_minutes integer DEFAULT 15 NOT NULL,
@@ -1960,26 +1961,6 @@ CREATE TABLE public.rss_settings (
     last_google_news_sync_at timestamp(3) without time zone,
     last_google_news_sync_result text
 );
-
-
---
--- Name: rss_settings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.rss_settings_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: rss_settings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.rss_settings_id_seq OWNED BY public.rss_settings.id;
 
 
 --
@@ -2008,9 +1989,9 @@ CREATE TABLE public.sale_items (
     id text NOT NULL,
     "saleId" text NOT NULL,
     "productId" text NOT NULL,
-    quantity numeric(12,3) NOT NULL,
-    price numeric(12,2) NOT NULL,
-    sum numeric(12,2) NOT NULL
+    quantity numeric(65,30) NOT NULL,
+    price numeric(65,30) NOT NULL,
+    sum numeric(65,30) NOT NULL
 );
 
 
@@ -2025,13 +2006,13 @@ CREATE TABLE public.sales (
     "warehouseId" text,
     "userId" text,
     comment text,
-    total numeric(12,2) DEFAULT 0 NOT NULL,
+    total numeric(65,30) DEFAULT 0 NOT NULL,
     status text DEFAULT 'new'::text NOT NULL,
     "paymentMethod" text,
     "paymentId" text,
     "paidAt" timestamp(3) without time zone,
     "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    "updatedAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    "updatedAt" timestamp(3) without time zone NOT NULL
 );
 
 
@@ -2227,7 +2208,7 @@ CREATE TABLE public.tapo_plugin_settings (
     login text DEFAULT ''::text NOT NULL,
     password text DEFAULT ''::text NOT NULL,
     is_active boolean DEFAULT false NOT NULL,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     extra_cameras text DEFAULT '[]'::text NOT NULL
 );
 
@@ -2373,6 +2354,36 @@ CREATE SEQUENCE public.tasks_ticket_number_seq
 --
 
 ALTER SEQUENCE public.tasks_ticket_number_seq OWNED BY public.tasks.ticket_number;
+
+
+--
+-- Name: telegram_client_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.telegram_client_sessions (
+    id text NOT NULL,
+    user_id text NOT NULL,
+    session_string text NOT NULL,
+    phone text DEFAULT ''::text NOT NULL,
+    first_name text DEFAULT ''::text NOT NULL,
+    last_name text DEFAULT ''::text NOT NULL,
+    username text DEFAULT ''::text NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+--
+-- Name: telegram_client_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.telegram_client_settings (
+    id text NOT NULL,
+    api_id integer NOT NULL,
+    api_hash text NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
 
 
 --
@@ -2606,6 +2617,21 @@ CREATE TABLE public.users (
 
 
 --
+-- Name: variant_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.variant_groups (
+    id text NOT NULL,
+    name text,
+    key_field text NOT NULL,
+    key_fields text,
+    main_product_id text,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+--
 -- Name: vitrine_favorite_groups; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2691,13 +2717,13 @@ CREATE TABLE public.vk_market_settings (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL,
     auto_sync boolean DEFAULT true NOT NULL,
-    products_mode character varying(20) DEFAULT 'to_vk'::character varying NOT NULL,
-    prices_mode character varying(20) DEFAULT 'to_vk'::character varying NOT NULL,
-    stocks_mode character varying(20) DEFAULT 'to_vk'::character varying NOT NULL,
+    products_mode text DEFAULT 'to_vk'::character varying NOT NULL,
+    prices_mode text DEFAULT 'to_vk'::character varying NOT NULL,
+    stocks_mode text DEFAULT 'to_vk'::character varying NOT NULL,
     products_interval_minutes integer DEFAULT 60 NOT NULL,
     prices_interval_minutes integer DEFAULT 60 NOT NULL,
     stocks_interval_minutes integer DEFAULT 60 NOT NULL,
-    last_sync_at timestamp without time zone,
+    last_sync_at timestamp(3) without time zone,
     last_sync_result text
 );
 
@@ -2765,10 +2791,10 @@ CREATE TABLE public.wb_seller_settings (
     prices_interval_minutes integer DEFAULT 60 NOT NULL,
     stocks_interval_minutes integer DEFAULT 60 NOT NULL,
     stock_warehouse_id text,
-    last_sync_at timestamp with time zone,
+    last_sync_at timestamp(3) without time zone,
     last_sync_result text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp(3) without time zone DEFAULT now() NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
 );
 
 
@@ -2854,24 +2880,10 @@ ALTER TABLE ONLY public.menu_links ALTER COLUMN id SET DEFAULT nextval('public.m
 
 
 --
--- Name: number_prefix_settings id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.number_prefix_settings ALTER COLUMN id SET DEFAULT nextval('public.number_prefix_settings_id_seq'::regclass);
-
-
---
 -- Name: pskovline_plugin_accounts id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.pskovline_plugin_accounts ALTER COLUMN id SET DEFAULT nextval('public.pskovline_plugin_accounts_id_seq'::regclass);
-
-
---
--- Name: rss_settings id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.rss_settings ALTER COLUMN id SET DEFAULT nextval('public.rss_settings_id_seq'::regclass);
 
 
 --
@@ -2919,6 +2931,14 @@ ALTER TABLE ONLY public.activities
 
 ALTER TABLE ONLY public.ad_blocks
     ADD CONSTRAINT ad_blocks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: assembly_expense_types assembly_expense_types_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assembly_expense_types
+    ADD CONSTRAINT assembly_expense_types_pkey PRIMARY KEY (id);
 
 
 --
@@ -3007,6 +3027,14 @@ ALTER TABLE ONLY public.call_conference_participants
 
 ALTER TABLE ONLY public.call_conferences
     ADD CONSTRAINT call_conferences_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: call_transcriptions call_transcriptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_transcriptions
+    ADD CONSTRAINT call_transcriptions_pkey PRIMARY KEY (id);
 
 
 --
@@ -3506,19 +3534,19 @@ ALTER TABLE ONLY public.onec_plugin_settings
 
 
 --
--- Name: onec_sync_lock onec_sync_lock_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.onec_sync_lock
-    ADD CONSTRAINT onec_sync_lock_pkey PRIMARY KEY (id);
-
-
---
 -- Name: organization_requisites organization_requisites_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.organization_requisites
     ADD CONSTRAINT organization_requisites_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ozon_posting_stock ozon_posting_stock_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ozon_posting_stock
+    ADD CONSTRAINT ozon_posting_stock_pkey PRIMARY KEY (id);
 
 
 --
@@ -3922,6 +3950,22 @@ ALTER TABLE ONLY public.tasks
 
 
 --
+-- Name: telegram_client_sessions telegram_client_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.telegram_client_sessions
+    ADD CONSTRAINT telegram_client_sessions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: telegram_client_settings telegram_client_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.telegram_client_settings
+    ADD CONSTRAINT telegram_client_settings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: telegram_settings telegram_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4007,6 +4051,22 @@ ALTER TABLE ONLY public.tochka_plugin_settings
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: variant_groups variant_groups_main_product_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.variant_groups
+    ADD CONSTRAINT variant_groups_main_product_id_key UNIQUE (main_product_id);
+
+
+--
+-- Name: variant_groups variant_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.variant_groups
+    ADD CONSTRAINT variant_groups_pkey PRIMARY KEY (id);
 
 
 --
@@ -4135,6 +4195,13 @@ CREATE INDEX accounting_rules_sort_order_idx ON public.accounting_rules USING bt
 
 
 --
+-- Name: assembly_expense_types_name_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX assembly_expense_types_name_key ON public.assembly_expense_types USING btree (name);
+
+
+--
 -- Name: auth_events_created_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4146,13 +4213,6 @@ CREATE INDEX auth_events_created_at_idx ON public.auth_events USING btree (creat
 --
 
 CREATE INDEX auth_events_tenant_slug_created_at_idx ON public.auth_events USING btree (tenant_slug, created_at);
-
-
---
--- Name: avito_settings_client_id_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX avito_settings_client_id_key ON public.avito_settings USING btree (client_id);
 
 
 --
@@ -4195,6 +4255,13 @@ CREATE INDEX call_conference_participants_user_id_idx ON public.call_conference_
 --
 
 CREATE INDEX call_conferences_chat_id_created_at_idx ON public.call_conferences USING btree (chat_id, created_at);
+
+
+--
+-- Name: call_transcriptions_call_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX call_transcriptions_call_id_key ON public.call_transcriptions USING btree (call_id);
 
 
 --
@@ -4282,10 +4349,10 @@ CREATE INDEX chat_message_recipients_user_id_idx ON public.chat_message_recipien
 
 
 --
--- Name: chat_messages_chat_id_created_at_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: chat_messages_chat_id_createdAt_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX chat_messages_chat_id_created_at_idx ON public.chat_messages USING btree (chat_id, "createdAt");
+CREATE INDEX "chat_messages_chat_id_createdAt_idx" ON public.chat_messages USING btree (chat_id, "createdAt");
 
 
 --
@@ -4380,10 +4447,10 @@ CREATE UNIQUE INDEX comments_avito_message_id_key ON public.comments USING btree
 
 
 --
--- Name: comments_task_id_pinned_at_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: comments_taskId_pinned_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX comments_task_id_pinned_at_idx ON public.comments USING btree ("taskId", pinned_at);
+CREATE INDEX "comments_taskId_pinned_at_idx" ON public.comments USING btree ("taskId", pinned_at);
 
 
 --
@@ -4447,13 +4514,6 @@ CREATE UNIQUE INDEX contacts_user_id_key ON public.contacts USING btree (user_id
 --
 
 CREATE UNIQUE INDEX dashboard_metric_settings_user_id_metric_key_key ON public.dashboard_metric_settings USING btree (user_id, metric_key);
-
-
---
--- Name: deals_status_changed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX deals_status_changed_at_idx ON public.deals USING btree (status_changed_at);
 
 
 --
@@ -4674,10 +4734,10 @@ CREATE UNIQUE INDEX news_tags_slug_key ON public.news_tags USING btree (slug);
 
 
 --
--- Name: news_views_newsId_createdAt_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: news_views_news_id_createdAt_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX "news_views_newsId_createdAt_idx" ON public.news_views USING btree (news_id, "createdAt");
+CREATE INDEX "news_views_news_id_createdAt_idx" ON public.news_views USING btree (news_id, "createdAt");
 
 
 --
@@ -4706,6 +4766,13 @@ CREATE INDEX notifications_created_at_idx ON public.notifications USING btree (c
 --
 
 CREATE INDEX notifications_user_id_read_at_idx ON public.notifications USING btree (user_id, read_at);
+
+
+--
+-- Name: ozon_posting_stock_posting_number_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ozon_posting_stock_posting_number_key ON public.ozon_posting_stock USING btree (posting_number);
 
 
 --
@@ -4870,13 +4937,6 @@ CREATE UNIQUE INDEX project_users_user_id_project_id_key ON public.project_users
 
 
 --
--- Name: projects_status_changed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX projects_status_changed_at_idx ON public.projects USING btree (status_changed_at);
-
-
---
 -- Name: push_subscriptions_endpoint_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4895,13 +4955,6 @@ CREATE UNIQUE INDEX reminder_recipients_reminder_id_user_id_key ON public.remind
 --
 
 CREATE INDEX reminders_remind_at_idx ON public.reminders USING btree (remind_at);
-
-
---
--- Name: reminders_status_changed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX reminders_status_changed_at_idx ON public.reminders USING btree (status_changed_at);
 
 
 --
@@ -4933,45 +4986,10 @@ CREATE UNIQUE INDEX roles_name_key ON public.roles USING btree (name);
 
 
 --
--- Name: rss_sources_settings_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX rss_sources_settings_id_idx ON public.rss_sources USING btree (settings_id);
-
-
---
 -- Name: rss_sources_url_key; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX rss_sources_url_key ON public.rss_sources USING btree (url);
-
-
---
--- Name: sale_items_productId_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "sale_items_productId_idx" ON public.sale_items USING btree ("productId");
-
-
---
--- Name: sale_items_saleId_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "sale_items_saleId_idx" ON public.sale_items USING btree ("saleId");
-
-
---
--- Name: sales_contactId_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "sales_contactId_idx" ON public.sales USING btree ("contactId");
-
-
---
--- Name: sales_warehouseId_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX "sales_warehouseId_idx" ON public.sales USING btree ("warehouseId");
 
 
 --
@@ -5136,6 +5154,13 @@ CREATE INDEX "task_curators_userId_idx" ON public.task_curators USING btree ("us
 
 
 --
+-- Name: task_favorites_taskId_userId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "task_favorites_taskId_userId_idx" ON public.task_favorites USING btree ("taskId", "userId");
+
+
+--
 -- Name: task_favorites_taskId_userId_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5213,13 +5238,6 @@ CREATE INDEX "tasks_projectId_idx" ON public.tasks USING btree ("projectId");
 
 
 --
--- Name: tasks_status_changed_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX tasks_status_changed_at_idx ON public.tasks USING btree (status_changed_at);
-
-
---
 -- Name: tasks_status_dueDate_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5231,13 +5249,6 @@ CREATE INDEX "tasks_status_dueDate_idx" ON public.tasks USING btree (status, "du
 --
 
 CREATE INDEX tasks_status_idx ON public.tasks USING btree (status);
-
-
---
--- Name: tasks_support_owner_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX tasks_support_owner_id_idx ON public.tasks USING btree (support_owner_id);
 
 
 --
@@ -5262,6 +5273,13 @@ CREATE UNIQUE INDEX tasks_yandex_market_order_id_key ON public.tasks USING btree
 
 
 --
+-- Name: telegram_client_sessions_user_id_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX telegram_client_sessions_user_id_key ON public.telegram_client_sessions USING btree (user_id);
+
+
+--
 -- Name: telegram_user_chat_chat_id_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5283,31 +5301,10 @@ CREATE INDEX tenant_ticket_attachments_ticket_id_idx ON public.tenant_ticket_att
 
 
 --
--- Name: tenant_ticket_messages_ticket_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX tenant_ticket_messages_ticket_id_idx ON public.tenant_ticket_messages USING btree (ticket_id);
-
-
---
--- Name: tenant_tickets_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX tenant_tickets_status_idx ON public.tenant_tickets USING btree (status);
-
-
---
 -- Name: tenant_tickets_task_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX tenant_tickets_task_id_idx ON public.tenant_tickets USING btree (task_id);
-
-
---
--- Name: tenant_tickets_tenant_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX tenant_tickets_tenant_id_idx ON public.tenant_tickets USING btree (tenant_id);
 
 
 --
@@ -5378,13 +5375,6 @@ CREATE UNIQUE INDEX "vitrine_favorite_items_groupId_productId_key" ON public.vit
 --
 
 CREATE INDEX "vitrine_favorite_items_productId_idx" ON public.vitrine_favorite_items USING btree ("productId");
-
-
---
--- Name: vk_community_settings_group_id_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX vk_community_settings_group_id_idx ON public.vk_community_settings USING btree (group_id);
 
 
 --
@@ -5504,6 +5494,14 @@ ALTER TABLE ONLY public.call_conferences
 
 
 --
+-- Name: call_transcriptions call_transcriptions_call_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_transcriptions
+    ADD CONSTRAINT call_transcriptions_call_id_fkey FOREIGN KEY (call_id) REFERENCES public.calls(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: calls calls_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5517,6 +5515,22 @@ ALTER TABLE ONLY public.calls
 
 ALTER TABLE ONLY public.calls
     ADD CONSTRAINT calls_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.tasks(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: cdek_shipments cdek_shipments_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cdek_shipments
+    ADD CONSTRAINT cdek_shipments_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: cdek_shipments cdek_shipments_deal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cdek_shipments
+    ADD CONSTRAINT cdek_shipments_deal_id_fkey FOREIGN KEY (deal_id) REFERENCES public.deals(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -5613,6 +5627,22 @@ ALTER TABLE ONLY public.chat_reactions
 
 ALTER TABLE ONLY public.chat_reactions
     ADD CONSTRAINT chat_reactions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: chats chats_pinned_message_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chats
+    ADD CONSTRAINT chats_pinned_message_id_fkey FOREIGN KEY (pinned_message_id) REFERENCES public.chat_messages(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: client_devices client_devices_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.client_devices
+    ADD CONSTRAINT client_devices_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -5848,11 +5878,11 @@ ALTER TABLE ONLY public.news
 
 
 --
--- Name: news_views news_views_newsId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: news_views news_views_news_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.news_views
-    ADD CONSTRAINT "news_views_newsId_fkey" FOREIGN KEY (news_id) REFERENCES public.news(id) ON UPDATE CASCADE ON DELETE CASCADE;
+    ADD CONSTRAINT news_views_news_id_fkey FOREIGN KEY (news_id) REFERENCES public.news(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -5893,6 +5923,14 @@ ALTER TABLE ONLY public.price_history
 
 ALTER TABLE ONLY public.price_history
     ADD CONSTRAINT price_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: price_types price_types_base_price_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.price_types
+    ADD CONSTRAINT price_types_base_price_type_id_fkey FOREIGN KEY (base_price_type_id) REFERENCES public.price_types(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -5965,6 +6003,14 @@ ALTER TABLE ONLY public.products
 
 ALTER TABLE ONLY public.products
     ADD CONSTRAINT products_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.product_categories(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: products products_variant_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_variant_group_id_fkey FOREIGN KEY (variant_group_id) REFERENCES public.variant_groups(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -6085,6 +6131,46 @@ ALTER TABLE ONLY public.reservations
 
 ALTER TABLE ONLY public.rss_sources
     ADD CONSTRAINT rss_sources_settings_id_fkey FOREIGN KEY (settings_id) REFERENCES public.rss_settings(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: sale_items sale_items_productId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_items
+    ADD CONSTRAINT "sale_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES public.products(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_items sale_items_saleId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_items
+    ADD CONSTRAINT "sale_items_saleId_fkey" FOREIGN KEY ("saleId") REFERENCES public.sales(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: sales sales_contactId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT "sales_contactId_fkey" FOREIGN KEY ("contactId") REFERENCES public.contacts(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- Name: sales sales_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT "sales_userId_fkey" FOREIGN KEY ("userId") REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: sales sales_warehouseId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT "sales_warehouseId_fkey" FOREIGN KEY ("warehouseId") REFERENCES public.warehouses(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -6336,6 +6422,14 @@ ALTER TABLE ONLY public.tasks
 
 
 --
+-- Name: tasks tasks_support_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tasks
+    ADD CONSTRAINT tasks_support_owner_id_fkey FOREIGN KEY (support_owner_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: telegram_settings telegram_settings_default_creator_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6384,11 +6478,27 @@ ALTER TABLE ONLY public.tenant_ticket_attachments
 
 
 --
+-- Name: tenant_ticket_messages tenant_ticket_messages_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tenant_ticket_messages
+    ADD CONSTRAINT tenant_ticket_messages_ticket_id_fkey FOREIGN KEY (ticket_id) REFERENCES public.tenant_tickets(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: tochka_acquiring_payments tochka_acquiring_payments_sale_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.tochka_acquiring_payments
-    ADD CONSTRAINT tochka_acquiring_payments_sale_id_fkey FOREIGN KEY (sale_id) REFERENCES public.sales(id) ON UPDATE CASCADE ON DELETE CASCADE;
+    ADD CONSTRAINT tochka_acquiring_payments_sale_id_fkey FOREIGN KEY (sale_id) REFERENCES public.sales(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: tochka_acquiring_payments tochka_acquiring_payments_subscription_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tochka_acquiring_payments
+    ADD CONSTRAINT tochka_acquiring_payments_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES public.product_subscriptions(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -6397,6 +6507,14 @@ ALTER TABLE ONLY public.tochka_acquiring_payments
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT "users_roleId_fkey" FOREIGN KEY ("roleId") REFERENCES public.roles(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: variant_groups variant_groups_main_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.variant_groups
+    ADD CONSTRAINT variant_groups_main_product_id_fkey FOREIGN KEY (main_product_id) REFERENCES public.products(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -6454,420 +6572,280 @@ ALTER TABLE ONLY public.web_calls
 ALTER TABLE ONLY public.web_calls
     ADD CONSTRAINT web_calls_caller_id_fkey FOREIGN KEY (caller_id) REFERENCES public.users(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
-INSERT INTO public._prisma_migrations VALUES ('69455f48-e1c5-4a40-988f-b01644f57569', '579a0e61344ae93f3e3c3cde9a237364c008af57fc00550d48c381db680bf598', '2026-12-09 12:36:01.471660+00', '20261209153500_avito_feed_category_address', NULL, NULL, '2026-12-09 12:36:01.471660+00', 1);
--- Авито Автозагрузка: обязательные <Category> и <Address> в XML-фиде v3
-ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_category" TEXT;
-ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_city" TEXT;
-INSERT INTO public._prisma_migrations VALUES ('fc461196-f745-4ab4-90de-17f69bc29912', '3ec45d4739da867f832392afba98137940400f3a98be4b892e283071c22b876b', '2026-12-09 17:24:03.503650+00', '20261209202500_avito_feed_goods_type', NULL, NULL, '2026-12-09 17:24:03.503650+00', 1);
--- Авито Автозагрузка: GoodsType (вид товара) для товарных категорий фида
-ALTER TABLE "public"."avito_settings" ADD COLUMN "feed_goods_type" TEXT;
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ZlJDvdDBLYg7XpNV0kDSACY7UnhYCeEZbm88c8CrW9EDr4EYs4WMOwTWhj8PWxB
+\unrestrict ZtVdXIVebVzfbeKQalgNkQKhMXWpYryTfzFfRHJGi9RLfgBET3vxfTeKIQwBvYh
 
---
--- PostgreSQL database dump
---
 
-\restrict MBuL9glSbP6wRiUeLfTz9h4cNB8VB2Wbyk2OGyjchmnJc31tJdgeCe82S0r9D5F
-
--- Dumped from database version 16.15
--- Dumped by pg_dump version 16.15
-
-SET statement_timeout = 0;
-SET lock_timeout = 0;
-SET idle_in_transaction_session_timeout = 0;
-SET client_encoding = 'UTF8';
-SET standard_conforming_strings = on;
-SELECT pg_catalog.set_config('search_path', '', false);
-SET check_function_bodies = false;
-SET xmloption = content;
-SET client_min_messages = warning;
-SET row_security = off;
-
---
--- Data for Name: _prisma_migrations; Type: TABLE DATA; Schema: public; Owner: -
---
-
-INSERT INTO public._prisma_migrations VALUES ('43373dfb-9052-411c-a07f-3719ef503f38', '43e538a62ff509e4f764b41ca0172d0f9d76e51faaaed863bab5c7eb16c221c5', '2026-08-28 03:47:24.363278+00', '20260823224514_init', NULL, NULL, '2026-08-28 03:47:24.302112+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9b79c3f3-e6e5-44b5-b59c-8007d8ff0c7d', '6d7b01e72d66ab4337b1bee50c1c642d6a5d139a857a0bec021561758a23cfed', '2026-08-28 03:47:24.494802+00', '20260827110000_add_parent_id', NULL, NULL, '2026-08-28 03:47:24.488677+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('771b21f5-e945-4d0e-85b6-6fa47c9dae8b', 'c6b03e4d7af6f0d95ebb6cb6a53d402aedf763e1826ce0389e6c7dc87f030596', '2026-08-28 03:47:24.377162+00', '20260824000000_add_roles', NULL, NULL, '2026-08-28 03:47:24.363962+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f8d823fa-851d-408c-bb01-a6fb33487c02', '75b7a317b567d93902bbb064ad6d5c29a706f62c01dcc7a76fa4dfa2e71fc8c5', '2026-08-28 03:47:24.391682+00', '20260824150825_multi_assignee', NULL, NULL, '2026-08-28 03:47:24.377812+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b342c6f0-5e3d-4eeb-8619-d4faa34530bb', '7111e9ee5be440013341be7db6c23462007c0e35e5b8616388e35002061c7d43', '2026-08-29 10:03:47.356704+00', '20250829130000_add_pskovline_balance', NULL, NULL, '2026-08-29 10:03:47.33472+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a605ef2d-75dd-44e3-b97f-b5a200330efb', '7fcecefef0445e6221b9707736fdf9b933f073f8cc9d303eb967f4ecf1616fb1', '2026-08-28 03:47:24.410496+00', '20260824162843_push_notifications', NULL, NULL, '2026-08-28 03:47:24.392484+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('019d7fb7-3c2f-4231-9e26-e1ab580b381e', '892eb02357dfa10a8d4deb9929a301d3d595f0a6917a1aa403b9323cf5b9ecf5', '2026-08-28 03:47:24.498545+00', '20260827160000_add_role_pages', NULL, NULL, '2026-08-28 03:47:24.495506+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e4e6a872-db12-46c0-8511-e9ad7f4c6b13', '01bd3f5dc826fb6a72823fd2f21a28e9a878875efafb74345526afa39cd5ea95', '2026-08-28 03:47:24.415002+00', '20260824230000_add_email_fields', NULL, NULL, '2026-08-28 03:47:24.411136+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('2af7906e-5ce3-416d-9ed4-6eba7437a41d', 'b4b9013e9166e6333b4efe0950f9ab0f0110cc31fca31a4ba46470d00c339ec3', '2026-08-28 03:47:24.422035+00', '20260824235000_add_email_settings', NULL, NULL, '2026-08-28 03:47:24.415621+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('04972506-af10-44ca-b147-de829cbb5bbb', '5a7843b7d519e39228bef1e98ae1785800293afc159be43751c6fd10cfaa90cf', '2026-08-28 03:47:24.425816+00', '20260824240000_add_email_tls_options', NULL, NULL, '2026-08-28 03:47:24.422787+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('1fb92ed9-8599-453f-a7a4-2e37e3e74d56', '330755a7c53b2d5b8bfd007c4886b365c6da50004a8700ee16d9cacab0f7cd3a', '2026-08-28 03:47:24.514051+00', '20260827170000_add_notifications', NULL, NULL, '2026-08-28 03:47:24.499099+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e70d03d1-0c1b-49ff-8e56-699a753e8228', '436da7eceea50d6dfa9a1b3af022835a1244fd240c15f717692b62331525c371', '2026-08-28 03:47:24.428951+00', '20260824241000_add_require_tls', NULL, NULL, '2026-08-28 03:47:24.426454+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('0e5d7074-d89a-4b27-b6f5-a9cd1f0d2acb', '698f28d22c3e1c05c60a2bd55daa5b9bc690ddfeac75adb57a1333454b9dac04', '2026-08-28 03:47:24.44235+00', '20260825044300_add_chat_message', NULL, NULL, '2026-08-28 03:47:24.429588+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('232959db-9a9b-49c8-abb6-8ef5de0c923c', 'ea8ccf13bda918e2c4ad3f9d3d4236b6206d2e31d2825ec676d4b7547b52b39f', '2026-08-28 03:47:24.452122+00', '20260825060000_add_file_attachments', NULL, NULL, '2026-08-28 03:47:24.443002+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c30402ee-7d54-4553-8995-6d4c0b0cba52', '6e693f46bc0ba2827aedfdbb1edeb15ee3c5d13bd8e9bcafecd15b180b35f905', '2026-08-28 03:47:24.528082+00', '20260827180000_add_statuses', NULL, NULL, '2026-08-28 03:47:24.514911+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('61515a33-4450-49ac-a7fa-ea86d14a5db2', '9c15195a44f3d00de61433a0078eddc115bcf5f03154c809e990afa39c5f61e6', '2026-08-28 03:47:24.455508+00', '20260825070000_add_hide_completed_tasks', NULL, NULL, '2026-08-28 03:47:24.452762+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f3350ee7-cda8-4631-9ea1-c259504b086c', '279f8a2df02e31cd5c0610abd6e164e7d89682cdff221c752dd9f1788d477970', '2026-08-28 03:47:24.45833+00', '20260825080000_add_dark_theme', NULL, NULL, '2026-08-28 03:47:24.456066+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d8950265-a266-42a3-ab8c-cc453828ea20', '0d12901a907049f1bf75f876c20aabdc90b3f22c7418e3bd25c90de5583d75dc', '2026-08-28 03:47:24.487958+00', '20260826000000_add_telephony', NULL, NULL, '2026-08-28 03:47:24.458887+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('82ec6f54-d843-4bf0-b909-879feb68486f', '64ef5f52cb0deb10d3f9c1b85ce431de9cb5cb99b106f6bf5325839e1c8e7538', '2026-08-28 03:47:24.531687+00', '20260827190000_add_role_assignable', NULL, NULL, '2026-08-28 03:47:24.528679+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c9955674-9e5f-4a39-921c-e76f9517668b', '45e791942061fc8119a79872a72c4adb4c1c9d1e690850a3423bb753a453d911', '2026-08-28 05:05:45.910956+00', '20260828080000_add_user_fields', NULL, NULL, '2026-08-28 05:05:45.897097+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('cd8b071b-62db-4b07-a51d-62192ccf3a3b', 'manual_migration_20260828230000', '2026-08-28 19:55:04.357509+00', '20260828230000_add_chat_reactions_reply_recipient', '', NULL, '2026-08-28 19:55:04.357509+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('ba9e87ec-b2e1-4414-a51b-a618d62c3ed7', 'manual_migration_20260828240000', '2026-08-28 20:01:47.787233+00', '20260828240000_add_chat_message_recipients', '', NULL, '2026-08-28 20:01:47.787233+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d959113c-0023-4aaa-9877-9c8c93e39392', 'e758b36fdd3caa2a985e78dbd7458b303d3045ecba0ad5939dde31cfdb1f7fc5', '2026-08-28 22:15:08.921983+00', '20260829055849_add_news_system', NULL, NULL, '2026-08-28 22:15:08.829818+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('fff5ab4f-32dc-49f9-bf40-72c15d952b25', '628aaf22d19a95e5369143245069fe06d0afc2d2451cfb4a0570c993a60c8f84', '2026-08-28 22:23:39.428887+00', '20260829062302_add_news_to_allowed_pages', NULL, NULL, '2026-08-28 22:23:39.414257+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('aa13bf6e-2df1-4e8f-bdf2-17bee3fd86b7', '587c9548ba5a5f2dbd9d257606a62afba85afe7a05ca0f49fa7ed1d484cb7397', '2026-08-29 10:33:18.785228+00', '20250829132200_add_pskovline_settings', '', NULL, '2026-08-29 10:33:18.785228+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('9ef9faa7-6579-4d1c-8dc4-767f6d69987f', '23fee488728b3e9bf81d5b08c3476b79713ac77bcb7587e60808798b623bbb2d', '2026-08-29 11:07:34.614522+00', '20250829140000_add_pskovline_account2', NULL, NULL, '2026-08-29 11:07:34.607966+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4085aca9-40ac-4b8c-96f8-34620b67fef2', '840a6935c10bd35ce17288b58ec0cd3232d498a74cf590788ad686b1b06fa142', '2026-08-30 08:01:48.393527+00', '20260830072100_add_camera_settings', '', NULL, '2026-08-30 08:01:48.393527+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('448d69d9-efeb-4708-9c44-538066a10717', '', '2026-08-30 08:07:52.868363+00', '20260830110000_add_task_history', '', NULL, '2026-08-30 08:07:52.868363+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e7d1b9e6-459d-4c8e-a34a-8d2a1199746a', 'a2a214676389d2e838aad867d990cad20a2134a4ae17d4f1e116f7e5c80a386b', '2026-08-30 20:23:59.343708+00', '20260830230500_add_can_be_curator', NULL, NULL, '2026-08-30 20:23:59.334066+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d6cef722-daea-4a33-8305-57a963564245', 'fbd68687a10b48471e98f1e13c02ccd4677bbf0d6590102c3ac8dd51a3f0bc28', '2026-08-30 17:50:56.629957+00', '20260830143200_add_status_is_active', NULL, NULL, '2026-08-30 17:50:56.622205+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5f8fc922-9c21-448a-ad6a-38543ab77b6a', '', '2026-08-30 18:55:56.141466+00', '20260830215000_fix_task_curator', '', NULL, '2026-08-30 18:55:56.141466+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('ebcc6a22-98b9-46ea-8701-66c177f184f7', 'af4c4b08f7cae5decc195f5f7b47aa80612257960595cdfbffff0e57b8b9b53a', '2026-08-30 20:23:57.739049+00', '20260830210000_add_task_curator', '', NULL, '2026-08-30 20:23:57.739049+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('feb9060a-b1aa-4ad3-b8fb-d9cfeca756fa', 'fefc9a3714b69af4e190bfd60226456a2dc26f8eb0b81a7d8a99269e937f9fae', '2026-09-11 03:11:11.087941+00', '20260911_add_tochka_interval', NULL, NULL, '2026-09-11 03:11:11.077853+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('941463c0-7ab6-4dc4-b2ba-f334a728d324', '42f8fc283457bf8cc9fe9bce7d0a3ebda0f5325e3e7f1ca3a3e3aadd8dc95e80', '2026-09-01 13:46:17.647864+00', '20250831_add_task_finances', NULL, NULL, '2026-09-01 13:46:17.640883+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('1bff56f4-9ac3-471d-8988-d54d6503026e', 'fff3780f37bb317a6221e523176145f91c44271036b92e3f2d7a6d6045d1fcd4', '2026-09-13 06:53:42.03954+00', '20260913010000_add_dark_logo_accent_color', NULL, NULL, '2026-09-13 06:53:42.03492+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('fdf5d1ae-bfa4-48cb-8d51-9e34a899dbbb', 'f0e16170ed330f94f6e0184977c5de5603f56e084e485dc2377afb6ef3ca0c9e', '2026-09-13 09:03:52.395067+00', '20260913_add_onec_plugin', NULL, NULL, '2026-09-13 09:03:52.379813+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('2cedc9ec-b8b4-4c6e-93cf-258c4832860a', '218b2108febed948fd21ea6bb56077c0f781c4a45b08e6382a738bfb512a9cc6', '2026-09-13 20:01:34.614026+00', '20260913_add_onec_entity_sync', NULL, NULL, '2026-09-13 20:01:34.608955+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('ed270a03-eba6-4168-a517-9c22e40c3525', 'caf7923092af57522cce52b5aaa30f5b8144c7e1c0789bd019e76d1cc90fa487', '2026-09-13 21:23:11.929457+00', '20260914000000_product_categories', NULL, NULL, '2026-09-13 21:23:11.911045+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7b7ef876-182d-4faa-aafd-16b63cd384a4', '4f2bbd7fcbfc3c169ef46af0715ffe65f17d8367635e21d21cb30b0a0eb08070', '2026-09-14 05:25:37.827151+00', '20260914_add_email_filters', NULL, NULL, '2026-09-14 05:25:37.804899+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a380bb1f-6992-4da8-8ee4-2c225a2db45c', '3bc67167fb7c3e0e5714d93f3a8564bcc00a5cfcd43de6102939219cf50b60ca', '2026-09-14 08:03:11.499239+00', '20260914_add_show_finances_tab_to_roles', NULL, NULL, '2026-09-14 08:03:11.493345+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('cb62a7ab-2daf-4dbd-bf40-3386d3e1cdb3', '1d258b4315e42a1f3e975fbb75460d0a269697811c4fb5bf0358a21baeb06097', '2026-09-14 09:54:33.477557+00', '20260914_add_task_status_permissions_to_roles', NULL, NULL, '2026-09-14 09:54:33.47127+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('58b967f5-416e-4ac8-b93e-70072a5ecf23', 'edc50c074e5dfc4322371aa9bb8362fe9208f579e0ff57084a9391bb218043de', '2026-09-14 10:59:40.909739+00', '20260914_add_pinned_to_home_news', NULL, NULL, '2026-09-14 10:59:40.903377+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c57f8f85-531f-4c1b-b2d3-a22997e4be1d', '73c2ab25301fb76aaf55560d33d3d8689b74cbb73a43ed2c627686975e84eea9', '2026-09-14 12:09:34.975531+00', '20260914_add_news_cover_branding', NULL, NULL, '2026-09-14 12:09:34.971536+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e2063ce7-20f2-40e1-9ec5-a230d24164d9', '9a924442913ecc9cd179977a131f2c9e2284ce1a8e687bee2be791fe3022cbb8', '2026-09-14 12:44:31.545946+00', '20260914_add_news_permissions_roles', NULL, NULL, '2026-09-14 12:44:31.540202+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3bcc90ec-6223-44ac-bc10-32c7451f5881', '0d4116dbdcb17c4b0698f1bfdb0172586655902b10e833aaea24c16944d2d37a', '2026-09-14 14:12:21.857012+00', '20260914_add_news_reactions_comments', NULL, NULL, '2026-09-14 14:12:21.831757+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('0e9a1010-3546-403d-ac46-8d90c8ea3bdb', '1e73f691952dd99221f214920bdd45c4e1a85e4d2cd9ea53d0826a5cd553028a', '2026-09-14 17:07:28.02219+00', '20260914_remove_ai_assistant', NULL, NULL, '2026-09-14 17:07:28.012643+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('aa5abc01-f2e3-4bde-8cb0-c75d87a754b1', 'b1de575b6da218f470a4fca3a829c6217c55cc65750a951edb8a23c91727bad8', '2026-09-15 06:27:05.683294+00', '20260915_add_web_calls', NULL, NULL, '2026-09-15 06:27:05.661879+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('06dccbc7-dda7-401d-841a-13d2035c2d9a', '05c85e9ccf8d783e067d9f995d2b17a0362202bfd87cffadb14f2fb55a4c3103', '2026-09-15 08:37:15.787341+00', '20260915_add_email_parse_rules', NULL, NULL, '2026-09-15 08:37:15.783258+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4ecc1f97-cc1a-47f4-866c-389f328b386f', '6a98411cb84c88769b193d227e29688ee28d2ce94f8a484c6fc4a2f65cc41dfd', '2026-09-15 10:26:34.053946+00', '20260915_add_email_filter_spam', NULL, NULL, '2026-09-15 10:26:34.048336+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f8936903-5563-44c4-bcf1-dde9bc49c432', '06dcd2aee44aa782a41f392c0b5f797585ac4407a579e23bb82da667ace8a1d0', '2026-09-15 10:44:48.504611+00', '20260915_add_role_can_handle_spam', NULL, NULL, '2026-09-15 10:44:48.498874+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('28179ae8-a374-4f61-847e-e5a8ed87cccb', '2ba435a5cc00ca5157e17def749712955490bedad1905b47f0338473e0be9a00', '2026-09-01 13:46:41.443975+00', '20250831_add_vk_comment', '', NULL, '2026-09-01 13:46:41.443975+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('44388ea6-a720-445f-9809-56f351f6b9b3', '0f5943e98192d6ce0d2781b1d5f8cb8ccfba9d996f0bf8b438a956f1b3959c80', '2026-09-01 13:47:10.938004+00', '20250831_add_vk_group', '', NULL, '2026-09-01 13:47:10.938004+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('3a17e09e-854d-4954-8606-e93f09857a5e', 'e5acb310cef2af41764115026ded46d889e0a1ef09d070682e14d512d5616dfd', '2026-09-01 13:47:46.238313+00', '20260901_add_notification_settings', '', NULL, '2026-09-01 13:47:46.238313+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('ba6045ea-8a43-43a2-9b71-54e5254cade2', 'e065ac1827d1d0ce745b0becb455c7e0f94f57f35aeb5e9138819f1cbfcfb303', '2026-09-01 13:47:49.33467+00', '20260901_add_ticket_number', NULL, NULL, '2026-09-01 13:47:49.284881+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('90cf4417-5931-411c-9959-342fbb815fd3', 'cbba941d9416672adf1fb1ab3ff32499455c7590e7da33fd5f74869f4849935a', '2026-09-01 17:34:32.882629+00', '20260901_add_is_internal', NULL, NULL, '2026-09-01 17:34:32.874212+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('bfb2f1e0-4be9-466c-b16c-8dcca3cf25af', '2a64a0ea8e4ab8e9517faf7ab973c7cbecef9566886eaa51213c2eccee493fbf', '2026-09-11 22:40:10.973006+00', '20260912012100_telegram_user_chat', NULL, NULL, '2026-09-11 22:40:10.94524+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('212d50d5-b9d1-4d90-9e49-50cac1967db9', 'b3e189758c2580dea0f22067d05d1820b6f5010ebe823b6a6791adbc156f3874', '2026-09-01 20:51:01.135361+00', '20260901_add_vk_callback_fields', NULL, NULL, '2026-09-01 20:51:01.120876+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c9b83224-85f5-4f06-b191-8a02b3de273f', 'aefb32bb85eb61cb108ea35f00d2f5207e0f35b215998378686d443542c31075', '2026-09-12 08:31:30.126032+00', '20260912120000_add_handler_settings', NULL, NULL, '2026-09-12 08:31:30.11107+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('bd222049-5c35-4244-8c9a-8a2f9bf589e0', '65e5c38afbe054d24b807b9678b9001a82a697f415eb9b0f1a4b4ee537bca04b', '2026-09-12 09:24:37.433202+00', '20260912130000_add_auto_reply', NULL, NULL, '2026-09-12 09:24:37.425631+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4863cb7e-0052-40d1-8522-fa2e455cc8d1', '94cb9360da2a65ce18aa6cecf1edf9ad71719999e7b5ee71d56f319a3fe09d57', '2026-09-12 11:38:46.988062+00', '20260912140000_add_auto_replier', NULL, NULL, '2026-09-12 11:38:46.969506+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e71cdbc3-501e-4ebe-a977-59bd0b1e85c0', 'b5ccaaeea097038dc5fc37d15aff941cff6fcc5ddb991cb6cfacadd0d8c340e4', '2026-09-12 14:12:39.443227+00', '20260912150000_add_vk_profile_url', NULL, NULL, '2026-09-12 14:12:39.438608+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a01b7b3c-3f2e-4f97-b6ca-7b7bf99fe38d', 'd7547c33529ac7693008f1aac05aea38ef39655f0058be62d7443f3efcdcbf09', '2026-09-02 13:02:20.293504+00', '20260902_121800_add_contact_max_fields', '', NULL, '2026-09-02 13:02:20.293504+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('73577e5e-1faf-4abe-b5d5-00a443c7c53a', '6c4e2bcadd92144c1879c261c6cbace71b04da382c2c85a858ab021900cba75b', '2026-09-03 09:13:10.068033+00', '20260902_160000_add_role_notifications', NULL, NULL, '2026-09-03 09:13:10.061451+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5161e80d-a792-4d12-a317-62a6227378b8', 'c28da3569520b01bf84e5fcb69b18a6a00c24ddbea04b058145c38ad0ce22b9f', '2026-09-08 18:32:38.596867+00', '20260907_add_path_to_file_tab_settings', NULL, NULL, '2026-09-08 18:32:38.59401+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('edb80c8e-e3cc-4e9f-9f88-ae00a5ce90cd', 'e27d1ea392368587f51c3c381738fdc2991db9e03d1876ed1c7648bf4cbd3b6c', '2026-09-03 09:13:10.09899+00', '20260903050000_novofon_full_integration', NULL, NULL, '2026-09-03 09:13:10.068594+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('adb918ed-43d0-4192-ab02-4e745df54127', '0879f6c7b4f5e3235c10a125946fe39e52f03898c11cbb66309ccc152286eab9', '2026-09-03 09:13:10.101761+00', '20260903_010000_add_is_locked', NULL, NULL, '2026-09-03 09:13:10.099552+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('0d8280ef-0901-42ac-9fc2-9237ad37118d', 'cc4f2669c58ed9cc43b5a55028c81f22a9dc91e91fe51fdffcce4b8416955a04', '2026-09-05 19:21:20.022937+00', '20250904235500_add_telegram', NULL, NULL, '2026-09-05 19:21:20.016298+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9ae3ec41-e4d1-4d64-a634-53c4777c569e', '699d2f9c5ebe660ed408b341ceb5315835bb788c151d530e8a803766e60dbada', '2026-09-08 18:32:38.623087+00', '20260908120000_add_reminders', NULL, NULL, '2026-09-08 18:32:38.597346+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('2b2f4792-7615-49d5-a1a1-323c432515ab', '8961fb3f58b2de2c6f88de5ac1e410662fe9a3181cfb7b7c5331b6f05ed10f7d', '2026-09-05 19:21:20.025955+00', '20250905_enable_push_default', NULL, NULL, '2026-09-05 19:21:20.023468+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c509aea4-97de-4cc7-992e-43611b19882b', '933903f2ee0e6bc7c8f5581eff8e18a86e9569c7fcb1066fa338653e2da65b76', '2026-09-06 11:41:22.320673+00', '20260905_add_contact_project_relation', NULL, NULL, '2026-09-06 11:41:22.306959+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('bb2024ed-d973-4e7e-88e1-8e4d439b8a6c', '', '2026-09-06 11:46:11.826749+00', '20260906_add_file_tab_settings', '', NULL, '2026-09-06 11:46:11.826749+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('550585df-226d-4fb6-aefe-aad24a5047cc', '5b9d38a5e642da78b3a9758339291b533cd09e254cb6ff1a35d73034c76e07ad', '2026-09-08 18:32:38.593521+00', '20250906_add_is_visible_to_contact_types', NULL, NULL, '2026-09-08 18:32:38.587738+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('cb442766-77f8-4c17-8a8b-4f71a6e0a9af', 'f648ead8414ec5eea5d150b697a9039591bcf69fb6e14a1cc6e656192bb739fc', '2026-09-09 06:37:07.221926+00', '20260909093000_shared_reminders', NULL, NULL, '2026-09-09 06:37:07.202849+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('466ee099-ae36-42b2-9a65-28ba3879fb41', 'ea10c20074a17ecfb20c5742e8985581875c653f62dc6cc386c2636dbfc8a74a', '2026-09-09 07:13:06.450476+00', '20260909101500_recipient_completed_at', NULL, NULL, '2026-09-09 07:13:06.446276+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('ee90ac12-0e84-4df8-8955-88acc24833f5', '86a4996891379230f61045c51b44ac2415a588f02d704a369da98df1034c3fb4', '2026-09-10 19:18:26.913359+00', '20260910_vk_market_token', NULL, NULL, '2026-09-10 19:18:26.90875+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('687ce2ab-9114-48ce-97cf-973ebbac4fb2', '2b0ebd34bb79f2d289d16e75a10abdb458a4f18d2e55557e52690dac75b0aaab', '2026-09-09 14:50:14.317614+00', '20260909180000_yandex_task_address', NULL, NULL, '2026-09-09 14:50:14.306204+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('83c1f02f-da7b-4d6d-9c1d-59642cb62e87', 'bc338045acbfaa64d3cc4b3da914e6f534f7e555d1adfcfd40c5ad9a3b9da9ae', '2026-09-10 18:26:28.045515+00', '20260910_add_products', NULL, NULL, '2026-09-10 18:26:27.977188+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e6931edc-5eda-4021-8b18-2b0d2834df2d', 'ca8111c015192099a34163d59deb2e56ba20bd65a61587c690fe3a8319c12107', '2026-09-10 18:45:40.620333+00', '20260910_product_images', NULL, NULL, '2026-09-10 18:45:40.603072+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('dc142fde-ca00-4908-8728-9420615a1b0f', '4a10ab0607d6a691c354b782888b5be6e72f2d4e47d564fc891dae0649d6aedd', '2026-09-10 21:08:28.082491+00', '20260910_sms_tasks', NULL, NULL, '2026-09-10 21:08:28.069802+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d7f5f419-3451-4d70-807e-2b793351d26c', 'f16fe9f045a962a2655078246adc19668af64d979d2fe8f1b8200efae2200197', '2026-09-10 19:02:32.397106+00', '20260910_vk_sync', NULL, NULL, '2026-09-10 19:02:32.389112+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('363c5f50-edf4-45a7-b648-a3e0e2458846', '35377385b7eca837ddf237d5f7929cfbb5587614bab1e261f6581cd064bbf557', '2026-09-10 20:11:32.78138+00', '20260910_vk_market_oauth', NULL, NULL, '2026-09-10 20:11:32.77639+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4556930c-ffee-498b-ad55-408f3861c359', '3b9db3d10edf984ed8a6388d24fb32729752168a8244f39153e84c54613d96f1', '2026-09-10 21:58:19.628144+00', '20260911_add_user_task_defaults', NULL, NULL, '2026-09-10 21:58:19.621852+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('64c278eb-6932-42fa-823f-4b8179b64413', '8ebf610f1626d845e827f808c1999fe47b71412f3e758caeb2039f2e2c94868d', '2026-09-11 00:05:24.766758+00', '20260911000000_add_branding', NULL, NULL, '2026-09-11 00:05:24.756419+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('cc26e607-77e9-4d21-960c-2bb9cd96c4a1', 'bc90286187e91638fd94fd32f06eda7450524c5a3dcb191f1d6bedf343a1d500', '2026-09-11 01:05:55.368529+00', '20260911_add_beget_settings', NULL, NULL, '2026-09-11 01:05:55.358156+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3683bcbc-694b-4538-9daa-580f3482d5b7', '4a2869b814e75e598e446e28b376831c29520c1dcf91802a7a7d19d00a816db2', '2026-09-11 01:23:22.565988+00', '20260911_add_beget_partner', NULL, NULL, '2026-09-11 01:23:22.560874+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8bed4cfa-b1f2-4da7-be41-f430c0c12a1a', '6a64b2ffc2db182ec2f9b7d77efe638ddf16c5b79fa987a371ec450f3f6e67f6', '2026-09-11 01:31:43.089448+00', '20260911_add_beget_update_time', NULL, NULL, '2026-09-11 01:31:43.084024+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e738fdea-f532-41e3-96df-ebd09144ce10', '595fdebedbe4ed9357fb761cfee5f88c6c60f8af51733c55a7c2022e2f42fa84', '2026-09-11 02:24:15.544221+00', '20260911_add_pskovline_plugin', NULL, NULL, '2026-09-11 02:24:15.530151+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('771f98ae-d676-4baa-8242-74b699897d42', '1becb4e78a6b5706f850e483f62ccd60444f1f0f274fa44558e4f218ba3a8677', '2026-09-15 12:14:23.874427+00', '20260915_add_splash_settings', NULL, NULL, '2026-09-15 12:14:23.868693+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('1cc81c99-5c8f-4326-8f99-94541e4cca12', 'e1d7864a7cc66535e9eb40fc9fa02fb26e38d32553939d472756314f3e7fb835', '2026-09-15 13:53:11.30524+00', '20260915_add_product_on_vitrine', NULL, NULL, '2026-09-15 13:53:11.299725+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f81aed9a-a54b-4cd7-a457-ab15b486122c', 'fc7f327e8ca9074a08a55449e98709974b8f709c2bcac727f2ae7cb9feb498df', '2026-10-01 11:51:58.298122+00', '20261001143000_contact_address', NULL, NULL, '2026-10-01 11:51:58.292243+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a59c60df-a2b4-4c0e-acc6-5eb4920a9564', '299353e2793faffe793fea9fa569222d5b2e7ded896b3d7bcfbde1f80a51f5d2', '2026-09-15 18:42:25.354119+00', '20260915_add_onec_kind_folder', NULL, NULL, '2026-09-15 18:42:25.348959+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('22615632-5921-4b38-b5c3-d047f849666a', 'ff5e2e36b0483ed0620960e8b46c34512affc369b6882f69908f7aa93deaacee', '2026-09-21 00:49:05.886028+00', '20260921_webrtc_widget', NULL, NULL, '2026-09-21 00:49:05.874953+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('eac17e88-cd84-41b0-970d-e622974a5878', '8685bf361229684cf08bbc036e0654b732cdbad32e7ebcf8ce0289f2978672e6', '2026-09-16 12:30:33.961778+00', '20260916152000_add_stock_access', NULL, NULL, '2026-09-16 12:30:33.956519+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e790b31d-8503-4206-985d-e1551b1712bf', '449d50921506e3b44ef7c36b6004d39202f1828fb3ea670522f79ba763ea7297', '2026-09-16 15:39:05.822772+00', '20260916174500_add_user_mobile_nav', NULL, NULL, '2026-09-16 15:39:05.817059+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('782e7d27-ac91-41b6-8a16-2e97c02160d1', 'c0e609033c6701bdeb592b1588caa2fee4925eaaa80c7e24765db46e2ba64b95', '2026-09-16 17:27:15.116602+00', '20260916195500_add_price_catalog_flags', NULL, NULL, '2026-09-16 17:27:15.110629+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('0317e312-6477-4e16-ac08-e81f282a29c7', 'aedd38ec66c2caae46c141229f7b3ccdf0d0f7a9d016b5ff373219f94b45953e', '2026-09-21 08:41:20.951688+00', '20260921_add_theme_setting', NULL, NULL, '2026-09-21 08:41:20.946216+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('2df1126f-2e4c-405a-8ae2-b92889900cb7', 'cfe703bbfcdca175224c408434f39c230475dbcf9966dcdf8aef9c268446b4db', '2026-09-16 20:20:19.691358+00', '20260916232000_add_contact_type_catalog_flags', NULL, NULL, '2026-09-16 20:20:19.684874+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('206a9f80-7477-4616-9b0a-5933ae741a73', '0f7aa4bd4a1bcb73123f32c2e6811943c0ba6a407448c1ffbf45353f1bb4dac8', '2026-09-17 17:43:02.350209+00', '20260917100000_vpn_settings', NULL, NULL, '2026-09-17 17:43:02.33792+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d262b975-c73a-4c76-a2ac-d62e2b48d24a', '451b3c219dee33184de6b1460b11dba858e8d3b7a63c4b48dcfdf1124732c51a', '2026-09-18 01:54:43.577499+00', '20260918_add_dashboard_metric_settings', NULL, NULL, '2026-09-18 01:54:43.562804+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('afec2dcb-73d7-4408-9ece-927d864eec80', 'c0973778af291772111394cb2df252c2019259f59937daaed946c748dbbcd05c', '2026-09-21 17:36:17.063344+00', '20260921_sales', NULL, NULL, '2026-09-21 17:36:17.056726+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('36e47e46-137b-4414-9851-532696a663a1', '9b959d89be597e2cd3ab3afa1f7b083ac69bf74ef224cb83c9822a560728465e', '2026-09-18 03:32:15.731429+00', '20260918_project_users', NULL, NULL, '2026-09-18 03:32:15.713547+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d51e990d-b860-4a7b-88f2-730ee2319a04', '2b2b823557b9b51afdc168a934915bbacb16a3e97216ac9990633148dfb3c898', '2026-09-18 03:47:04.555171+00', '20260918_role_can_access_projects', NULL, NULL, '2026-09-18 03:47:04.548552+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('6f3f8130-aaad-4127-a7ee-f828d3a15136', '6cd134a142161706c5831efd048667fb042a8f5f93aa5a101c317cfcde9a9e34', '2026-10-01 13:39:04.677326+00', '20261001163000_contact_telegram_username', NULL, NULL, '2026-10-01 13:39:04.671787+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f3ce2056-ce0f-406b-9475-00abeb95400c', '25fded8f3b1a7c3025e684f513d3a0398164adb7b318d775a369090e875edb68', '2026-09-19 18:45:11.511956+00', '20260920120000_add_diadoc_plugin', NULL, NULL, '2026-09-19 18:45:11.500581+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('09886882-aacc-4f56-8419-71138b63f4fb', 'aeebb5684a316157d287cefed2a4db96c4b45abb8f83fb56048d9cb6305bff9a', '2026-09-29 18:05:01.39645+00', '20260929_remove_contact_company', NULL, NULL, '2026-09-29 18:05:01.38757+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4191880c-cd46-4b6a-bd82-17ab0f360e7f', 'c057590a0c6a6a495fa099e6334b48837fcc64899d0daa7ad18d9f4280cac70c', '2026-09-19 19:35:12.866076+00', '20260920_accounting_module', NULL, NULL, '2026-09-19 19:35:12.816644+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('2f1a100e-d38f-438e-93d6-6c1d4f6bb8a0', '2334325cfbe3425bee282a440fe5539fa8f4bf1c6200c25fa3272f348d6594b8', '2026-09-20 07:48:51.475171+00', '20260920130000_add_dgis_plugin', NULL, NULL, '2026-09-20 07:48:51.463814+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('fcc1fc96-7508-456c-8d4c-a89f741e43f6', '82cb935aab10c380da57ff547fac5fd3a6d134909b7ac6eea0e0f5495e662ed7', '2026-09-29 18:33:25.242782+00', '20260929_ip_is_organization', NULL, NULL, '2026-09-29 18:33:25.235148+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8ac8d1c6-afd1-4618-b07e-80a29f4a430f', 'e8d965957b50c9f1ea1c3853e800d2ff2c53d82fcbb102b1f574905374303127', '2026-10-06 01:05:29.098622+00', '20261006100000_subscription_ends_at', NULL, NULL, '2026-10-06 01:05:29.091331+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('1872e4aa-0455-4408-8ec4-3462a8c40f54', '74a2d924d99c33c8338ace9d8bccd747520f5c7e4429a3b3e9d879d2cd839166', '2026-09-30 18:26:49.415715+00', '20260930213000_add_product_article', NULL, NULL, '2026-09-30 18:26:49.406388+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b3179a24-a358-4902-b504-b8fe02e98628', '13af2162903a15f9784570afac6160a5beb47457d989d1b101756c5c773942cf', '2026-10-01 19:53:45.564779+00', '20261001223500_legal_documents', NULL, NULL, '2026-10-01 19:53:45.551689+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('704dd4ed-88cf-43c7-a488-742efb20132a', '9c642ef4c6e090a9bee6df755411e1a52c785a2969749a653bb29d56ce5287c2', '2026-09-30 22:31:50.792029+00', '20261001013000_contact_accesses', NULL, NULL, '2026-09-30 22:31:50.776289+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('63049b47-578a-4cb5-83be-797d92d4a693', '645f3f6d6d681ce7bc166c5f109c31bd7aa0e4ba63846f15ee0fb0f60a090b48', '2026-10-01 06:00:52.715433+00', '20261001033000_contact_birth_date', NULL, NULL, '2026-10-01 06:00:52.709942+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('36b2ab4b-74c9-4029-b1b6-20e8cc587273', 'fc72ff694881beffc14de84c9214d1bb8cfeada23bd90a48bed4ff8ade5ae304', '2026-10-04 07:47:53.312799+00', '20261004074500_login_slides', NULL, NULL, '2026-10-04 07:47:53.293507+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('2413e47d-d868-48c4-9d11-3a75b1ee5ff7', '75fffb614e4e93acf7c084a9bbeada63a296209bfb074928bf61e2021366ac77', '2026-10-02 15:09:25.791684+00', '20261002150000_product_subscriptions', NULL, NULL, '2026-10-02 15:09:25.765009+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b36188b2-8ebf-41ca-92be-a610b34a1b25', '4be74e026e7569bd0c51ccab8c1337535a2e1bbf8f08bcb6c7bc7a2bcbfe0121', '2026-10-03 17:19:16.460537+00', '20261003195600_billing_price_flags', NULL, NULL, '2026-10-03 17:19:16.453293+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('27d1e6f5-d482-4c31-8092-bef3f784e9e3', '42d9b1a42c7f35b081be3ab078d3d4d858771a53e7e3e9a6b4dc0a49c17adbe2', '2026-10-04 08:07:32.401525+00', '20261004111500_login_brand_text', NULL, NULL, '2026-10-04 08:07:32.3938+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('6ba86450-eb43-4c42-b5ff-eb293ae7eecf', 'ba5a58fc1734bb321210730974fcddf197c0b8bcf0b5e2db1c8614f11bac0654', '2026-10-03 22:00:58.747264+00', '20261004004500_promo_block_button_style', NULL, NULL, '2026-10-03 22:00:58.740753+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b3a41546-7405-4e54-adec-b53628525fc8', 'ba66293619eb7d88877231f2626df74d3ad974551c26f059beb26514db20b259', '2026-10-06 09:04:44.207556+00', '20261006120000_subscription_renewal_payments', NULL, NULL, '2026-10-06 09:04:44.201727+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7c5916d2-8e44-44a2-a58e-549ef7084b56', '95aff7d0f8be26d1ee5c0964f8a1a692e6ef5fbaba794ef475b1bfab98ca07e0', '2026-10-05 09:12:42.97351+00', '20261005120000_add_tochka_acquiring', NULL, NULL, '2026-10-05 09:12:42.95135+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c6e21c3b-2c27-45fa-9d71-41cff21da13e', '76de27212139817d8d99cb47781f5f66415f8f302c03cbfaecd695a361924c22', '2026-10-06 08:14:42.180478+00', '20261006110000_subscription_statuses', NULL, NULL, '2026-10-06 08:14:42.174097+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('076a33ed-a282-46b4-b8d9-6b87d025ae8d', '05045aeadbe04e272c2e9ff02534c9f55f4fc00074ee80db9403eabe22dd63d8', '2026-10-06 15:23:18.068718+00', '20261006181000_add_user_stock_access', NULL, NULL, '2026-10-06 15:23:18.060094+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('283e7edd-ae39-4769-ae4b-08b7d597339a', '093e1b0c49dcbd7577312db4079ac8ada3215408f8f8c5afb6347702cf39bff3', '2026-10-07 14:09:16.985209+00', '20261007170000_product_tags', NULL, NULL, '2026-10-07 14:09:16.976142+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5406625a-fb8f-4c66-affb-692a0167124f', '4e895d02e2e5e7703a766fe9a7e4ac8d03859734e95b40407b4efc241c374b3c', '2026-10-07 18:23:53.874184+00', '20261007210000_ozon_seller', NULL, NULL, '2026-10-07 18:23:53.854242+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d709bf97-7658-4775-a0fd-b2b18bd77844', 'c42f7877b644daf552e1d162968ae7de1373e9d89a6b351f13c1d68f83701f95', '2026-10-07 18:41:02.554217+00', '20261007213000_ozon_default_type', NULL, NULL, '2026-10-07 18:41:02.549124+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('ee427dab-8180-4a7b-bd0e-7edc39a4b050', '626b96851ed118cb112b8b356e5e1872b12cffffd64878114da5bd5146875d3e', '2026-10-07 18:57:39.275832+00', '20261007214500_ozon_category_binding', NULL, NULL, '2026-10-07 18:57:39.269871+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('dbda0f32-55b7-43b0-ab06-d1e1a281603c', 'd3006fd7abc39a802e5ae4eff7d65d7a80ac52a99e202f32fec2275874bec0ba', '2026-10-07 19:23:58.255219+00', '20261007223000_ozon_product_id_bigint', NULL, NULL, '2026-10-07 19:23:58.224393+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('93c446c8-9ab3-43bb-bb22-a74f87a88623', 'f55a22e0a0825e32cecef7e374a6dbd49f8ac38eff67e10cbbb1c4d38f4af334', '2026-10-07 20:41:58.97025+00', '20261007233000_product_weight_dims', NULL, NULL, '2026-10-07 20:41:58.963422+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f5ef5ef8-8f48-448f-a84e-7a7d74e3ad18', 'bfd54b468f6f9b34ea3b42cce558a59f8e5818f9f7a15e893bfa03a9a1872457', '2026-10-11 16:47:14.680957+00', '20261011190000_crm_subscription_pages', NULL, NULL, '2026-10-11 16:47:14.675676+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3eb64c25-8df7-40bd-8798-08e10fa345ed', 'dff6d952eb5f13d0623b6f02e9cf21d96d00d4e62f802f939467ade3bf217b86', '2026-10-07 21:20:05.618822+00', '20261008001000_product_brand', NULL, NULL, '2026-10-07 21:20:05.613798+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7a890ea9-0eba-4068-b2a6-1e69f22c08dd', '13121bea85e076e53fda3bb9a8fd76ca186211e1c525e560afeec27b247b979e', '2026-10-07 22:15:31.912157+00', '20261008011000_product_tnved', NULL, NULL, '2026-10-07 22:15:31.906952+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('6e6cba46-f384-4cfd-87b6-656181a3c35c', 'daea88ee276c434ea1e29004aa54f858ac1cf8d49e21b44b54ad15a87bfd4b5b', '2026-10-07 22:55:47.456553+00', '20261008015000_product_units_g_mm', NULL, NULL, '2026-10-07 22:55:47.448386+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9b8e6486-9839-4994-a619-21139d89f4be', 'a7580b883265be58acc5f6ec5b85a6b3e79a49573b3792b97f85061bbedff1e8', '2026-10-11 17:44:31.788799+00', '20261011203000_tenant_pay_fields', NULL, NULL, '2026-10-11 17:44:31.782886+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c57701f7-3646-4d48-af01-eebd927be7ad', '3709d1d3ecc1d925d2cd0cf16b17d9ec636988f37d953b1ae8a0f5504977df90', '2026-10-09 11:37:46.032437+00', '20261009144000_vk_market_token_refresh', NULL, NULL, '2026-10-09 11:37:46.02527+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7da6bf07-aeb4-4bd2-9a92-4f17a3da7379', '73b52f0179ff75fc5ee2a221717c69d66ba466f75b7e712df1ae6e6813a2aca0', '2026-10-09 17:03:42.496252+00', '20261009200000_support_chat', NULL, NULL, '2026-10-09 17:03:42.482665+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('44633cc1-876c-443a-a832-798e2eb1ef68', 'a69ee992f54bf52dc79d31249a8cd835905ff8fc898265c54441569f25d0cb6e', '2026-10-09 19:21:19.172222+00', '20261009223000_support_tickets_visibility', NULL, NULL, '2026-10-09 19:21:19.165947+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('87ec5ee2-42ee-4abc-9327-c4063f00295d', '8a4d07f0700e87a330b6c2a2822f8f6674c6ba6b50d98a1b12c7e2b9a3013a50', '2026-10-11 19:31:55.421927+00', '20261011222000_crm_cameras', NULL, NULL, '2026-10-11 19:31:55.416144+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9a2d7a0f-9911-46be-b66f-c3285ad81a55', '9761b70bdda8d4bb64e6351fd0be14a6cb53db56d1e90f3488be9c76b14df488', '2026-10-09 21:51:37.228532+00', '20261010000000_add_seo_settings', NULL, NULL, '2026-10-09 21:51:37.216209+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('131bc505-24d7-4da7-9868-c50fb34c478b', '3d3f967e92fdf68c3af91ee56a7e903ae785440c38b1f3921acaaeb9bfce9cdb', '2026-10-10 16:26:00.295459+00', '20261010191500_add_product_default_image', NULL, NULL, '2026-10-10 16:26:00.290446+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('80a81aa3-a6f3-4478-b0ac-ae3bf0c74ee6', '174f143c40b8c4a28513c51f8a9b753810d2bbc8e2fcb201447ac1d74e8b33a1', '2026-10-14 08:30:01.746717+00', '20261014140000_product_crm_renew_months', NULL, NULL, '2026-10-14 08:30:01.740985+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d0b5bd5d-762a-4946-a7b8-716994f72647', '8e59a0512b5e5de767b9d15a5849c41f3c5fa8a4399f6429e650795c660089e2', '2026-10-10 17:34:34.850066+00', '20261010195000_add_product_card_style', NULL, NULL, '2026-10-10 17:34:34.845391+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('6ef2116f-4940-478f-bbc4-e1f4c29a452a', 'bb31a872a1cdb8f0963c2bfcd3014f376d717c49dcb42a830426a80e5865a4a5', '2026-10-11 19:55:19.669309+00', '20261011224500_crm_subscription_options', NULL, NULL, '2026-10-11 19:55:19.662163+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a59ecdb5-f1a9-4a97-b5de-d0a7f1a57e1b', 'a9839d84e69a5a14e3eec786562d89bf192be7447b6b7624b07a7d4c845a9f88', '2026-10-11 11:05:53.090682+00', '20261011140000_platform_tenants', NULL, NULL, '2026-10-11 11:05:53.076102+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8140916c-7072-49c3-8751-e818ec92e00a', '07ff4798826c48d98c62f8cfb95ef3f0e13a4cd7ff2453a44a071c29d616c49e', '2026-10-11 13:20:00.517262+00', '20261011160000_tenant_support_tickets', NULL, NULL, '2026-10-11 13:20:00.49503+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('0331f96b-ab54-47de-bbd9-41638fe1d749', '5b7c2aab3e0e490de792d3563b97ba7f4a53569e9353c3ab5298f611880fb4b2', '2026-10-11 15:08:38.288665+00', '20261011180000_crm_tariff_plans', NULL, NULL, '2026-10-11 15:08:38.278259+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('be773c3c-2a15-4944-9f79-a8ed48b59b9e', 'ab711df423380ca189ba16c5efd977231abef4a48cdf4985d923af20fce942b9', '2026-10-15 14:15:23.834491+00', '20261015170000_user_calendar_theme', NULL, NULL, '2026-10-15 14:15:23.827688+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9f123f6c-76f4-49ec-af45-1b6197200c25', 'f021d1e73d5ef720e722f94842d395891f5016a837a5c8f58aab8e0431aae601', '2026-10-11 22:19:12.432481+00', '20261012012000_crm_calls', NULL, NULL, '2026-10-11 22:19:12.426224+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f20bc1c5-9591-420a-8d92-9114299ced93', '620e41a9218f61ff62dda63617efb5cf22d906684418ad6fcba38f140160a004', '2026-10-14 09:29:39.665229+00', '20261014150000_schedule_settings', NULL, NULL, '2026-10-14 09:29:39.653542+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('cdb6bfb0-99c9-45a3-900c-e6dc16c8b8da', '41bf312a64ef260c32a6dc66e1fbd7de0e45368e990a6f35e0500db5dcf885c7', '2026-10-11 23:08:13.300651+00', '20261012020000_crm_integrations', NULL, NULL, '2026-10-11 23:08:13.295336+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9d616b3a-967b-4876-88a7-e4dc994c5933', '6186d2261cd19d275eaf6029777b4c2024e15a0761f9eccbdae49cc1cffa389d', '2026-10-13 18:07:07.631212+00', '20261013204500_help_articles', NULL, NULL, '2026-10-13 18:07:07.614158+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('20c71eb6-c372-4dd9-9c84-7b7a33fb8c02', '72ab017ac7872c8cd4c8963fafbc9cccb64959aff63ae2f8cafcbe9ce66e1d2d', '2026-10-13 19:08:41.003556+00', '20261014120000_schedule', NULL, NULL, '2026-10-13 19:08:40.958194+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('da941b60-5f9c-43fe-9d07-b2c62918eacf', '7218d83203d2d6b71d22d2d59ccadfc1cc12db0d79c03aeffe20e19d300cac33', '2026-10-15 09:00:09.758132+00', '20261015103000_role_show_calendar_metric', NULL, NULL, '2026-10-15 09:00:09.745693+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('78c74d13-5624-4eb9-87d0-8bcc5e5158ff', '80af48117d48a4494e028d7966bb83e2a17c10e1a26bac28d2432321f2d498a7', '2026-10-13 20:38:22.169439+00', '20261013210000_tenant_ticket_attachments', NULL, NULL, '2026-10-13 20:38:22.150311+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('38f925aa-aff8-412c-b818-9711e608c25d', 'edb74c1bcca8961cfdab0b8fb34d48fdf10aabe6b3e55131a36a998e96401f2b', '2026-10-15 12:28:07.262017+00', '20261015130000_user_calendar_timeline_pos', NULL, NULL, '2026-10-15 12:28:07.247653+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d130fd95-878f-47ef-bf53-e5d790e8c3c9', '2b9dc1848a66362fef25f661e6b6074d3cc999380df5d79305757578aab15ca5', '2026-10-15 13:07:01.139637+00', '20261015160000_user_calendar_timeline_size', NULL, NULL, '2026-10-15 13:07:01.13274+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3a10861b-97d3-4d2a-92c0-2e6850bcbcbf', '95cf5a607326e34932a366477a4518507c960517b3b033a6db65071d3071ccef', '2026-10-15 18:41:49.556912+00', '20261015213000_status_auto_change', NULL, NULL, '2026-10-15 18:41:49.512264+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a8292bc3-4f8f-4850-b2e0-ea9697b01ccf', '1bfcd143f97094ceb2bdc0549eb14f0aa3cd6c3349d85cd571ff7af04ae03651', '2026-10-15 19:00:19.694101+00', '20261015223000_status_auto_change_enabled_at', NULL, NULL, '2026-10-15 19:00:19.68778+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('92a6c4a8-1763-4d60-9bce-c748a92febcb', '57b2e1b922d573b0cc579b8dff719117cbeb789d78bcc924362b85469a10cf58', '2026-10-16 07:14:34.919643+00', '20261016095800_task_is_favorite', NULL, NULL, '2026-10-16 07:14:34.909631+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9f508fdb-3242-46d8-ac48-7c771fe66712', '60fc5973495f838c35b3aa9b3c82a2c61e518375f763296fc9c6f7a8bc295026', '2026-10-16 17:24:25.270392+00', '20261016203000_comment_pinned', NULL, NULL, '2026-10-16 17:24:25.244524+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b5a6fe00-10af-4c94-b15d-d9b2a278ed3d', 'fa5549b7ad4078d35685a5a2d8c0067e67e8896e4eb58f922e53ab1ad1d38a16', '2026-10-16 19:12:38.114981+00', '20261016220000_task_favorites_user', NULL, NULL, '2026-10-16 19:12:38.114981+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('67ed3296-b393-4c23-b7a1-ad08a4d5759e', '63c5e3f8b34804f17937dee9d0db63113e1898a820f3b6454799b4f1d7e9fbdc', '2026-10-16 22:12:31.337225+00', '20261017010500_role_is_system_handler', NULL, NULL, '2026-10-16 22:12:31.33041+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('86af7f6c-83c5-47e1-929c-9a0c231fffa7', '2903da31c71ec49195ad6c84f5f85e4530bc2b49bfce95690685f8e12438db45', '2026-10-18 13:57:30.35164+00', '20261018164500_role_contact_accesses', NULL, NULL, '2026-10-18 13:57:30.343023+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4be4be18-2220-4993-bcf0-b36be9328d5b', '88f812c5c8ee45533e8ef18634777b61965fd098da246f98f65ef2758d7be15a', '2026-10-21 15:12:14.987548+00', '20261021180000_add_email_mark_as_read', NULL, NULL, '2026-10-21 15:12:14.980711+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('1b55bd4d-d9c6-4a1c-b03c-7fc19e34c82b', '33309f2d26c9ef6e6f9d75b911028acb91c3cee679ed1dbba64d7c71cbcf518f', '2026-10-19 09:11:13.04667+00', '20261019120000_split_vk_group_plugin', NULL, NULL, '2026-10-19 09:11:13.013249+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('bf1ff2cc-8e7c-4c10-be0d-2ab0b0b79870', '089510b658e9f4be923a2fa47d7b8bc8d70d3c08a4bc97326e74c5664d6fcd48', '2026-10-19 12:51:26.487328+00', '20261019160000_ozon_seller_auto_sync', NULL, NULL, '2026-10-19 12:51:26.481517+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('12d42275-917f-494d-ac90-b9a20ae501a7', '0b54ea24c532142930abd0ca0c6ab08e68feec49842efb7abf65f60cbac62d97', '2026-10-20 16:48:58.867582+00', '20261020195000_vk_user_id_bigint', NULL, NULL, '2026-10-20 16:48:58.857494+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f77086c6-179a-4f9f-bd6c-05a16308a99f', '5bb5f931d811d416234da2b157b1a66aeebae91ef70d1ca9221e2e75f0d2b494', '2026-10-21 18:12:28.424594+00', '20261021190000_client_devices_and_contact_key', NULL, NULL, '2026-10-21 18:12:28.288233+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('15783a93-5e30-4f20-855f-77d7e2d3e430', '88c5c29c37e6b16a9527e2e09d26f552fe4a20f7716717cf326521b020fe7d07', '2026-10-20 17:00:37.046022+00', '20261020196000_vk_peer_id_bigint', NULL, NULL, '2026-10-20 17:00:37.040445+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('889e9906-ae83-46b9-9051-159c59dea9dc', '1b7241d7876616e1836afefe1188867c71e9e18a93b9df4d939d2b26221a8901', '2026-10-20 21:43:27.124818+00', '20261021001000_hikvision_plugin_settings', NULL, NULL, '2026-10-20 21:43:27.108178+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('cbe11479-65e9-47b6-a14a-a6a02a00d8b7', 'f9ecd641ce60a512bcde8f8cc0a9ac1a56e8a60650a1fc10b3d0c5fa0daf64f3', '2026-10-23 21:24:02.209693+00', '20261024002000_ozon_stock_warehouse', NULL, NULL, '2026-10-23 21:24:02.204818+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f7090923-0c21-4441-879f-bf79a9d17b4a', '7ac0b996be0095be5f4a71d408c93eb78360ee2e2e20024e4489bd8cee5a0893', '2026-10-21 05:55:21.236165+00', '20261021083000_hikvision_validate_code', NULL, NULL, '2026-10-21 05:55:21.229662+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('00721218-370a-4d0d-9a71-052678be858b', 'dbf3c025606e815cea353427cd41ba9d0153de572c9965b9bed60267b2c38b4c', '2026-10-21 18:16:39.32264+00', '20261021210000_client_devices_updated_at', NULL, NULL, '2026-10-21 18:16:39.316249+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('ace17877-a447-42cf-bedf-2d2c434faa61', 'ddc1d833fe5f8c14e7109c646ca26f36d66e5811859fddae38c68fca940fb0df', '2026-10-21 13:12:00.723164+00', '20261021160000_user_timezone_and_task_start_date', NULL, NULL, '2026-10-21 13:12:00.701765+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('1fbc5544-b04d-4c89-b829-ecfa28c9b458', '5e5a2b7e81c432fdc4df594fb4c4cd71d1e59ec296d8d363cbd009b54298ae31', '2026-10-21 13:31:10.664011+00', '20261021165000_task_start_date_default_now', NULL, NULL, '2026-10-21 13:31:10.626132+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('53323818-abe5-45fa-8631-4f52823c5d82', '6a0b0232d3bf10773255589ad4a176f1d66afb69e6dc8e4b170534f44a2a7e68', '2026-10-22 15:54:44.24779+00', '20261022190000_system_timezone', NULL, NULL, '2026-10-22 15:54:44.228708+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('447dbb17-139c-4db7-8f15-2dbfd19bfa19', 'bb254775d2ca7229faf684e10cb4539f10258180e038a5aa07143ed8aa7f6c8d', NULL, '20261112190000_nfs_folders', 'A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
-
-Migration name: 20261112190000_nfs_folders
-
-Database error code: 42601
-
-Database error:
-ERROR: INSERT has more target columns than expressions
-
-Position:
-[1m 11[0m UPDATE "file_tab_settings" SET "label" = ''Программы'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/SOFT'', "sort" = 1 WHERE "tab_key" = ''programs'';
-[1m 12[0m UPDATE "file_tab_settings" SET "label" = ''Драйвера'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/DRIVER'', "sort" = 2 WHERE "tab_key" = ''drivers'';
-[1m 13[0m UPDATE "file_tab_settings" SET "label" = ''Документы'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume2/BOOK'', "sort" = 3 WHERE "tab_key" = ''documents'';
-[1m 14[0m UPDATE "file_tab_settings" SET "label" = ''Игры'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/GAME'', "sort" = 4 WHERE "tab_key" = ''games'';
-[1m 15[0m
-[1m 16[1;31m -- Если строк ещё нет (настройки вкладок не сохранялись) — создаём[0m
-
-DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42601), message: "INSERT has more target columns than expressions", detail: None, hint: None, position: Some(Original(1239)), where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("analyze.c"), line: Some(1044), routine: Some("transformInsertRow") }
-
-   0: sql_schema_connector::apply_migration::apply_script
-           with migration_name="20261112190000_nfs_folders"
-             at schema-engine/connectors/sql-schema-connector/src/apply_migration.rs:106
-   1: schema_core::commands::apply_migrations::Applying migration
-           with migration_name="20261112190000_nfs_folders"
-             at schema-engine/core/src/commands/apply_migrations.rs:91
-   2: schema_core::state::ApplyMigrations
-             at schema-engine/core/src/state.rs:226', '2026-11-12 16:24:34.680283+00', '2026-11-12 16:21:16.94668+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('3d320c8b-1213-4ffe-9a34-64d5a4a2b8fd', '577ca7db06faf1b5f8f39d05e88584646440f853310c7d83e7291612a750973a', '2026-10-22 20:45:38.722362+00', '20261022233000_vitrine_favorites', NULL, NULL, '2026-10-22 20:45:38.691938+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('71263f20-a128-4d70-82a6-587f382dc4bb', '45da77eb9d0cc5a05455417cf1e52c06c192727fb76fba719ed0b94ea4025252', '2026-10-23 21:52:43.414433+00', '20261024004000_ozon_modes_and_intervals', NULL, NULL, '2026-10-23 21:52:43.401178+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f40cac5a-6d98-4adc-9214-8bdeb590acd8', '60741646c444b3be8ca7d2e508f6ea52acbd63ebd30318ef9c34f109e38f66fb', '2026-10-22 21:11:15.168837+00', '20261023000500_vitrine_favorite_share_link', NULL, NULL, '2026-10-22 21:11:15.158844+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('919120c0-7249-46eb-870b-129584b5938d', 'd0aa72a702e7a62268098f7f33e917790e437c4a16d4fdc9b39d3363c676aed2', '2026-10-23 14:14:49.560952+00', '20261023170000_tenant_ticket_task_link', NULL, NULL, '2026-10-23 14:14:49.549165+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7dcd96f4-44df-488e-8e92-34f11eaa7954', '7b84101baca0f030c2b660b0c81aac3889148262b7ef6ea0f3816a7315fcd13e', '2026-10-27 21:28:13.868758+00', '20261028001500_mail_account_signature', NULL, NULL, '2026-10-27 21:28:13.856357+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('14358109-3ac8-4765-aa37-84e8dcf0ae33', 'a258f63636d75eb98ce9abab9c34000384b5d77e11db1c9a68e0a05afb6e5990', '2026-10-23 21:08:57.890286+00', '20261023235700_price_type_for_ozon', NULL, NULL, '2026-10-23 21:08:57.874683+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('4faaa23c-e0c8-4827-b490-473656114e51', '9fac8e6c8ce8255a887ba17f70f9108d0c0a9b5d8d18bc25698be45900fd5eb7', '2026-10-24 01:45:42.12622+00', '20261024041000_wb_seller_plugin', NULL, NULL, '2026-10-24 01:45:42.107962+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('23272654-419e-4655-b002-a0ecedfc87ff', '585984f2646c297f4dcf66dcd75591172a34534550ef73a5741f4b34d456d42b', '2026-10-23 21:08:57.894999+00', '20261023235800_ozon_stock_source', NULL, NULL, '2026-10-23 21:08:57.891315+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('aa743037-83ee-4451-ac5b-ae3028456ef8', 'd5261ed224983b341b057ac339e8fde7ee72f8d03b20511ba1ed10f99472cdd9', '2026-10-25 08:28:18.545027+00', '20261025110000_vk_community_default_project', NULL, NULL, '2026-10-25 08:28:18.528225+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('291eaa4a-1b38-4aa3-a9b4-d61878b8b120', '8b2ab19318e144ad689222fa54ea23acf2e5bc10418482fabac4008812fd5470', '2026-10-25 10:36:12.565054+00', '20261025131500_cdek_plugin', NULL, NULL, '2026-10-25 10:36:12.526334+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('83329ef9-f4b6-4c66-95fe-1c8f1e1144db', '5f42aa5e71b65e311b42911982c2b006640e616b702634a17c779a3448615e59', '2026-10-28 10:09:51.088637+00', '20261028130300_contact_is_spam', NULL, NULL, '2026-10-28 10:09:51.077402+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9f36d9e3-eab2-4046-bee3-feaffa9319b5', 'd74f38884583eea089b332037f32dc1f27fd328426bd2e302c219d89def9f447', '2026-10-26 21:58:08.063154+00', '20261027001500_mail_accounts', NULL, NULL, '2026-10-26 21:58:08.035791+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c48ba9dc-7772-4e94-ac77-e2549216993c', 'a5a879bdb556d14ce86f01f6ab156e61de9f8ff3abe07e3351d47a8476c82dc7', '2026-10-29 12:55:46.776303+00', '20261029100000_tapo_plugin_settings', NULL, NULL, '2026-10-29 12:55:46.758355+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8b62df07-b617-4f60-b95a-43dc248527f9', 'baf7e8df8f42e6152c0c3c3eae1c5f32d2c67c1488b6ed39c38d3e54009aaa3f', '2026-10-29 13:56:37.667713+00', '20261029120000_tapo_extra_cameras', NULL, NULL, '2026-10-29 13:56:37.661434+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('74d22435-243b-4b82-80bd-202661cd0c9e', '896e8f660c238d1f53e9dd7e28166d580290868e7dcc9a2f1bfcce541f86b030', '2026-11-08 21:17:00.287741+00', '20261109020000_auth_event_failures', NULL, NULL, '2026-11-08 21:17:00.282099+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('887cc3a6-5577-4104-ba32-c444d9f45da4', '70995aa59aa0a31b5469ec313eef8b55d1dea2ce80e1e5e585a97d53dda1da28', '2026-11-06 15:51:06.142192+00', '20261106190000_vk_market_autosync', NULL, NULL, '2026-11-06 15:51:06.127901+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3bb94dc0-4a5d-477e-b29a-fcb8c2264583', '314d0bf256ee5d6374b08fedffeb3228825213760a622092abc5fb81ec44de6d', '2026-11-07 23:04:18.840875+00', '20261108014000_product_source', NULL, NULL, '2026-11-07 23:04:18.830702+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('697098c7-543b-493e-ba77-6a941ed354cd', '136ccd19f432467cad3d3095899f6bff5dd348f4679c234177cc50c7ca3f381b', '2026-11-08 09:03:27.721974+00', '20261108090000_file_hide_settings', NULL, NULL, '2026-11-08 09:03:27.698717+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('28365247-5c79-4c8e-8809-542dd8ffb954', 'b5892629ab4d56151307278442c48582f7b7fb792c26103d4e429ba277be4eac', '2026-11-08 21:57:56.66543+00', '20261109030000_ip_access_rules', NULL, NULL, '2026-11-08 21:57:56.642268+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('439740c5-91f7-4c7f-ad06-46ecadafb7d0', '41f8c2597da9a22588e99ac35f84e65e0b08062f057c49932b983bb8ce7c67f2', '2026-11-08 16:19:18.729091+00', '20261108120000_files_page_theme', NULL, NULL, '2026-11-08 16:19:18.717762+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('0f2551ef-1c83-4dfa-8771-a05975b21e71', '4fc99ef1d24be6137d1d7979ef962fa634bf9b73443cb2d09bb2b9836cf9e9d1', '2026-11-08 16:47:04.147637+00', '20261108133000_files_theme_default_win7', NULL, NULL, '2026-11-08 16:47:04.130001+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('d47ce331-b65c-4f04-bea4-de396c94bdee', 'cdf2b1c43da702d3c01377e38750e8dceb76830f9f7d7005b86328a843ca9c76', '2026-11-08 17:35:25.789494+00', '20261108153000_files_table_view', NULL, NULL, '2026-11-08 17:35:25.765964+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('133534ac-3b06-47b3-b8fb-a23f9a1fc6f6', '72dc91c104e9641d6af3a0b55d7d9212bafb6a04550b3564a39818f9bbe0ed62', '2026-11-08 22:19:56.819057+00', '20261109040000_ip_auto_block', NULL, NULL, '2026-11-08 22:19:56.799149+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('dbec5440-4cd0-4ca4-afa6-f4b29119ad7c', '9481f37413655bfa8a8219fb96479c1fd4ea0742a442e208ae33db989192268a', '2026-11-08 18:56:17.527439+00', '20261109000000_legal_cookies', NULL, NULL, '2026-11-08 18:56:17.51753+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('6dfb49b6-8052-4904-b422-e263be7ce89f', 'd8bfe1e1ac7e8ab904f24df7b61280656ea31ba83c41fff4d2ddfbf296e38bce', '2026-11-08 20:56:55.163631+00', '20261109010000_auth_events', NULL, NULL, '2026-11-08 20:56:55.13353+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('972f8618-bb28-44ec-ac2a-a11523af5355', '6d69615cfbf40a957c02b4846ff0a46bce1cf9e40526d2edd9e920ed75f35a70', '2026-11-08 23:22:25.04589+00', '20261109050000_tenant_task_numbering', NULL, NULL, '2026-11-08 23:22:24.875745+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9f124072-5108-4620-a62b-3afe8f682417', '6be59fa9d6517b6bbd2edf61445078eec83ffd763ffbd535661f5d9e11fb9578', '2026-11-09 14:39:40.024844+00', '20261109120000_seo_yandex_metrika', NULL, NULL, '2026-11-09 14:39:40.01575+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8e7f3067-9bc3-41dd-beda-d0b59ae07149', '0bd440374358f9f8c658eb2d84ef3defd4001470786efab9392feb4258dacc9c', '2026-11-10 21:27:26.368138+00', '20261111002000_vk_wall_token2', NULL, NULL, '2026-11-10 21:27:26.362301+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7c4b1040-4fec-4d9c-a94d-362584e12be5', '2d00e2c73a13186b03a79de88f61f0232b0ff834f48e165fdcfcffcf7ae96aad', '2026-11-09 22:02:24.902836+00', '20261110000000_add_wordpress_news_source', NULL, NULL, '2026-11-09 22:02:24.890336+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('383c0851-b89b-4af2-a4b9-f9cd1e3d8ec6', '44aeebd83292e25619066ea338f9da6659bd8e86e823df26228d7ea723df6e10', '2026-11-10 01:00:34.892172+00', '20261110010000_rss_plugin', NULL, NULL, '2026-11-10 01:00:34.86456+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c5c107e2-d40e-4542-b278-5d926ba0d997', '0353aa0fd6e458caee08c41947d6cd3bfbcc31daab15130cb2c8ae5fe51cf8c8', '2026-11-10 18:32:36.357632+00', '20261110211500_news_vk_post', NULL, NULL, '2026-11-10 18:32:36.350152+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('827a85bd-2872-494f-b57e-9e187a7ef7c6', '3ef0052f3856f14476a0b59a8633f27fecee46ddf30114808edab97e72204e90', '2026-11-10 21:54:12.826194+00', 'mig2-check', NULL, NULL, '2026-11-10 21:54:12.8194+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c8cfc222-e3cf-4f8b-aba2-bf1e2667ebaa', '77243f3a17068011a154e21e32774ac6a93a7d16bd60d59d9be23aff58b49358', '2026-11-10 19:03:32.458887+00', '20261110223000_vk_wall_token', NULL, NULL, '2026-11-10 19:03:32.45188+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('2d4d36b0-d95f-4eda-b211-e40b2582501e', 'fb47fff47b07bee6d1c3bd652ce7ca5dfb0b8986942b2d5517040299bc76253e', '2026-11-10 19:18:47.971926+00', '20261110224000_vk_wall_token_drop', NULL, NULL, '2026-11-10 19:18:47.962497+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('eeb8e871-10f1-4d2a-ac1d-7985e7234ae1', '3ef0052f3856f14476a0b59a8633f27fecee46ddf30114808edab97e72204e90', '2026-11-10 22:06:14.852986+00', '20261111004500_vk_wall_codeflow', 'A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
-
-Migration name: 20261111004500_vk_wall_codeflow
-
-Database error code: 42701
-
-Database error:
-ERROR: column "wall_app_id" of relation "vk_community_settings" already exists
-
-DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42701), message: "column \"wall_app_id\" of relation \"vk_community_settings\" already exists", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("tablecmds.c"), line: Some(7356), routine: Some("check_for_column_name_collision") }
-
-   0: sql_schema_connector::apply_migration::apply_script
-           with migration_name="20261111004500_vk_wall_codeflow"
-             at schema-engine/connectors/sql-schema-connector/src/apply_migration.rs:106
-   1: schema_core::commands::apply_migrations::Applying migration
-           with migration_name="20261111004500_vk_wall_codeflow"
-             at schema-engine/core/src/commands/apply_migrations.rs:91
-   2: schema_core::state::ApplyMigrations
-             at schema-engine/core/src/state.rs:226', NULL, '2026-11-10 22:01:21.398551+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('daa59eec-ef27-4637-8a05-99e30f5007cc', '242ad66d9b0b28d01ff9669204830ae11b8fd5ee839dbf06acd77ad2e2fd3311', '2026-11-11 14:12:14.111306+00', '20261111100000_file_share_links', NULL, NULL, '2026-11-11 14:12:14.088308+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('cfefe973-66e5-4442-8b5d-65e2ceb834c8', 'bb254775d2ca7229faf684e10cb4539f10258180e038a5aa07143ed8aa7f6c8d', NULL, '20261112190000_nfs_folders', 'A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
-
-Migration name: 20261112190000_nfs_folders
-
-Database error code: 42601
-
-Database error:
-ERROR: INSERT has more target columns than expressions
-
-Position:
-[1m 11[0m UPDATE "file_tab_settings" SET "label" = ''Программы'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/SOFT'', "sort" = 1 WHERE "tab_key" = ''programs'';
-[1m 12[0m UPDATE "file_tab_settings" SET "label" = ''Драйвера'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/DRIVER'', "sort" = 2 WHERE "tab_key" = ''drivers'';
-[1m 13[0m UPDATE "file_tab_settings" SET "label" = ''Документы'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume2/BOOK'', "sort" = 3 WHERE "tab_key" = ''documents'';
-[1m 14[0m UPDATE "file_tab_settings" SET "label" = ''Игры'', "host" = ''192.168.8.3'', "nfs_export" = ''/volume3/GAME'', "sort" = 4 WHERE "tab_key" = ''games'';
-[1m 15[0m
-[1m 16[1;31m -- Если строк ещё нет (настройки вкладок не сохранялись) — создаём[0m
-
-DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42601), message: "INSERT has more target columns than expressions", detail: None, hint: None, position: Some(Original(1239)), where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("analyze.c"), line: Some(1044), routine: Some("transformInsertRow") }
-
-   0: sql_schema_connector::apply_migration::apply_script
-           with migration_name="20261112190000_nfs_folders"
-             at schema-engine/connectors/sql-schema-connector/src/apply_migration.rs:106
-   1: schema_core::commands::apply_migrations::Applying migration
-           with migration_name="20261112190000_nfs_folders"
-             at schema-engine/core/src/commands/apply_migrations.rs:91
-   2: schema_core::state::ApplyMigrations
-             at schema-engine/core/src/state.rs:226', '2026-11-12 16:26:05.955198+00', '2026-11-12 16:24:43.313806+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('05dacee0-d9ce-4456-946e-5cb0bb800278', '2019a4da10e22414f8c02ce966a7cae4e58761b59377977f0abafcf23826c753', '2026-11-12 16:26:42.604139+00', '20261112190000_nfs_folders', NULL, NULL, '2026-11-12 16:26:42.59137+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('544bf6ff-266f-4299-9b0a-3e72142d530d', 'f95e762bc00b1c661244bd81d2d3790e97ff0af341c31b5ba239151d126f3238', '2026-11-24 04:07:28.565899+00', '20261123225500_comment_edited_at', NULL, NULL, '2026-11-24 04:07:28.558083+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('706a242f-3ae7-4033-ae4a-17809fad2432', 'b80ed1fb32a61f783318447364bdd852385cbcd5d6b233c45f5c79131ca4ad27', '2026-11-12 20:02:12.420978+00', '20261112230500_nfs_folder_roles', NULL, NULL, '2026-11-12 20:02:12.414676+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a840d755-59e6-4303-acf1-1c16f7341f9d', '254b2b441de8944fff775760426ca7f351dd0d6d8af9e4a6c19e57a58a2c7bbc', '2026-11-14 22:30:08.835436+00', '20261115013000_user_phone_contact_link', NULL, NULL, '2026-11-14 22:30:08.81178+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('117efb9e-01f0-42bb-a75e-cb5ed453cb50', 'ede31ba7060bea0e03bf1ab0b08f821b763d3de9d7cef6e5e56289b69d377dbe', '2026-11-13 09:56:24.97441+00', '20261113130000_ad_blocks', NULL, NULL, '2026-11-13 09:56:24.958551+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('bfa161b1-25b7-4583-b600-f13545c3bf52', 'd0cbbe5cf91bc97f9257e50d8caf83eb47daa36671d446efc02823a96fdd06fe', '2026-11-13 12:36:24.493516+00', '20261113160000_ad_block_images', NULL, NULL, '2026-11-13 12:36:24.487012+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3902e186-70ea-4130-b680-a8faece425eb', '6439cabce2bb42ead23bd5aa1ba3ea2d9d3bd1718f778ddb786cb42ddca39640', '2026-11-13 12:50:06.950664+00', '20261113170000_ad_block_interval', NULL, NULL, '2026-11-13 12:50:06.942969+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('2117ba8a-fba0-41d5-9cef-ac17ef94b7c9', 'af60e5fe38d9fc8c2fe69f9c8702c42042ca3afa51132cdff081f3b822185124', '2026-11-15 09:25:24.835479+00', '20261115130000_warehouse_contacts', NULL, NULL, '2026-11-15 09:25:24.828183+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('6dfd50fc-951d-4f9b-96d0-cc6ac1726d6f', '141ef161748927769d734ac59a5cbac84feb91ad44af442ce98b2a78a12b50f7', '2026-11-13 13:08:24.621872+00', '20261113210000_ad_block_sticky', NULL, NULL, '2026-11-13 13:08:24.615181+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5ac091b1-65ff-47ab-92bb-cf5841cce9b8', '44ba8b0dd6ae3a048941aff7641fb0b379e4551619accceca2b12f5f591e8414', '2026-11-13 13:43:16.05033+00', '20261113163000_ad_block_type', NULL, NULL, '2026-11-13 13:43:16.04327+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b9da95fd-0864-4d1b-ad23-64e04bbbd555', 'b5423e6e9111f2bcef2e61ce4c0a68adce60dcbc86ac11ad76ef9d17db940ba4', '2026-11-25 02:54:44.604026+00', '20261125054000_organization_requisites_stamp', NULL, NULL, '2026-11-25 02:54:44.591887+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3bbb24c6-daf8-4a86-9187-cf60df7f2eb5', 'bd0432d37c1691d468bc590eaf4131248d18cda8d2f8f5240f9ec7cfbe1698bc', '2026-11-13 15:38:13.117961+00', '20261113184000_ad_block_head_script', NULL, NULL, '2026-11-13 15:38:13.112675+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('02c456da-3c66-4ff0-89d2-dcc26d2cae1a', '1b5540ba278dfbd537451f8e5d1545d726794e706d5cbfc349bf23129da5b4be', '2026-11-15 22:20:51.051359+00', '20261116013000_price_history_source', NULL, NULL, '2026-11-15 22:20:51.0433+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a2525e07-e030-4d15-ae49-d61e00f05c36', '5d5324fa3d810b15b03740d852b1722dda8af454e3fc91bc65b6b99c01ccef8d', '2026-11-13 19:12:05.667212+00', '20261114021000_yandex_metrika_settings', NULL, NULL, '2026-11-13 19:12:05.645111+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7a739139-9546-498a-98f0-79df11784051', '26d17a26ccde2b167aa9d1d4a0f4fb3820b075bd3b0f8c4aefac54ba7a9c4d57', '2026-11-14 14:36:31.608721+00', '20261114180000_menu_links', NULL, NULL, '2026-11-14 14:36:31.587325+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('84f0ef2d-62c1-4664-a6ef-32b0d61bceea', 'c1b969021850c5476070a5b0e8f8b9a981cf5c02c545e7f7aa10eaf0f426bf98', '2026-11-24 05:42:08.101849+00', '20261124083000_organization_requisites', NULL, NULL, '2026-11-24 05:42:08.083469+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('969de3c6-aad9-4909-98e5-53def52ecfe4', '47a008069bf89100ef705c2976d2974e568969a9244efe3cec69d521b4f0bbda', '2026-11-14 21:14:14.691307+00', '20261114235900_rss_google_news_keywords', NULL, NULL, '2026-11-14 21:14:14.683658+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('1a29ca2f-d38e-4789-b149-968ebccd1dd2', '0f8d090e668a9f0253b1e6595a6060f43c3ee7363e5018b408b06438c1a32019', '2026-11-16 18:26:35.605655+00', '20261116190000_role_is_employee', NULL, NULL, '2026-11-16 18:26:35.593422+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('47a76f43-3144-4924-a5f7-c5fb8fb29833', '3f577003654af35548527df1d84e4a05e01467bec399b1cd42f11a3450fbe33a', '2026-11-16 20:49:21.095164+00', '20261116234000_reminder_task_link', NULL, NULL, '2026-11-16 20:49:21.075919+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('ec7af843-8f9f-4fc0-964c-49c59b395549', '34db821aaa210a95bc31c89162f4c1f9f9e646071c31f73c9c9f2d09386df6e9', '2026-11-17 19:13:02.170874+00', '20261117190000_news_view', NULL, NULL, '2026-11-17 19:13:02.136437+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('bdaf2b86-808b-43c4-bd27-5774cd0c1dca', '6606499034afa052119d6d49a66a086e96089bf9257284be09b70eca0ec5ee39', '2026-11-21 12:14:25.734864+00', '20261121120000_products_pay_link_year', NULL, NULL, '2026-11-21 12:14:25.734864+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('798e63ae-e68c-4eac-bece-864b5ff85506', '543b4bff62d4a7a415e6e8fedd05a30c484a8a024e80ffd036d0b03af2725a4f', '2026-11-24 18:22:01.199301+00', '20261124120000_organization_requisites_tax', NULL, NULL, '2026-11-24 18:22:01.181392+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('7ec891d3-3bd1-4e41-b1db-7564e67b6b0a', '8aaf613695b9310468951820b900668fb26cb99f0239eab3f2285cb7e056616b', '2026-11-25 04:37:36.310146+00', '20261125083000_number_prefix_settings', NULL, NULL, '2026-11-25 04:37:36.288465+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e744b7ad-c955-44a1-b30a-ff7433db12d3', 'db2fbd74b356fe57b346c90b9b8311d2a304b897f1afa0b26e4b53cc5aa68882', '2026-11-25 02:03:02.750978+00', '20261125010000_organization_requisites_director', NULL, NULL, '2026-11-25 02:03:02.737494+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8099d620-8313-4095-90f6-d4c72dc5f348', 'a61a10f8dc2a6b44b1bf432b3d71a9654d2b096d2470421bb23aaed0c1ddce84', '2026-11-28 13:20:52.879852+00', '20261128161500_push_subscription_user_agent', NULL, NULL, '2026-11-28 13:20:52.870446+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5dfa3fcf-fdc5-4e98-86eb-4371e7b947ea', 'b5a9b193826d812522f13ac1dcfa0779869dc7935596b6fb646a69288ae593ad', '2026-11-27 20:57:46.001292+00', '20261127234000_task_comment_read_states', NULL, NULL, '2026-11-27 20:57:45.969939+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('479d4164-a492-4c5f-b01d-47cc8c646fe8', 'f0dad8bfeb7e055ad325e51264134742c638387a8b2248dd9909b0c4462b3aa7', NULL, '20261129211000_chat_rooms', 'A migration failed to apply. New migrations cannot be applied before the error is recovered from. Read more about how to resolve migration issues in a production database: https://pris.ly/d/migrate-resolve
-
-Migration name: 20261129211000_chat_rooms
-
-Database error code: 42703
-
-Database error:
-ERROR: column "created_at" does not exist
-
-DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E42703), message: "column \"created_at\" does not exist", detail: None, hint: None, position: None, where_: None, schema: None, table: None, column: None, datatype: None, constraint: None, file: Some("indexcmds.c"), line: Some(1907), routine: Some("ComputeIndexAttrs") }
-
-   0: sql_schema_connector::apply_migration::apply_script
-           with migration_name="20261129211000_chat_rooms"
-             at schema-engine/connectors/sql-schema-connector/src/apply_migration.rs:106
-   1: schema_core::commands::apply_migrations::Applying migration
-           with migration_name="20261129211000_chat_rooms"
-             at schema-engine/core/src/commands/apply_migrations.rs:91
-   2: schema_core::state::ApplyMigrations
-             at schema-engine/core/src/state.rs:226', '2026-11-29 18:58:48.157859+00', '2026-11-29 18:53:43.78852+00', 0);
-INSERT INTO public._prisma_migrations VALUES ('a713e7b5-60dd-4f04-90f8-be74a29c1bf6', 'c05975767ab2bcef2c46748945c05bbdace6ff35b73b546629fbe2d44145efdd', '2026-11-29 18:59:09.629977+00', '20261129211000_chat_rooms', NULL, NULL, '2026-11-29 18:59:09.567126+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a1b2c3d4-e5f6-7890-abcd-ef1234567890', '703d301bbcc5d9916ebc89fd71d6cc30dd57fee9dbc313400ac1b44c5e51a46d', '2026-11-29 22:12:30.331653+00', '20261130011000_chat_member_cleared_at', NULL, NULL, '2026-11-29 22:12:30.331653+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b2c3d4e5-f6a7-8901-bcde-f12345678901', '6d44fa390c0feb703adcb5f849da47f5b38bc94e404a4dbe75d428393ca808a5', '2026-11-29 22:27:14.409235+00', '20261130013000_chat_avatar', NULL, NULL, '2026-11-29 22:27:14.409235+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('64a6db1b-c918-4464-9015-19502da5eac3', 'cba839241dfc3e602004415e8c8105917d9a24c69b4fb92fc8ce6dbb570cfb36', '2026-12-01 21:23:07.546532+00', '20261202000000_call_conferences', NULL, NULL, '2026-12-01 21:23:07.510387+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('9bb4c9aa-3099-4dc7-89f2-247ac4d3b068', 'aa7fd2e93bc116c39285cb76448f280b31047f28d077dbce809004f2bd784791', '2026-12-05 16:58:32.220404+00', '20261205200000_product_division', NULL, NULL, '2026-12-05 16:58:32.210392+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('3884a726-5f01-401b-b04c-c3ddf9b23509', 'fd735df77092e5f9fbabb09b38d1eef9139522328e7091f7800800bfc71821e3', '2026-12-02 15:09:09.152009+00', '20261202010000_forwarded_messages', NULL, NULL, '2026-12-02 15:09:09.14375+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c87982a5-162f-4bdf-abda-b7d000ef65fc', 'a3bea58687452ec66a3e60fbf54e5d813c1bae3843495f5b157b44b5df8438ea', '2026-12-02 16:38:16.420789+00', '20261203190000_role_is_default', NULL, NULL, '2026-12-02 16:38:16.409455+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b2539b94-79c6-4ad1-97ba-7546a36ad2dc', '908cb8b8f32ce67ba3aae7e9cb1a9209e0c6ebb7032419b053aeeba3d4454d30', '2026-12-07 19:32:53.142035+00', '20261207223000_avito_feed_token', NULL, NULL, '2026-12-07 19:32:53.127691+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c33b1500-3f3f-4eba-bb8e-a475500bd300', '0f75d53f7f5e06e27f5a7cab43a74f53a43c6cfa5ab54c87342efb97004dd1ec', '2026-12-02 18:19:29.690204+00', '20261202203000_call_chat_messages', NULL, NULL, '2026-12-02 18:19:29.678293+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('bb30d3bf-05d2-4c51-8cd8-e1d2583ed707', 'ed80906edb848dabb6a53a2fed81f4ad93a08f65ecd13d7e387dbe61fd97d2c5', '2026-12-05 17:28:32.806964+00', '20261205210000_production_contour', NULL, NULL, '2026-12-05 17:28:32.796548+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f8ad3a5e-0cd4-45a9-b634-e2c90b22c893', '7062a087924a4b6f4a84d72f7dd8d1493eaef063353fabafa48631eff8871024', '2026-12-05 12:38:57.153375+00', '20261205120000_vk_peer_state', NULL, NULL, '2026-12-05 12:38:57.128688+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('300e85dd-0de0-412c-80a2-f8685d2e5a43', 'be64b182c371b807fa74e51f843f0c23cf1cec5b0dd1474b28f21a353ba7f940', '2026-12-05 14:12:36.521893+00', '20261205170000_user_custom_sounds', NULL, NULL, '2026-12-05 14:12:36.514714+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('512f81de-e7b6-4fc2-89c9-712dc7004e6c', 'fa034bc17546e73cde98ac45895e2b6ea146c9c61366ae82a8802ffa0bf610eb', '2026-12-05 14:57:43.959395+00', '20261205180000_project_sounds', NULL, NULL, '2026-12-05 14:57:43.942162+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('a701cb4f-a3b0-42a2-a47a-6e31fe4653fd', 'b0529524ffce7a25dc07760430a55c1551781ef2ea4cc9d34f33ccdb1e56953f', '2026-12-05 18:40:00.881568+00', '20261205220000_own_production', NULL, NULL, '2026-12-05 18:40:00.873187+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5dabe3a3-5266-4bcc-bccd-9e564e74f4c5', '74cc09ef8b775426d50f2c61fdc926f1369e2093e7b823fe7a690a6c4ac7f265', '2026-12-05 19:29:41.257205+00', '20261205230000_product_analogs', NULL, NULL, '2026-12-05 19:29:41.235948+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b74d860f-2a03-4732-afb1-d5f821cb1ddb', '8d7d95458e43081f356ba4e279cd0f03bf5657f6825eac17046b57a16ac52f22', '2026-12-07 20:52:13.007245+00', '20261207235000_avito_user_token', NULL, NULL, '2026-12-07 20:52:13.001871+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('b985da36-80c7-4f8d-acd3-d35ef12abcb6', '9dd7d9a224f9932c55e3de81c0a6afe24262c5d994dfdb0fb8154f0811e5f992', '2026-12-06 06:45:32.186021+00', '20261206090000_assembly_history', NULL, NULL, '2026-12-06 06:45:32.167584+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('737005be-4321-4dd2-933d-6eceff924005', '912375a7e6beef3f3eb52978afd83447202f89c47b58001081033ab1617d8ada', '2026-12-06 07:51:48.490216+00', '20261206110000_assembly_warehouse_to', NULL, NULL, '2026-12-06 07:51:48.473149+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('84433820-b9da-405a-8dad-e2f27e26dacd', '21ca4665ad2c486c97a00a393fbb4d4a907e03173a8810da317d7f29f9a860c1', '2026-12-08 16:21:22.039802+00', '20261208191000_drom_baza', NULL, NULL, '2026-12-08 16:21:22.014436+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('8a9527c8-e153-48da-bd57-382f74db2c54', 'e0e61cb33aad4bc146153ec951289bcedeb8b9b7c20454a57e356c66990e7f12', '2026-12-07 18:23:25.826344+00', '20261207123000_avito_settings', NULL, NULL, '2026-12-07 18:23:25.765497+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('38327ccc-4d77-4c7b-a843-489b8ff25f7d', '96def4e017a4cb9c28e808123dc1cab834438eb794217ff0bb05e5b1b5b7cfa3', '2026-12-07 21:14:02.931105+00', '20261208000500_avito_messages', NULL, NULL, '2026-12-07 21:14:02.904335+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('f3e70966-1c4d-49fb-b945-f22758778928', 'c46397679b78363b41b6bb2aaf092817b3331b6e41f6bb03795f58cfe2e3453a', '2026-12-08 02:24:57.021629+00', '20261208014500_yandex_market', NULL, NULL, '2026-12-08 02:24:57.001245+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('5212f8a4-cd24-4d41-a168-09c77eac7492', '190257f4e060ff01f71d1e30b23ee106f0eac884323540cccc41278d75daa055', '2026-12-08 07:04:19.111496+00', '20261208095500_avito_messages_own_api', NULL, NULL, '2026-12-08 07:04:19.105035+00', 1);
-
---
--- PostgreSQL database dump complete
---
-
-\unrestrict MBuL9glSbP6wRiUeLfTz9h4cNB8VB2Wbyk2OGyjchmnJc31tJdgeCe82S0r9D5F
-
---
--- Name: variant_groups constraints/indexes (20261215010000_product_variant_groups)
---
-
-ALTER TABLE ONLY public.variant_groups
-    ADD CONSTRAINT variant_groups_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY public.variant_groups
-    ADD CONSTRAINT variant_groups_main_product_id_key UNIQUE (main_product_id);
-
-CREATE INDEX products_variant_group_id_idx ON public.products USING btree (variant_group_id);
-
-ALTER TABLE ONLY public.variant_groups
-    ADD CONSTRAINT variant_groups_main_product_id_fkey FOREIGN KEY (main_product_id) REFERENCES public.products(id) ON UPDATE CASCADE ON DELETE SET NULL;
-
-ALTER TABLE ONLY public.products
-    ADD CONSTRAINT products_variant_group_id_fkey FOREIGN KEY (variant_group_id) REFERENCES public.variant_groups(id) ON UPDATE CASCADE ON DELETE SET NULL;
-
-INSERT INTO public._prisma_migrations VALUES ('331a76f8-ba9f-4d66-b170-fa8fd0d9ed43', 'cdd970af206e5b99f4a82c3b6ce0bace51183b6648cf1ba69314adcf033f9cb4', '2026-12-15 01:00:00+00', '20261215010000_product_variant_groups', NULL, NULL, '2026-12-15 01:00:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('10a92fb5-dea5-4114-8e55-96cdce3307fb', '73d01acd23379f77adf6f2a0263824a5eeb85213aa0e3d92974c5c5c28186dba', '2026-12-15 12:00:00+00', '20261215120000_variant_group_multi_fields', NULL, NULL, '2026-12-15 12:00:00+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('57d39267-f714-4bec-9d4e-75aeecd2cbaf', '40bc148d2b04ee88cff6b1aca5f093f6a7285f58af080e673999cbd3b54e75a4', '2026-12-18 23:00:00+00', '20261218230000_contact_requisites_kpp', NULL, NULL, '2026-12-18 23:00:00+00', 1);
+-- Prisma migration history for consistent tenant provisioning.
+INSERT INTO public._prisma_migrations VALUES ('480627d3-26a1-4bc9-bebb-34fc7a9a08c4', '60b90436a132029259c3c264075eca64dfdc01145f9d83004b683fb28590e7b9', '2026-12-18T23:55:32.908365+08:00', '1796939196000_platform_comments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f0893ffe-71fa-4e26-9dc3-aedf242091fc', '7111e9ee5be440013341be7db6c23462007c0e35e5b8616388e35002061c7d43', '2026-12-18T23:55:32.908365+08:00', '20250829130000_add_pskovline_balance', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c32c6646-ed98-478e-80eb-756c861c2e77', '587c9548ba5a5f2dbd9d257606a62afba85afe7a05ca0f49fa7ed1d484cb7397', '2026-12-18T23:55:32.908365+08:00', '20250829132200_add_pskovline_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('06343163-fe58-4ea4-b887-ded012580fa0', '23fee488728b3e9bf81d5b08c3476b79713ac77bcb7587e60808798b623bbb2d', '2026-12-18T23:55:32.908365+08:00', '20250829140000_add_pskovline_account2', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('68088d20-1334-42bc-8488-bc0b4903f7ef', '42f8fc283457bf8cc9fe9bce7d0a3ebda0f5325e3e7f1ca3a3e3aadd8dc95e80', '2026-12-18T23:55:32.908365+08:00', '20250831_add_task_finances', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0263285c-9b1a-4735-a071-87244f1b50f0', '83790efa03cea011af990a8ab55c4c16632f9cfd314c262a6caf388d530ed15b', '2026-12-18T23:55:32.908365+08:00', '20250831_add_vk_comment', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('470f872e-f3f0-4b34-9a7f-3b5e4f5b0178', '0f5943e98192d6ce0d2781b1d5f8cb8ccfba9d996f0bf8b438a956f1b3959c80', '2026-12-18T23:55:32.908365+08:00', '20250831_add_vk_group', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a32ef634-fd1f-402e-bc2c-3fdcabf1d3dc', 'cc4f2669c58ed9cc43b5a55028c81f22a9dc91e91fe51fdffcce4b8416955a04', '2026-12-18T23:55:32.908365+08:00', '20250904235500_add_telegram', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('825850ff-24d0-40f4-80c7-8ae4ed01f3ef', '8961fb3f58b2de2c6f88de5ac1e410662fe9a3181cfb7b7c5331b6f05ed10f7d', '2026-12-18T23:55:32.908365+08:00', '20250905_enable_push_default', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('507e46f6-30ed-47ca-9542-e9159567f6d1', '5b9d38a5e642da78b3a9758339291b533cd09e254cb6ff1a35d73034c76e07ad', '2026-12-18T23:55:32.908365+08:00', '20250906_add_is_visible_to_contact_types', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bc16ec96-059a-4bfb-8fc6-a6a99bf60248', '43e538a62ff509e4f764b41ca0172d0f9d76e51faaaed863bab5c7eb16c221c5', '2026-12-18T23:55:32.908365+08:00', '20260823224514_init', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('451c6010-bb65-4289-a964-bbab02c1a467', 'c6b03e4d7af6f0d95ebb6cb6a53d402aedf763e1826ce0389e6c7dc87f030596', '2026-12-18T23:55:32.908365+08:00', '20260824000000_add_roles', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('166a843c-a69a-4922-b668-713cb5764010', '75b7a317b567d93902bbb064ad6d5c29a706f62c01dcc7a76fa4dfa2e71fc8c5', '2026-12-18T23:55:32.908365+08:00', '20260824150825_multi_assignee', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('235db0da-ea70-4d8c-ad02-86f21fa9a1b7', '7fcecefef0445e6221b9707736fdf9b933f073f8cc9d303eb967f4ecf1616fb1', '2026-12-18T23:55:32.908365+08:00', '20260824162843_push_notifications', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f3064f06-998d-40e2-a051-26986bec1f81', '01bd3f5dc826fb6a72823fd2f21a28e9a878875efafb74345526afa39cd5ea95', '2026-12-18T23:55:32.908365+08:00', '20260824230000_add_email_fields', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('93c05e91-b348-4130-b8f4-4150fe2e9877', 'b4b9013e9166e6333b4efe0950f9ab0f0110cc31fca31a4ba46470d00c339ec3', '2026-12-18T23:55:32.908365+08:00', '20260824235000_add_email_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('53e6474f-d20c-4880-9a24-ceada10919d5', '5a7843b7d519e39228bef1e98ae1785800293afc159be43751c6fd10cfaa90cf', '2026-12-18T23:55:32.908365+08:00', '20260824240000_add_email_tls_options', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a532ab4d-72ec-4230-9d4e-60a8996f12f4', '436da7eceea50d6dfa9a1b3af022835a1244fd240c15f717692b62331525c371', '2026-12-18T23:55:32.908365+08:00', '20260824241000_add_require_tls', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('268d671c-b694-42e3-ac6a-09d47450e48d', '698f28d22c3e1c05c60a2bd55daa5b9bc690ddfeac75adb57a1333454b9dac04', '2026-12-18T23:55:32.908365+08:00', '20260825044300_add_chat_message', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c9c0bda9-2dea-4982-83f2-56042a878559', 'ea8ccf13bda918e2c4ad3f9d3d4236b6206d2e31d2825ec676d4b7547b52b39f', '2026-12-18T23:55:32.908365+08:00', '20260825060000_add_file_attachments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('81c7ede7-e833-40ac-a22d-852b4e9c64f7', '9c15195a44f3d00de61433a0078eddc115bcf5f03154c809e990afa39c5f61e6', '2026-12-18T23:55:32.908365+08:00', '20260825070000_add_hide_completed_tasks', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f81a26fb-8bac-4c22-820e-ed367bec8613', '279f8a2df02e31cd5c0610abd6e164e7d89682cdff221c752dd9f1788d477970', '2026-12-18T23:55:32.908365+08:00', '20260825080000_add_dark_theme', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5ee7b634-3869-419b-b84a-5e911833e1eb', '0d12901a907049f1bf75f876c20aabdc90b3f22c7418e3bd25c90de5583d75dc', '2026-12-18T23:55:32.908365+08:00', '20260826000000_add_telephony', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b19cf465-4123-4e73-a925-a823b9a86919', '6d7b01e72d66ab4337b1bee50c1c642d6a5d139a857a0bec021561758a23cfed', '2026-12-18T23:55:32.908365+08:00', '20260827110000_add_parent_id', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8164c4cc-33d0-4781-94c0-6b89ee2d8fc6', '892eb02357dfa10a8d4deb9929a301d3d595f0a6917a1aa403b9323cf5b9ecf5', '2026-12-18T23:55:32.908365+08:00', '20260827160000_add_role_pages', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('cf6cd9b8-a1a9-4a54-9602-87dabb26e68c', '330755a7c53b2d5b8bfd007c4886b365c6da50004a8700ee16d9cacab0f7cd3a', '2026-12-18T23:55:32.908365+08:00', '20260827170000_add_notifications', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('9575fe09-5082-4c23-bd0e-6a707ee194c8', '6e693f46bc0ba2827aedfdbb1edeb15ee3c5d13bd8e9bcafecd15b180b35f905', '2026-12-18T23:55:32.908365+08:00', '20260827180000_add_statuses', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a8186426-2f7c-4b19-8e1a-595ce623d741', '64ef5f52cb0deb10d3f9c1b85ce431de9cb5cb99b106f6bf5325839e1c8e7538', '2026-12-18T23:55:32.908365+08:00', '20260827190000_add_role_assignable', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('72ecd40e-8472-40b3-adf2-e115448a09e9', '45e791942061fc8119a79872a72c4adb4c1c9d1e690850a3423bb753a453d911', '2026-12-18T23:55:32.908365+08:00', '20260828080000_add_user_fields', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5932ae8f-937a-4aea-9552-dba014699a0d', '50351158d49d8a2730581770dbb6f0ce1673a632911ecbf3a02d607ad803b9c2', '2026-12-18T23:55:32.908365+08:00', '20260828230000_add_chat_reactions_reply_recipient', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('be51423c-8f7a-44aa-8aa4-4793ed683a02', 'e758b36fdd3caa2a985e78dbd7458b303d3045ecba0ad5939dde31cfdb1f7fc5', '2026-12-18T23:55:32.908365+08:00', '20260829055849_add_news_system', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('94c9972e-2c13-46d2-b559-fbadaa50ed62', '628aaf22d19a95e5369143245069fe06d0afc2d2451cfb4a0570c993a60c8f84', '2026-12-18T23:55:32.908365+08:00', '20260829062302_add_news_to_allowed_pages', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('469f3059-875f-4c51-bd94-8f94d23f827d', '069b3abac849b3dfc9158bea587f1a415cfe9bc525542cba66677c209193058f', '2026-12-18T23:55:32.908365+08:00', '20260830110000_add_task_history', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('db2eed95-e8cc-493b-98fa-1bfd12f59894', 'fbd68687a10b48471e98f1e13c02ccd4677bbf0d6590102c3ac8dd51a3f0bc28', '2026-12-18T23:55:32.908365+08:00', '20260830143200_add_status_is_active', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a6133f34-9d1e-49df-a8f1-f5b783034a66', 'af4c4b08f7cae5decc195f5f7b47aa80612257960595cdfbffff0e57b8b9b53a', '2026-12-18T23:55:32.908365+08:00', '20260830210000_add_task_curator', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('887a401b-623c-4bb4-b47d-5a89e003435d', 'a2a214676389d2e838aad867d990cad20a2134a4ae17d4f1e116f7e5c80a386b', '2026-12-18T23:55:32.908365+08:00', '20260830230500_add_can_be_curator', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('063b44f1-62d5-4f8c-8fa0-2efafe392c68', 'cbba941d9416672adf1fb1ab3ff32499455c7590e7da33fd5f74869f4849935a', '2026-12-18T23:55:32.908365+08:00', '20260901_add_is_internal', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('95340f03-9f18-45cb-bad5-ebcdd484d488', 'e5acb310cef2af41764115026ded46d889e0a1ef09d070682e14d512d5616dfd', '2026-12-18T23:55:32.908365+08:00', '20260901_add_notification_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('1c939f02-7953-4154-a883-f1b822932a1d', 'e065ac1827d1d0ce745b0becb455c7e0f94f57f35aeb5e9138819f1cbfcfb303', '2026-12-18T23:55:32.908365+08:00', '20260901_add_ticket_number', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8f8be259-a223-4637-9ddd-5de54ffca3f7', 'b3e189758c2580dea0f22067d05d1820b6f5010ebe823b6a6791adbc156f3874', '2026-12-18T23:55:32.908365+08:00', '20260901_add_vk_callback_fields', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('00840bc1-5913-4be8-bef1-e73b3cf1ad29', 'd7547c33529ac7693008f1aac05aea38ef39655f0058be62d7443f3efcdcbf09', '2026-12-18T23:55:32.908365+08:00', '20260902_121800_add_contact_max_fields', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('1aa7ce18-c0f4-410b-be1b-43c026a72a8b', '6c4e2bcadd92144c1879c261c6cbace71b04da382c2c85a858ab021900cba75b', '2026-12-18T23:55:32.908365+08:00', '20260902_160000_add_role_notifications', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a59a85ed-8bca-47e8-8ddc-aab59264b1b8', 'e27d1ea392368587f51c3c381738fdc2991db9e03d1876ed1c7648bf4cbd3b6c', '2026-12-18T23:55:32.908365+08:00', '20260903050000_novofon_full_integration', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('be5eb52d-f795-406b-aeb6-692cd81981d2', '0879f6c7b4f5e3235c10a125946fe39e52f03898c11cbb66309ccc152286eab9', '2026-12-18T23:55:32.908365+08:00', '20260903_010000_add_is_locked', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e9bf4153-4c40-4674-ab24-b873f53d3368', '933903f2ee0e6bc7c8f5581eff8e18a86e9569c7fcb1066fa338653e2da65b76', '2026-12-18T23:55:32.908365+08:00', '20260905_add_contact_project_relation', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e2826ce7-ec2e-4975-93d4-5dada09e656b', 'be4b115ed005811c8b30b033871795fcc5d3c92e9e2ab6e20067e7dc4f427aaf', '2026-12-18T23:55:32.908365+08:00', '20260906_add_file_tab_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5061720a-6207-4da1-bd95-b97d20f10d53', 'c28da3569520b01bf84e5fcb69b18a6a00c24ddbea04b058145c38ad0ce22b9f', '2026-12-18T23:55:32.908365+08:00', '20260907_add_path_to_file_tab_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c5c41729-1d79-4fb0-87c3-a16d0e1c503c', '699d2f9c5ebe660ed408b341ceb5315835bb788c151d530e8a803766e60dbada', '2026-12-18T23:55:32.908365+08:00', '20260908120000_add_reminders', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('06311df4-5e4f-488b-93b1-9648a8afbbd3', 'f648ead8414ec5eea5d150b697a9039591bcf69fb6e14a1cc6e656192bb739fc', '2026-12-18T23:55:32.908365+08:00', '20260909093000_shared_reminders', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('fe5d9ca5-7345-47d5-b57b-e840e923628f', '2b0ebd34bb79f2d289d16e75a10abdb458a4f18d2e55557e52690dac75b0aaab', '2026-12-18T23:55:32.908365+08:00', '20260909180000_yandex_task_address', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c7865a17-40a9-467e-9d6f-217491e04ff4', 'bc338045acbfaa64d3cc4b3da914e6f534f7e555d1adfcfd40c5ad9a3b9da9ae', '2026-12-18T23:55:32.908365+08:00', '20260910_add_products', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('42080913-4f65-485c-af24-dcc0e1eef087', 'ca8111c015192099a34163d59deb2e56ba20bd65a61587c690fe3a8319c12107', '2026-12-18T23:55:32.908365+08:00', '20260910_product_images', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ee20043b-b633-4522-837a-eb95a413ddb6', '4a10ab0607d6a691c354b782888b5be6e72f2d4e47d564fc891dae0649d6aedd', '2026-12-18T23:55:32.908365+08:00', '20260910_sms_tasks', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0cdc0d37-4b0e-47ca-888e-07a14dc20133', '35377385b7eca837ddf237d5f7929cfbb5587614bab1e261f6581cd064bbf557', '2026-12-18T23:55:32.908365+08:00', '20260910_vk_market_oauth', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('81fde6a4-2bc2-469e-9e82-06f7fbaac028', '86a4996891379230f61045c51b44ac2415a588f02d704a369da98df1034c3fb4', '2026-12-18T23:55:32.908365+08:00', '20260910_vk_market_token', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7e3d1f35-5786-4cd9-b249-485110ab78e6', 'f16fe9f045a962a2655078246adc19668af64d979d2fe8f1b8200efae2200197', '2026-12-18T23:55:32.908365+08:00', '20260910_vk_sync', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('12338053-d4d3-43de-9734-d8d38e48451e', '8ebf610f1626d845e827f808c1999fe47b71412f3e758caeb2039f2e2c94868d', '2026-12-18T23:55:32.908365+08:00', '20260911000000_add_branding', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('fc3fbc30-1cfc-44ce-9cfa-656137f76426', '4a2869b814e75e598e446e28b376831c29520c1dcf91802a7a7d19d00a816db2', '2026-12-18T23:55:32.908365+08:00', '20260911_add_beget_partner', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('487ae12b-4263-4530-9aa2-ba56731526a8', 'bc90286187e91638fd94fd32f06eda7450524c5a3dcb191f1d6bedf343a1d500', '2026-12-18T23:55:32.908365+08:00', '20260911_add_beget_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6e3b72bd-3d5e-4405-bcaa-27909869d6c1', '6a64b2ffc2db182ec2f9b7d77efe638ddf16c5b79fa987a371ec450f3f6e67f6', '2026-12-18T23:55:32.908365+08:00', '20260911_add_beget_update_time', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('76cbad6b-9664-4171-aca5-8d221d09e4dd', '595fdebedbe4ed9357fb761cfee5f88c6c60f8af51733c55a7c2022e2f42fa84', '2026-12-18T23:55:32.908365+08:00', '20260911_add_pskovline_plugin', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('9dfc1c9d-7974-419b-8a88-c672622c6931', 'fefc9a3714b69af4e190bfd60226456a2dc26f8eb0b81a7d8a99269e937f9fae', '2026-12-18T23:55:32.908365+08:00', '20260911_add_tochka_interval', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('db6e5f8f-69eb-445e-9389-99700a118521', '3b9db3d10edf984ed8a6388d24fb32729752168a8244f39153e84c54613d96f1', '2026-12-18T23:55:32.908365+08:00', '20260911_add_user_task_defaults', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ab34e4c2-719b-4915-b21e-9e2c3388410b', '2a64a0ea8e4ab8e9517faf7ab973c7cbecef9566886eaa51213c2eccee493fbf', '2026-12-18T23:55:32.908365+08:00', '20260912012100_telegram_user_chat', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('707cbb31-1bdf-4981-9377-29363e4e7e67', 'aefb32bb85eb61cb108ea35f00d2f5207e0f35b215998378686d443542c31075', '2026-12-18T23:55:32.908365+08:00', '20260912120000_add_handler_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('85aca324-5c5e-4997-a4e3-7b62a9fb1a85', '65e5c38afbe054d24b807b9678b9001a82a697f415eb9b0f1a4b4ee537bca04b', '2026-12-18T23:55:32.908365+08:00', '20260912130000_add_auto_reply', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e00577a7-02a5-47bc-bc6c-e3fc6164c9cc', '94cb9360da2a65ce18aa6cecf1edf9ad71719999e7b5ee71d56f319a3fe09d57', '2026-12-18T23:55:32.908365+08:00', '20260912140000_add_auto_replier', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8db92267-c39d-40c7-b730-54a8cc8467fb', 'b5ccaaeea097038dc5fc37d15aff941cff6fcc5ddb991cb6cfacadd0d8c340e4', '2026-12-18T23:55:32.908365+08:00', '20260912150000_add_vk_profile_url', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b4559d5b-bf87-43e5-bd76-c62d5c5ea850', 'fff3780f37bb317a6221e523176145f91c44271036b92e3f2d7a6d6045d1fcd4', '2026-12-18T23:55:32.908365+08:00', '20260913010000_add_dark_logo_accent_color', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c051c5aa-1814-41af-975c-58175861a84e', '218b2108febed948fd21ea6bb56077c0f781c4a45b08e6382a738bfb512a9cc6', '2026-12-18T23:55:32.908365+08:00', '20260913_add_onec_entity_sync', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('157298e5-8701-4232-8747-5b21b36e4b4e', 'f0e16170ed330f94f6e0184977c5de5603f56e084e485dc2377afb6ef3ca0c9e', '2026-12-18T23:55:32.908365+08:00', '20260913_add_onec_plugin', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('56ce05e4-ab32-4a2c-be91-4e1622e52ec0', 'caf7923092af57522cce52b5aaa30f5b8144c7e1c0789bd019e76d1cc90fa487', '2026-12-18T23:55:32.908365+08:00', '20260914000000_product_categories', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('87fd71a6-96fd-47bf-ba95-61a9f3453e85', '4f2bbd7fcbfc3c169ef46af0715ffe65f17d8367635e21d21cb30b0a0eb08070', '2026-12-18T23:55:32.908365+08:00', '20260914_add_email_filters', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5e88bf12-2800-409b-81c2-c8ad0261f82f', '73c2ab25301fb76aaf55560d33d3d8689b74cbb73a43ed2c627686975e84eea9', '2026-12-18T23:55:32.908365+08:00', '20260914_add_news_cover_branding', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('20956c53-3cd4-4203-88dc-cd3cfe9b1613', '9a924442913ecc9cd179977a131f2c9e2284ce1a8e687bee2be791fe3022cbb8', '2026-12-18T23:55:32.908365+08:00', '20260914_add_news_permissions_roles', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3a0513de-c5eb-4ad0-9d34-b9b19cd0881a', '0d4116dbdcb17c4b0698f1bfdb0172586655902b10e833aaea24c16944d2d37a', '2026-12-18T23:55:32.908365+08:00', '20260914_add_news_reactions_comments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e5c700b4-de0c-46e6-b860-699d186a149c', 'edc50c074e5dfc4322371aa9bb8362fe9208f579e0ff57084a9391bb218043de', '2026-12-18T23:55:32.908365+08:00', '20260914_add_pinned_to_home_news', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('325b162d-5544-4a50-a8c7-c6243f5e639b', '3bc67167fb7c3e0e5714d93f3a8564bcc00a5cfcd43de6102939219cf50b60ca', '2026-12-18T23:55:32.908365+08:00', '20260914_add_show_finances_tab_to_roles', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7f6487e2-4d0e-4392-b1fd-51b733ba52d3', '1d258b4315e42a1f3e975fbb75460d0a269697811c4fb5bf0358a21baeb06097', '2026-12-18T23:55:32.908365+08:00', '20260914_add_task_status_permissions_to_roles', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('63656365-9d20-435b-aab9-4d3c70f347a1', '1e73f691952dd99221f214920bdd45c4e1a85e4d2cd9ea53d0826a5cd553028a', '2026-12-18T23:55:32.908365+08:00', '20260914_remove_ai_assistant', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('41f278c7-b8d2-4e1c-8600-be166785c190', '6a98411cb84c88769b193d227e29688ee28d2ce94f8a484c6fc4a2f65cc41dfd', '2026-12-18T23:55:32.908365+08:00', '20260915_add_email_filter_spam', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('28fac9d1-2fc6-4bae-bb9b-271ab5d9bb59', '05c85e9ccf8d783e067d9f995d2b17a0362202bfd87cffadb14f2fb55a4c3103', '2026-12-18T23:55:32.908365+08:00', '20260915_add_email_parse_rules', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('826cf97c-0441-4d6c-af42-fc16021b6189', '299353e2793faffe793fea9fa569222d5b2e7ded896b3d7bcfbde1f80a51f5d2', '2026-12-18T23:55:32.908365+08:00', '20260915_add_onec_kind_folder', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8f8ee8dc-a7c3-40ca-992b-de0ab7720cb2', 'e1d7864a7cc66535e9eb40fc9fa02fb26e38d32553939d472756314f3e7fb835', '2026-12-18T23:55:32.908365+08:00', '20260915_add_product_on_vitrine', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('83e13466-3d2e-4de9-b542-03ee70688308', '06dcd2aee44aa782a41f392c0b5f797585ac4407a579e23bb82da667ace8a1d0', '2026-12-18T23:55:32.908365+08:00', '20260915_add_role_can_handle_spam', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0335fe0b-2787-49c1-ae1c-a0afa309c587', '1becb4e78a6b5706f850e483f62ccd60444f1f0f274fa44558e4f218ba3a8677', '2026-12-18T23:55:32.908365+08:00', '20260915_add_splash_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('2c1c7534-ccd5-4dce-b30b-4516bc4bbe96', 'b1de575b6da218f470a4fca3a829c6217c55cc65750a951edb8a23c91727bad8', '2026-12-18T23:55:32.908365+08:00', '20260915_add_web_calls', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0cbb1297-c95a-4106-9677-6270ff46a15f', '8685bf361229684cf08bbc036e0654b732cdbad32e7ebcf8ce0289f2978672e6', '2026-12-18T23:55:32.908365+08:00', '20260916152000_add_stock_access', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('55e41c4e-0311-43d4-9302-18114505b28c', '449d50921506e3b44ef7c36b6004d39202f1828fb3ea670522f79ba763ea7297', '2026-12-18T23:55:32.908365+08:00', '20260916174500_add_user_mobile_nav', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('68913753-3469-4945-bbe4-ab5f5ccc2760', 'c0e609033c6701bdeb592b1588caa2fee4925eaaa80c7e24765db46e2ba64b95', '2026-12-18T23:55:32.908365+08:00', '20260916195500_add_price_catalog_flags', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('82f44a0b-5ffe-44cb-833f-9175e7bf73ab', 'cfe703bbfcdca175224c408434f39c230475dbcf9966dcdf8aef9c268446b4db', '2026-12-18T23:55:32.908365+08:00', '20260916232000_add_contact_type_catalog_flags', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d42d23ae-a74c-4a91-b836-a5886f015bae', '0f7aa4bd4a1bcb73123f32c2e6811943c0ba6a407448c1ffbf45353f1bb4dac8', '2026-12-18T23:55:32.908365+08:00', '20260917100000_vpn_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('35ff0602-f368-4f27-aab5-4f7b73a8d49e', '451b3c219dee33184de6b1460b11dba858e8d3b7a63c4b48dcfdf1124732c51a', '2026-12-18T23:55:32.908365+08:00', '20260918_add_dashboard_metric_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b56603ba-67ad-4378-a2ea-52e41068740c', '9b959d89be597e2cd3ab3afa1f7b083ac69bf74ef224cb83c9822a560728465e', '2026-12-18T23:55:32.908365+08:00', '20260918_project_users', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('654f96fa-689f-435e-8905-2e821ffb0940', '2b2b823557b9b51afdc168a934915bbacb16a3e97216ac9990633148dfb3c898', '2026-12-18T23:55:32.908365+08:00', '20260918_role_can_access_projects', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('dbf864a7-2f62-4022-8cde-fbdf7a43d155', '25fded8f3b1a7c3025e684f513d3a0398164adb7b318d775a369090e875edb68', '2026-12-18T23:55:32.908365+08:00', '20260920120000_add_diadoc_plugin', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('53398b56-0298-46fd-a4b1-4791618a9f20', '2334325cfbe3425bee282a440fe5539fa8f4bf1c6200c25fa3272f348d6594b8', '2026-12-18T23:55:32.908365+08:00', '20260920130000_add_dgis_plugin', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('22daf7f7-9f12-4d4b-9521-6f4bcbd9dfe3', 'c057590a0c6a6a495fa099e6334b48837fcc64899d0daa7ad18d9f4280cac70c', '2026-12-18T23:55:32.908365+08:00', '20260920_accounting_module', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b8b02455-e88d-44e8-b5a3-64dd893455af', 'aedd38ec66c2caae46c141229f7b3ccdf0d0f7a9d016b5ff373219f94b45953e', '2026-12-18T23:55:32.908365+08:00', '20260921_add_theme_setting', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('461c2e9f-a4d0-41d4-b048-a5d8e9b1fd70', 'c0973778af291772111394cb2df252c2019259f59937daaed946c748dbbcd05c', '2026-12-18T23:55:32.908365+08:00', '20260921_sales', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('fd49f39e-ff7f-4487-8072-76d62b06ac3e', 'ff5e2e36b0483ed0620960e8b46c34512affc369b6882f69908f7aa93deaacee', '2026-12-18T23:55:32.908365+08:00', '20260921_webrtc_widget', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e14e2446-d6bf-4a85-ad02-554c50929070', '82cb935aab10c380da57ff547fac5fd3a6d134909b7ac6eea0e0f5495e662ed7', '2026-12-18T23:55:32.908365+08:00', '20260929_ip_is_organization', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('914e3303-f1ef-4a99-9375-76c0b218c145', 'aeebb5684a316157d287cefed2a4db96c4b45abb8f83fb56048d9cb6305bff9a', '2026-12-18T23:55:32.908365+08:00', '20260929_remove_contact_company', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('88a67e6c-508d-45e0-a20a-9a1d219b173c', '74a2d924d99c33c8338ace9d8bccd747520f5c7e4429a3b3e9d879d2cd839166', '2026-12-18T23:55:32.908365+08:00', '20260930213000_add_product_article', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('43d9681b-2b1d-4f37-9eb4-e398c057be3b', '9c642ef4c6e090a9bee6df755411e1a52c785a2969749a653bb29d56ce5287c2', '2026-12-18T23:55:32.908365+08:00', '20261001013000_contact_accesses', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a527c1d3-8dc8-4828-a21d-7896d0ff9512', '645f3f6d6d681ce7bc166c5f109c31bd7aa0e4ba63846f15ee0fb0f60a090b48', '2026-12-18T23:55:32.908365+08:00', '20261001033000_contact_birth_date', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('67f2fc29-3e32-48b0-a31d-16e80e2ce988', 'fc7f327e8ca9074a08a55449e98709974b8f709c2bcac727f2ae7cb9feb498df', '2026-12-18T23:55:32.908365+08:00', '20261001143000_contact_address', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5401f0c1-2af3-48a2-8b66-efbad668973a', '6cd134a142161706c5831efd048667fb042a8f5f93aa5a101c317cfcde9a9e34', '2026-12-18T23:55:32.908365+08:00', '20261001163000_contact_telegram_username', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('2ebc4b37-fb07-435f-a292-966a24edc798', '13af2162903a15f9784570afac6160a5beb47457d989d1b101756c5c773942cf', '2026-12-18T23:55:32.908365+08:00', '20261001223500_legal_documents', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d315a155-53ec-4fae-8ef2-ded7a8ee5408', '75fffb614e4e93acf7c084a9bbeada63a296209bfb074928bf61e2021366ac77', '2026-12-18T23:55:32.908365+08:00', '20261002150000_product_subscriptions', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f7245408-7b68-415b-ac8d-5905748987ae', '4be74e026e7569bd0c51ccab8c1337535a2e1bbf8f08bcb6c7bc7a2bcbfe0121', '2026-12-18T23:55:32.908365+08:00', '20261003195600_billing_price_flags', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7a6829fe-cf4c-42bb-a3f0-6539c381d5f1', 'ba5a58fc1734bb321210730974fcddf197c0b8bcf0b5e2db1c8614f11bac0654', '2026-12-18T23:55:32.908365+08:00', '20261004004500_promo_block_button_style', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d25d356f-4ee2-4252-a447-01d58b52e4db', 'fc72ff694881beffc14de84c9214d1bb8cfeada23bd90a48bed4ff8ade5ae304', '2026-12-18T23:55:32.908365+08:00', '20261004074500_login_slides', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('05623ef0-a567-4f56-97cd-2133b800c8e9', '42d9b1a42c7f35b081be3ab078d3d4d858771a53e7e3e9a6b4dc0a49c17adbe2', '2026-12-18T23:55:32.908365+08:00', '20261004111500_login_brand_text', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('35f10979-1275-4911-9694-26f360253bbc', '95aff7d0f8be26d1ee5c0964f8a1a692e6ef5fbaba794ef475b1bfab98ca07e0', '2026-12-18T23:55:32.908365+08:00', '20261005120000_add_tochka_acquiring', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f2d6568d-7fca-4a04-9cc3-f6d020128855', 'e8d965957b50c9f1ea1c3853e800d2ff2c53d82fcbb102b1f574905374303127', '2026-12-18T23:55:32.908365+08:00', '20261006100000_subscription_ends_at', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('461c83df-0711-4657-a639-01bfc1ef8afb', '76de27212139817d8d99cb47781f5f66415f8f302c03cbfaecd695a361924c22', '2026-12-18T23:55:32.908365+08:00', '20261006110000_subscription_statuses', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('532c749e-4ce6-48f6-99d3-3b68231943dd', 'ba66293619eb7d88877231f2626df74d3ad974551c26f059beb26514db20b259', '2026-12-18T23:55:32.908365+08:00', '20261006120000_subscription_renewal_payments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4f18f2cb-8b4f-4d5b-8de5-fc52026219b1', '05045aeadbe04e272c2e9ff02534c9f55f4fc00074ee80db9403eabe22dd63d8', '2026-12-18T23:55:32.908365+08:00', '20261006181000_add_user_stock_access', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f62c44f3-c7bb-42cb-b83d-d943aba4503d', '093e1b0c49dcbd7577312db4079ac8ada3215408f8f8c5afb6347702cf39bff3', '2026-12-18T23:55:32.908365+08:00', '20261007170000_product_tags', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('26ae8ed8-f9d8-4eb9-afbc-1d6da9d69775', '4e895d02e2e5e7703a766fe9a7e4ac8d03859734e95b40407b4efc241c374b3c', '2026-12-18T23:55:32.908365+08:00', '20261007210000_ozon_seller', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('98a61bb0-726a-425c-bf38-b588a39e5883', 'c42f7877b644daf552e1d162968ae7de1373e9d89a6b351f13c1d68f83701f95', '2026-12-18T23:55:32.908365+08:00', '20261007213000_ozon_default_type', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('1b0f1381-5242-4e5c-ad76-cd70c03d2eaf', '626b96851ed118cb112b8b356e5e1872b12cffffd64878114da5bd5146875d3e', '2026-12-18T23:55:32.908365+08:00', '20261007214500_ozon_category_binding', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d6c9d002-bcbb-48b7-8c0b-e1bc9a2fae1e', 'd3006fd7abc39a802e5ae4eff7d65d7a80ac52a99e202f32fec2275874bec0ba', '2026-12-18T23:55:32.908365+08:00', '20261007223000_ozon_product_id_bigint', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b4f207b7-41e1-444a-8310-72d6a4703611', 'f55a22e0a0825e32cecef7e374a6dbd49f8ac38eff67e10cbbb1c4d38f4af334', '2026-12-18T23:55:32.908365+08:00', '20261007233000_product_weight_dims', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ced89165-be7d-4441-9e7b-8ce605307b92', 'dff6d952eb5f13d0623b6f02e9cf21d96d00d4e62f802f939467ade3bf217b86', '2026-12-18T23:55:32.908365+08:00', '20261008001000_product_brand', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b57f2ed7-2466-4341-90ae-ec02eb2ec73a', '13121bea85e076e53fda3bb9a8fd76ca186211e1c525e560afeec27b247b979e', '2026-12-18T23:55:32.908365+08:00', '20261008011000_product_tnved', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('012a5473-c771-4edf-8999-92cafd6e26f2', 'daea88ee276c434ea1e29004aa54f858ac1cf8d49e21b44b54ad15a87bfd4b5b', '2026-12-18T23:55:32.908365+08:00', '20261008015000_product_units_g_mm', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('13e7edc3-c4a4-4805-b0cb-32dd0697ebd9', '3709d1d3ecc1d925d2cd0cf16b17d9ec636988f37d953b1ae8a0f5504977df90', '2026-12-18T23:55:32.908365+08:00', '20261009144000_vk_market_token_refresh', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0aa773b5-1327-4da4-a322-43a91796c407', '73b52f0179ff75fc5ee2a221717c69d66ba466f75b7e712df1ae6e6813a2aca0', '2026-12-18T23:55:32.908365+08:00', '20261009200000_support_chat', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8ced1d30-2352-41f7-83b8-5a86633b603a', 'a69ee992f54bf52dc79d31249a8cd835905ff8fc898265c54441569f25d0cb6e', '2026-12-18T23:55:32.908365+08:00', '20261009223000_support_tickets_visibility', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8b60b730-2be9-433a-b330-f82dacd0589f', '9761b70bdda8d4bb64e6351fd0be14a6cb53db56d1e90f3488be9c76b14df488', '2026-12-18T23:55:32.908365+08:00', '20261010000000_add_seo_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('efdaac56-ecb3-4060-b79d-ecfe19879cbe', '3d3f967e92fdf68c3af91ee56a7e903ae785440c38b1f3921acaaeb9bfce9cdb', '2026-12-18T23:55:32.908365+08:00', '20261010191500_add_product_default_image', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8ae412e9-068d-4c2b-bca7-01d0f73ce5b4', '8e59a0512b5e5de767b9d15a5849c41f3c5fa8a4399f6429e650795c660089e2', '2026-12-18T23:55:32.908365+08:00', '20261010195000_add_product_card_style', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d84aa553-a757-42fd-bb89-2e453f18a369', 'a9839d84e69a5a14e3eec786562d89bf192be7447b6b7624b07a7d4c845a9f88', '2026-12-18T23:55:32.908365+08:00', '20261011140000_platform_tenants', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0776660d-0dc6-4e2e-b931-2e13e246e2c8', '07ff4798826c48d98c62f8cfb95ef3f0e13a4cd7ff2453a44a071c29d616c49e', '2026-12-18T23:55:32.908365+08:00', '20261011160000_tenant_support_tickets', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('004040d7-63ca-4c79-9750-c37b101719a7', '5b7c2aab3e0e490de792d3563b97ba7f4a53569e9353c3ab5298f611880fb4b2', '2026-12-18T23:55:32.908365+08:00', '20261011180000_crm_tariff_plans', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('177958f3-8fec-4449-aad0-305f7d16df77', 'bfd54b468f6f9b34ea3b42cce558a59f8e5818f9f7a15e893bfa03a9a1872457', '2026-12-18T23:55:32.908365+08:00', '20261011190000_crm_subscription_pages', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('14fd12b3-b361-4fdd-954a-78beec325fe2', 'a7580b883265be58acc5f6ec5b85a6b3e79a49573b3792b97f85061bbedff1e8', '2026-12-18T23:55:32.908365+08:00', '20261011203000_tenant_pay_fields', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('09ec4e83-8914-4956-aa41-c3bb17006f07', '8a4d07f0700e87a330b6c2a2822f8f6674c6ba6b50d98a1b12c7e2b9a3013a50', '2026-12-18T23:55:32.908365+08:00', '20261011222000_crm_cameras', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('16a0ac12-8337-4c11-91b2-ff541a270fa7', 'bb31a872a1cdb8f0963c2bfcd3014f376d717c49dcb42a830426a80e5865a4a5', '2026-12-18T23:55:32.908365+08:00', '20261011224500_crm_subscription_options', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('2922b608-c37c-4013-bf77-ce01c1d73d35', 'f021d1e73d5ef720e722f94842d395891f5016a837a5c8f58aab8e0431aae601', '2026-12-18T23:55:32.908365+08:00', '20261012012000_crm_calls', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f8dd6101-0d45-4532-9944-ffd82e900128', '41bf312a64ef260c32a6dc66e1fbd7de0e45368e990a6f35e0500db5dcf885c7', '2026-12-18T23:55:32.908365+08:00', '20261012020000_crm_integrations', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8c56942c-fd71-4b3c-a81e-e34e4634aa52', '6186d2261cd19d275eaf6029777b4c2024e15a0761f9eccbdae49cc1cffa389d', '2026-12-18T23:55:32.908365+08:00', '20261013204500_help_articles', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d16b0d23-cfbb-46d0-8733-c5716327f11a', '80af48117d48a4494e028d7966bb83e2a17c10e1a26bac28d2432321f2d498a7', '2026-12-18T23:55:32.908365+08:00', '20261013210000_tenant_ticket_attachments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('cc625bff-097a-4d43-a377-0b6f55fd287b', '72ab017ac7872c8cd4c8963fafbc9cccb64959aff63ae2f8cafcbe9ce66e1d2d', '2026-12-18T23:55:32.908365+08:00', '20261014120000_schedule', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5f26fcf6-668b-4d3f-9b41-13e709b5fde2', '174f143c40b8c4a28513c51f8a9b753810d2bbc8e2fcb201447ac1d74e8b33a1', '2026-12-18T23:55:32.908365+08:00', '20261014140000_product_crm_renew_months', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8f9f8d59-00d2-4020-aa1b-f97bd1c93d11', '620e41a9218f61ff62dda63617efb5cf22d906684418ad6fcba38f140160a004', '2026-12-18T23:55:32.908365+08:00', '20261014150000_schedule_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a04436b4-26c4-4732-99b3-39c5d468e707', '7218d83203d2d6b71d22d2d59ccadfc1cc12db0d79c03aeffe20e19d300cac33', '2026-12-18T23:55:32.908365+08:00', '20261015103000_role_show_calendar_metric', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('fb10465d-6833-40e4-8e8c-630e5cc4b6de', 'edb74c1bcca8961cfdab0b8fb34d48fdf10aabe6b3e55131a36a998e96401f2b', '2026-12-18T23:55:32.908365+08:00', '20261015130000_user_calendar_timeline_pos', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('65b5baea-6594-484d-9b67-ea631059f8ca', '2b9dc1848a66362fef25f661e6b6074d3cc999380df5d79305757578aab15ca5', '2026-12-18T23:55:32.908365+08:00', '20261015160000_user_calendar_timeline_size', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6195fbee-1064-486c-ba1f-118c5071aa9d', 'ab711df423380ca189ba16c5efd977231abef4a48cdf4985d923af20fce942b9', '2026-12-18T23:55:32.908365+08:00', '20261015170000_user_calendar_theme', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4bd2f4ee-499c-41dd-9ede-058824c54201', '95cf5a607326e34932a366477a4518507c960517b3b033a6db65071d3071ccef', '2026-12-18T23:55:32.908365+08:00', '20261015213000_status_auto_change', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('9ce06993-e63c-49a3-9ae2-0272a21985bb', '1bfcd143f97094ceb2bdc0549eb14f0aa3cd6c3349d85cd571ff7af04ae03651', '2026-12-18T23:55:32.908365+08:00', '20261015223000_status_auto_change_enabled_at', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ac51e624-9ba4-4990-9ce9-0fee77e96e12', '57b2e1b922d573b0cc579b8dff719117cbeb789d78bcc924362b85469a10cf58', '2026-12-18T23:55:32.908365+08:00', '20261016095800_task_is_favorite', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d2ba6cd9-187c-4c40-96bd-d0e96c558e64', '60fc5973495f838c35b3aa9b3c82a2c61e518375f763296fc9c6f7a8bc295026', '2026-12-18T23:55:32.908365+08:00', '20261016203000_comment_pinned', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4ad8a1f2-305f-4f14-abe5-bc71ce6da53e', 'fa5549b7ad4078d35685a5d2f8c0067e67e8896e4eb58f922e53ab1ad1d38a16', '2026-12-18T23:55:32.908365+08:00', '20261016220000_task_favorites_user', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('794e13c0-b51b-4047-9361-3dee3bde452c', '63c5e3f8b34804f17937dee9d0db63113e1898a820f3b6454799b4f1d7e9fbdc', '2026-12-18T23:55:32.908365+08:00', '20261017010500_role_is_system_handler', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('50b03ad2-8be4-4581-b5db-d12c446dc072', '2903da31c71ec49195ad6c84f5f85e4530bc2b49bfce95690685f8e12438db45', '2026-12-18T23:55:32.908365+08:00', '20261018164500_role_contact_accesses', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bed29d99-7521-4201-bffb-9d2a68fdd0c3', '33309f2d26c9ef6e6f9d75b911028acb91c3cee679ed1dbba64d7c71cbcf518f', '2026-12-18T23:55:32.908365+08:00', '20261019120000_split_vk_group_plugin', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6d0c765b-40bf-41c4-8201-4f5361fb5cd4', '089510b658e9f4be923a2fa47d7b8bc8d70d3c08a4bc97326e74c5664d6fcd48', '2026-12-18T23:55:32.908365+08:00', '20261019160000_ozon_seller_auto_sync', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7b79de25-a33f-4477-a59d-b58c18a9350e', '0b54ea24c532142930abd0ca0c6ab08e68feec49842efb7abf65f60cbac62d97', '2026-12-18T23:55:32.908365+08:00', '20261020195000_vk_user_id_bigint', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('813e15fc-77e4-4b3f-baea-c5d632da4030', '88c5c29c37e6b16a9527e2e09d26f552fe4a20f7716717cf326521b020fe7d07', '2026-12-18T23:55:32.908365+08:00', '20261020196000_vk_peer_id_bigint', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0c0e2c03-85f7-4264-8e53-04d9f5a5fc20', '1b7241d7876616e1836afefe1188867c71e9e18a93b9df4d939d2b26221a8901', '2026-12-18T23:55:32.908365+08:00', '20261021001000_hikvision_plugin_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('07bd3ca7-a7e8-4234-84d4-bd1053b30d69', '7ac0b996be0095be5f4a71d408c93eb78360ee2e2e20024e4489bd8cee5a0893', '2026-12-18T23:55:32.908365+08:00', '20261021083000_hikvision_validate_code', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('10f0947b-e7f5-4be6-b040-812f8a25d96d', 'ddc1d833fe5f8c14e7109c646ca26f36d66e5811859fddae38c68fca940fb0df', '2026-12-18T23:55:32.908365+08:00', '20261021160000_user_timezone_and_task_start_date', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7d90b2d2-06bd-4e6a-9927-f885b8b32dde', '5e5a2b7e81c432fdc4df594fb4c4cd71d1e59ec296d8d363cbd009b54298ae31', '2026-12-18T23:55:32.908365+08:00', '20261021165000_task_start_date_default_now', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8fcad3f0-ebcc-419e-9998-33c7781690a7', '88f812c5c8ee45533e8ef18634777b61965fd098da246f98f65ef2758d7be15a', '2026-12-18T23:55:32.908365+08:00', '20261021180000_add_email_mark_as_read', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3039c99c-84c6-4ddf-884d-c47aafdf7f70', '5bb5f931d811d416234da2b157b1a66aeebae91ef70d1ca9221e2e75f0d2b494', '2026-12-18T23:55:32.908365+08:00', '20261021190000_client_devices_and_contact_key', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5ff0a4b6-6999-4cf5-b238-2974ca8c1594', 'dbf3c025606e815cea353427cd41ba9d0153de572c9965b9bed60267b2c38b4c', '2026-12-18T23:55:32.908365+08:00', '20261021210000_client_devices_updated_at', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e9137301-8d18-4e39-ac7f-816c41087dd0', '6a0b0232d3bf10773255589ad4a176f1d66afb69e6dc8e4b170534f44a2a7e68', '2026-12-18T23:55:32.908365+08:00', '20261022190000_system_timezone', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('75a07528-c6b0-4a98-ba90-c0e7f3380f96', '577ca7db06faf1b5f8f39d05e88584646440f853310c7d83e7291612a750973a', '2026-12-18T23:55:32.908365+08:00', '20261022233000_vitrine_favorites', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b1b3f8e7-bc06-459a-ad48-afacaa48bde0', '60741646c444b3be8ca7d2e508f6ea52acbd63ebd30318ef9c34f109e38f66fb', '2026-12-18T23:55:32.908365+08:00', '20261023000500_vitrine_favorite_share_link', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ccb5e325-c279-4318-b42f-ad2aaa84e5ee', 'd0aa72a702e7a62268098f7f33e917790e437c4a16d4fdc9b39d3363c676aed2', '2026-12-18T23:55:32.908365+08:00', '20261023170000_tenant_ticket_task_link', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3f40b355-7f57-4426-b20e-3d472086797f', 'a258f63636d75eb98ce9abab9c34000384b5d77e11db1c9a68e0a05afb6e5990', '2026-12-18T23:55:32.908365+08:00', '20261023235700_price_type_for_ozon', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('15ae0500-6aff-4174-aefd-e08b20ef2c3f', '585984f2646c297f4dcf66dcd75591172a34534550ef73a5741f4b34d456d42b', '2026-12-18T23:55:32.908365+08:00', '20261023235800_ozon_stock_source', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('94303ce1-7717-4ee8-af67-e266c8be586f', 'f9ecd641ce60a512bcde8f8cc0a9ac1a56e8a60650a1fc10b3d0c5fa0daf64f3', '2026-12-18T23:55:32.908365+08:00', '20261024002000_ozon_stock_warehouse', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c0a18c8c-0cfe-4dc8-9e31-fc29ff096ac3', '45da77eb9d0cc5a05455417cf1e52c06c192727fb76fba719ed0b94ea4025252', '2026-12-18T23:55:32.908365+08:00', '20261024004000_ozon_modes_and_intervals', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('664fde7e-cb44-4582-a7f3-0c91b13ac87d', '9fac8e6c8ce8255a887ba17f70f9108d0c0a9b5d8d18bc25698be45900fd5eb7', '2026-12-18T23:55:32.908365+08:00', '20261024041000_wb_seller_plugin', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7c7cf867-22c5-4dce-82a3-a154e603a381', 'd5261ed224983b341b057ac339e8fde7ee72f8d03b20511ba1ed10f99472cdd9', '2026-12-18T23:55:32.908365+08:00', '20261025110000_vk_community_default_project', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('623af7fa-d5d0-49fa-8932-ba1b4b119722', '8b2ab19318e144ad689222fa54ea23acf2e5bc10418482fabac4008812fd5470', '2026-12-18T23:55:32.908365+08:00', '20261025131500_cdek_plugin', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('910a18cb-7791-47d3-9ff5-9e6f8fb83687', 'd74f38884583eea089b332037f32dc1f27fd328426bd2e302c219d89def9f447', '2026-12-18T23:55:32.908365+08:00', '20261027001500_mail_accounts', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a8aa9621-7931-4e2d-a4e4-aa58af88d11b', '7b84101baca0f030c2b660b0c81aac3889148262b7ef6ea0f3816a7315fcd13e', '2026-12-18T23:55:32.908365+08:00', '20261028001500_mail_account_signature', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6e107ed7-126f-4bba-b7b8-de3c013e14f2', '5f42aa5e71b65e311b42911982c2b006640e616b702634a17c779a3448615e59', '2026-12-18T23:55:32.908365+08:00', '20261028130300_contact_is_spam', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('de8c334f-f528-4c73-ae7a-119d8113b277', 'a5a879bdb556d14ce86f01f6ab156e61de9f8ff3abe07e3351d47a8476c82dc7', '2026-12-18T23:55:32.908365+08:00', '20261029100000_tapo_plugin_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a8e684ca-e88b-4837-b3a8-efd3a89118d1', 'baf7e8df8f42e6152c0c3c3eae1c5f32d2c67c1488b6ed39c38d3e54009aaa3f', '2026-12-18T23:55:32.908365+08:00', '20261029120000_tapo_extra_cameras', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('23079199-760e-418d-abd6-cbd9f64dabea', '70995aa59aa0a31b5469ec313eef8b55d1dea2ce80e1e5e585a97d53dda1da28', '2026-12-18T23:55:32.908365+08:00', '20261106190000_vk_market_autosync', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bb3b08ca-f81e-4667-b50d-3ba18798e27b', '314d0bf256ee5d6374b08fedffeb3228825213760a622092abc5fb81ec44de6d', '2026-12-18T23:55:32.908365+08:00', '20261108014000_product_source', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('14a5c33e-7b71-4f10-9397-a4db1ed986cd', '136ccd19f432467cad3d3095899f6bff5dd348f4679c234177cc50c7ca3f381b', '2026-12-18T23:55:32.908365+08:00', '20261108090000_file_hide_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('84ca26fc-f2a9-4452-a806-67c6a14e25bf', '41f8c2597da9a22588e99ac35f84e65e0b08062f057c49932b983bb8ce7c67f2', '2026-12-18T23:55:32.908365+08:00', '20261108120000_files_page_theme', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ba9685fe-f46e-476e-ba6e-db182430e7f9', '4fc99ef1d24be6137d1d7979ef962fa634bf9b73443cb2d09bb2b9836cf9e9d1', '2026-12-18T23:55:32.908365+08:00', '20261108133000_files_theme_default_win7', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d089ee85-d30b-4f10-8efa-a7c9761c0e73', 'cdf2b1c43da702d3c01377e38750e8dceb76830f9f7d7005b86328a843ca9c76', '2026-12-18T23:55:32.908365+08:00', '20261108153000_files_table_view', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('91c03f10-181a-445c-ba90-b186c34f75d7', '9481f37413655bfa8a8219fb96479c1fd4ea0742a442e208ae33db989192268a', '2026-12-18T23:55:32.908365+08:00', '20261109000000_legal_cookies', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6a193e54-1ab5-4ba5-8370-e81c1d6b3aef', 'd8bfe1e1ac7e8ab904f24df7b61280656ea31ba83c41fff4d2ddfbf296e38bce', '2026-12-18T23:55:32.908365+08:00', '20261109010000_auth_events', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('68b5e210-02bc-414f-a0bf-b628038c9724', '896e8f660c238d1f53e9dd7e28166d580290868e7dcc9a2f1bfcce541f86b030', '2026-12-18T23:55:32.908365+08:00', '20261109020000_auth_event_failures', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e25f6ad8-b653-4fd8-a29c-78851a063666', 'b5892629ab4d56151307278442c48582f7b7fb792c26103d4e429ba277be4eac', '2026-12-18T23:55:32.908365+08:00', '20261109030000_ip_access_rules', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ffb8ce5e-6325-4866-82f8-1f1b8a3f6ac5', '72dc91c104e9641d6af3a0b55d7d9212bafb6a04550b3564a39818f9bbe0ed62', '2026-12-18T23:55:32.908365+08:00', '20261109040000_ip_auto_block', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ee20ad6b-c228-40bf-869e-60c657fd620e', '6d69615cfbf40a957c02b4846ff0a46bce1cf9e40526d2edd9e920ed75f35a70', '2026-12-18T23:55:32.908365+08:00', '20261109050000_tenant_task_numbering', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('57067c1c-1f27-4dac-b1da-62d6b0391354', '6be59fa9d6517b6bbd2edf61445078eec83ffd763ffbd535661f5d9e11fb9578', '2026-12-18T23:55:32.908365+08:00', '20261109120000_seo_yandex_metrika', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('657e7750-db21-41d9-bbb1-24a24d96c7aa', '2d00e2c73a13186b03a79de88f61f0232b0ff834f48e165fdcfcffcf7ae96aad', '2026-12-18T23:55:32.908365+08:00', '20261110000000_add_wordpress_news_source', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0cb3d408-5844-4ed3-b83b-6ecb110a86ff', '44aeebd83292e25619066ea338f9da6659bd8e86e823df26228d7ea723df6e10', '2026-12-18T23:55:32.908365+08:00', '20261110010000_rss_plugin', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4bc9d498-6ff6-4602-bc9d-2cc2293a1f07', '0353aa0fd6e458caee08c41947d6cd3bfbcc31daab15130cb2c8ae5fe51cf8c8', '2026-12-18T23:55:32.908365+08:00', '20261110211500_news_vk_post', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6cf9ae28-d07a-4f85-b5c7-282cf1a42a20', '77243f3a17068011a154e21e32774ac6a93a7d16bd60d59d9be23aff58b49358', '2026-12-18T23:55:32.908365+08:00', '20261110223000_vk_wall_token', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ccbd5fd6-8fd1-4d25-a5ae-ce4353810e65', 'fb47fff47b07bee6d1c3bd652ce7ca5dfb0b8986942b2d5517040299bc76253e', '2026-12-18T23:55:32.908365+08:00', '20261110224000_vk_wall_token_drop', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('fdfbb7ec-b992-4b09-9b31-ac75944c9607', '0bd440374358f9f8c658eb2d84ef3defd4001470786efab9392feb4258dacc9c', '2026-12-18T23:55:32.908365+08:00', '20261111002000_vk_wall_token2', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('2f534ae9-3d99-42cc-ba42-4da269599eff', '3ef0052f3856f14476a0b59a8633f27fecee46ddf30114808edab97e72204e90', '2026-12-18T23:55:32.908365+08:00', '20261111004500_vk_wall_codeflow', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('aee38d88-9733-4747-a1f4-f70dcc0a2612', '242ad66d9b0b28d01ff9669204830ae11b8fd5ee839dbf06acd77ad2e2fd3311', '2026-12-18T23:55:32.908365+08:00', '20261111100000_file_share_links', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('cb26d15b-71d2-437c-aaf8-b153337b652f', 'bb254775d2ca7229faf684e10cb4539f10258180e038a5aa07143ed8aa7f6c8d', '2026-12-18T23:55:32.908365+08:00', '20261112190000_nfs_folders', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3bd140c0-21b6-4272-89f3-36ec3e66bb44', 'b80ed1fb32a61f783318447364bdd852385cbcd5d6b233c45f5c79131ca4ad27', '2026-12-18T23:55:32.908365+08:00', '20261112230500_nfs_folder_roles', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('40446361-10e4-43d2-827c-b265d4ee17b7', 'ede31ba7060bea0e03bf1ab0b08f821b763d3de9d7cef6e5e56289b69d377dbe', '2026-12-18T23:55:32.908365+08:00', '20261113130000_ad_blocks', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('9aa47102-b78d-4357-a6e5-8006e7f29713', 'd0cbbe5cf91bc97f9257e50d8caf83eb47daa36671d446efc02823a96fdd06fe', '2026-12-18T23:55:32.908365+08:00', '20261113160000_ad_block_images', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('93cb64a9-1746-4bba-acb5-39623319dcdb', '44ba8b0dd6ae3a048941aff7641fb0b379e4551619accceca2b12f5f591e8414', '2026-12-18T23:55:32.908365+08:00', '20261113163000_ad_block_type', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c6c0ff01-ae1b-4657-a22b-2f8f8c643cf6', '6439cabce2bb42ead23bd5aa1ba3ea2d9d3bd1718f778ddb786cb42ddca39640', '2026-12-18T23:55:32.908365+08:00', '20261113170000_ad_block_interval', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d5748c60-d569-4f7c-9b18-380b5df47a12', 'bd0432d37c1691d468bc590eaf4131248d18cda8d2f8f5240f9ec7cfbe1698bc', '2026-12-18T23:55:32.908365+08:00', '20261113184000_ad_block_head_script', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e147e20b-47cd-406c-968f-e6636e87b940', '141ef161748927769d734ac59a5cbac84feb91ad44af442ce98b2a78a12b50f7', '2026-12-18T23:55:32.908365+08:00', '20261113210000_ad_block_sticky', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4f5af6ef-001b-4638-bbf8-8648701ed1a9', '5d5324fa3d810b15b03740d852b1722dda8af454e3fc91bc65b6b99c01ccef8d', '2026-12-18T23:55:32.908365+08:00', '20261114021000_yandex_metrika_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3db3d392-ec17-4e17-a136-bc1c5d82ad96', '26d17a26ccde2b167aa9d1d4a0f4fb3820b075bd3b0f8c4aefac54ba7a9c4d57', '2026-12-18T23:55:32.908365+08:00', '20261114180000_menu_links', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('170dbbd8-78b4-4f85-b8e1-489c0bf6def4', '47a008069bf89100ef705c2976d2974e568969a9244efe3cec69d521b4f0bbda', '2026-12-18T23:55:32.908365+08:00', '20261114235900_rss_google_news_keywords', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bbb7ee4e-e361-4f09-8ec6-408237f55acc', '254b2b441de8944fff775760426ca7f351dd0d6d8af9e4a6c19e57a58a2c7bbc', '2026-12-18T23:55:32.908365+08:00', '20261115013000_user_phone_contact_link', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3f24fa84-0769-437b-959f-a0c23ee50406', 'af60e5fe38d9fc8c2fe69f9c8702c42042ca3afa51132cdff081f3b822185124', '2026-12-18T23:55:32.908365+08:00', '20261115130000_warehouse_contacts', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a329ff14-caf7-42be-a6a0-1315c8d7d585', '1b5540ba278dfbd537451f8e5d1545d726794e706d5cbfc349bf23129da5b4be', '2026-12-18T23:55:32.908365+08:00', '20261116013000_price_history_source', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0a13e328-3be2-4f73-98d9-ee4ff7b40cce', '0f8d090e668a9f0253b1e6595a6060f43c3ee7363e5018b408b06438c1a32019', '2026-12-18T23:55:32.908365+08:00', '20261116190000_role_is_employee', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('1c8cc873-1dab-4b47-ac48-4c7345d55359', '3f577003654af35548527df1d84e4a05e01467bec399b1cd42f11a3450fbe33a', '2026-12-18T23:55:32.908365+08:00', '20261116234000_reminder_task_link', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bb6a577c-5b8c-41e8-ad19-956c2c80a36c', '34db821aaa210a95bc31c89162f4c1f9f9e646071c31f73c9c9f2d09386df6e9', '2026-12-18T23:55:32.908365+08:00', '20261117190000_news_view', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('39e74f58-86c9-4f42-9fe4-0503f98c875c', '6606499034afa052119d6d49a66a086e96089bf9257284be09b70eca0ec5ee39', '2026-12-18T23:55:32.908365+08:00', '20261121120000_products_pay_link_year', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('e5bcd3b0-d5ee-4e46-b701-5df8f050d9fb', 'f95e762bc00b1c661244bd81d2d3790e97ff0af341c31b5ba239151d126f3238', '2026-12-18T23:55:32.908365+08:00', '20261123225500_comment_edited_at', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('61b88b8a-860b-48af-af59-6ccbf718d169', 'c1b969021850c5476070a5b0e8f8b9a981cf5c02c545e7f7aa10eaf0f426bf98', '2026-12-18T23:55:32.908365+08:00', '20261124083000_organization_requisites', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('76e603cd-1043-49ff-aae0-7c5e5e02ebf1', '543b4bff62d4a7a415e6e8fedd05a30c484a8a024e80ffd036d0b03af2725a4f', '2026-12-18T23:55:32.908365+08:00', '20261124120000_organization_requisites_tax', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0d73f8f2-4de2-4b27-9ff7-94005679e87f', 'db2fbd74b356fe57b346c90b9b8311d2a304b897f1afa0b26e4b53cc5aa68882', '2026-12-18T23:55:32.908365+08:00', '20261125010000_organization_requisites_director', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a77630c5-ace7-4a90-9ed6-0dd92e94f509', 'b5423e6e9111f2bcef2e61ce4c0a68adce60dcbc86ac11ad76ef9d17db940ba4', '2026-12-18T23:55:32.908365+08:00', '20261125054000_organization_requisites_stamp', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('9cbe297f-12ab-46b8-9acb-55e73f9aeaa4', '8aaf613695b9310468951820b900668fb26cb99f0239eab3f2285cb7e056616b', '2026-12-18T23:55:32.908365+08:00', '20261125083000_number_prefix_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('f2c2d87f-e7a3-4b5d-9f33-763115f76e27', 'b5a9b193826d812522f13ac1dcfa0779869dc7935596b6fb646a69288ae593ad', '2026-12-18T23:55:32.908365+08:00', '20261127234000_task_comment_read_states', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7300ac2e-d548-4598-b11e-2cbcd6afdc1d', 'a61a10f8dc2a6b44b1bf432b3d71a9654d2b096d2470421bb23aaed0c1ddce84', '2026-12-18T23:55:32.908365+08:00', '20261128161500_push_subscription_user_agent', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('bc1f15bf-11dc-422f-832f-4dfdf4190d99', 'c05975767ab2bcef2c46748945c05bbdace6ff35b73b546629fbe2d44145efdd', '2026-12-18T23:55:32.908365+08:00', '20261129211000_chat_rooms', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d347a4ba-8feb-451e-afa5-119b7261c2a3', '703d301bbcc5d9916ebc89fd71d6cc30dd57fee9dbc313400ac1b44c5e51a46d', '2026-12-18T23:55:32.908365+08:00', '20261130011000_chat_member_cleared_at', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('838d1755-176b-4d47-96d5-2ad1cdea8012', '6d44fa390c0feb703adcb5f849da47f5b38bc94e404a4dbe75d428393ca808a5', '2026-12-18T23:55:32.908365+08:00', '20261130013000_chat_avatar', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5288a40f-ceda-41e9-ae57-a9309e5861a1', 'cba839241dfc3e602004415e8c8105917d9a24c69b4fb92fc8ce6dbb570cfb36', '2026-12-18T23:55:32.908365+08:00', '20261202000000_call_conferences', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('60ff2167-b12a-463f-b017-0bd2c49a6721', 'fd735df77092e5f9fbabb09b38d1eef9139522328e7091f7800800bfc71821e3', '2026-12-18T23:55:32.908365+08:00', '20261202010000_forwarded_messages', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('b9496f26-2358-405b-83ed-00de1ce09386', '0f75d53f7f5e06e27f5a7cab43a74f53a43c6cfa5ab54c87342efb97004dd1ec', '2026-12-18T23:55:32.908365+08:00', '20261202203000_call_chat_messages', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('84765bdb-0b40-4c8b-a478-33bd1dd7cdc4', 'a3bea58687452ec66a3e60fbf54e5d813c1bae3843495f5b157b44b5df8438ea', '2026-12-18T23:55:32.908365+08:00', '20261203190000_role_is_default', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8484ae81-8250-4736-98ff-a9e5d41260eb', '7062a087924a4b6f4a84d72f7dd8d1493eaef063353fabafa48631eff8871024', '2026-12-18T23:55:32.908365+08:00', '20261205120000_vk_peer_state', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4c71006e-8cd8-4a90-9b92-a647efc826df', 'be64b182c371b807fa74e51f843f0c23cf1cec5b0dd1474b28f21a353ba7f940', '2026-12-18T23:55:32.908365+08:00', '20261205170000_user_custom_sounds', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6cb86aa3-45e9-459f-9363-ba3cac068b19', 'fa034bc17546e73cde98ac45895e2b6ea146c9c61366ae82a8802ffa0bf610eb', '2026-12-18T23:55:32.908365+08:00', '20261205180000_project_sounds', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('2b356265-78db-4ec9-8d23-f6e22dbbdba7', 'aa7fd2e93bc116c39285cb76448f280b31047f28d077dbce809004f2bd784791', '2026-12-18T23:55:32.908365+08:00', '20261205200000_product_division', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('eac02873-238c-4fbf-9085-f2dda1056a9b', 'ed80906edb848dabb6a53a2fed81f4ad93a08f65ecd13d7e387dbe61fd97d2c5', '2026-12-18T23:55:32.908365+08:00', '20261205210000_production_contour', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5505ada9-1a67-4445-9b0f-5ac1ea4dd170', 'b0529524ffce7a25dc07760430a55c1551781ef2ea4cc9d34f33ccdb1e56953f', '2026-12-18T23:55:32.908365+08:00', '20261205220000_own_production', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('492baad1-d740-4bf3-ae9b-e0d5ccd60566', '74cc09ef8b775426d50f2c61fdc926f1369e2093e7b823fe7a690a6c4ac7f265', '2026-12-18T23:55:32.908365+08:00', '20261205230000_product_analogs', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('2654bece-47d1-415a-883c-3505a9589b38', '9dd7d9a224f9932c55e3de81c0a6afe24262c5d994dfdb0fb8154f0811e5f992', '2026-12-18T23:55:32.908365+08:00', '20261206090000_assembly_history', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7184b17e-ae6f-489b-bae9-b94da686411c', '912375a7e6beef3f3eb52978afd83447202f89c47b58001081033ab1617d8ada', '2026-12-18T23:55:32.908365+08:00', '20261206110000_assembly_warehouse_to', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3ec2af24-1aef-4df5-927b-7e53cf78c609', 'e0e61cb33aad4bc146153ec951289bcedeb8b9b7c20454a57e356c66990e7f12', '2026-12-18T23:55:32.908365+08:00', '20261207123000_avito_settings', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('35f41aaf-6caa-438b-b593-bd2a1a54c4b9', '908cb8b8f32ce67ba3aae7e9cb1a9209e0c6ebb7032419b053aeeba3d4454d30', '2026-12-18T23:55:32.908365+08:00', '20261207223000_avito_feed_token', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c0535ec8-0453-45ae-b45c-4c4c83b6355e', '8d7d95458e43081f356ba4e279cd0f03bf5657f6825eac17046b57a16ac52f22', '2026-12-18T23:55:32.908365+08:00', '20261207235000_avito_user_token', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('1a6a783d-c24f-47bb-949f-f2afe4dddb08', '96def4e017a4cb9c28e808123dc1cab834438eb794217ff0bb05e5b1b5b7cfa3', '2026-12-18T23:55:32.908365+08:00', '20261208000500_avito_messages', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8c7e7ca8-e69f-4690-b6d6-dfe189520c90', 'c46397679b78363b41b6bb2aaf092817b3331b6e41f6bb03795f58cfe2e3453a', '2026-12-18T23:55:32.908365+08:00', '20261208014500_yandex_market', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('5f362706-ee5d-417c-b63f-f2cb086723e5', '190257f4e060ff01f71d1e30b23ee106f0eac884323540cccc41278d75daa055', '2026-12-18T23:55:32.908365+08:00', '20261208095500_avito_messages_own_api', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('13b80711-5bcf-475c-aa7d-0ba0a22aebf2', '21ca4665ad2c486c97a00a393fbb4d4a907e03173a8810da317d7f29f9a860c1', '2026-12-18T23:55:32.908365+08:00', '20261208191000_drom_baza', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('1db14b24-6a84-48d6-ad83-6ca091f827ba', '31945c4210b093dabeee5b49316b7427b794654a98b3f1248c37f7a228a1d651', '2026-12-18T23:55:32.908365+08:00', '20261209004000_call_transcription', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('eec7d881-4eae-42a7-857e-c5d4fea1f626', '579a0e61344ae93f3e3c3cde9a237364c008af57fc00550d48c381db680bf598', '2026-12-18T23:55:32.908365+08:00', '20261209153500_avito_feed_category_address', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8882b5ce-b6b2-4f65-ae61-34606a043872', '3ec45d4739da867f832392afba98137940400f3a98be4b892e283071c22b876b', '2026-12-18T23:55:32.908365+08:00', '20261209202500_avito_feed_goods_type', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a2cec89b-9eb3-4f9d-8283-e05c9bf35d4f', 'e927b681c1a883357fbf6066f1635c79a98e193042a2177d8c3175bddbc6643c', '2026-12-18T23:55:32.908365+08:00', '20261210224000_price_type_dependent', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('cf87e176-a041-4bfc-a597-2782970f5eca', 'c9947f49cc85941a05105eaedf1a21d5ef2ed4538279552a21e0d604d86f33f4', '2026-12-18T23:55:32.908365+08:00', '20261211000000_default_timezone_moscow', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('92c61202-5835-4284-8a05-034172a1b41c', '1a0b53e6440ff90c639a820b7b3954e16441f8e5c29d15a9fde9c8df0bc70544', '2026-12-18T23:55:32.908365+08:00', '20261211120000_ozon_posting_stock', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('1d3f2cad-2b46-4434-963e-0be6bc643246', '5681cb0bf61f0b73cba00e331d0612c5c2495f3110d372262d62f84812aecc43', '2026-12-18T23:55:32.908365+08:00', '20261211140000_assembly_area_pricing', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('a0ed3541-eb61-4602-a5e0-0c2a04b1f33d', '5b170ee3cd94cc3ebc8bdbb86bed0c5441ef27ab8fe7b45177945703c415d2fa', '2026-12-18T23:55:32.908365+08:00', '20261212234500_telegram_client', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d7d06b4a-8075-486f-9bd2-7f12538994f0', '05fee9799257d1826021eec3b21ef3e3e9ddc2d80ce4a18a243f9c860570d591', '2026-12-18T23:55:32.908365+08:00', '20261213143000_role_telegram_client', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d73bc0fd-074c-4a29-8106-0e58084a1222', 'cdd970af206e5b99f4a82c3b6ce0bace51183b6648cf1ba69314adcf033f9cb4', '2026-12-18T23:55:32.908365+08:00', '20261215010000_product_variant_groups', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c0244094-bde4-4f1b-afe0-89253a9a1832', '73d01acd23379f77adf6f2a0263824a5eeb85213aa0e3d92974c5c5c28186dba', '2026-12-18T23:55:32.908365+08:00', '20261215120000_variant_group_multi_fields', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6f7fa40b-54cb-4a40-bfff-a70f3e8cd998', '40bc148d2b04ee88cff6b1aca5f093f6a7285f58af080e673999cbd3b54e75a4', '2026-12-18T23:55:32.908365+08:00', '20261218230000_contact_requisites_kpp', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
