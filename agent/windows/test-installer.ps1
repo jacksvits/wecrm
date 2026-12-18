@@ -156,7 +156,7 @@ try {
   Assert-True (-not (Test-Path (Join-Path $Target 'WeAGENT.exe'))) 'Personal agent was not removed'
 
   # Универсальный вариант получает ID через то же runtime-поле/параметр.
-  $exitCode = Invoke-Installer $Universal @('/S', "/SERVER=$TestServer", "/CONTACT=$TestContact")
+  $exitCode = Invoke-Installer $Universal @('/S', "/SERVER=`"$TestServer`"", "/CONTACT=`"$TestContact`"")
   Assert-Installation $exitCode
   $exitCode = Invoke-Installer (Join-Path $Target 'Uninstall.exe') @('/S')
   Assert-True ($exitCode -eq 0) 'Universal uninstall failed'
