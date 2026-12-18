@@ -37,7 +37,7 @@ import win32serviceutil
 import win32event
 import servicemanager
 
-AGENT_VERSION = "1.1.0"
+AGENT_VERSION = "1.1.1"
 SERVICE_NAME = "WecrmAgent"
 SERVICE_DISPLAY = "WeCRM Agent (устройства клиентов)"
 
@@ -403,5 +403,12 @@ def cmd_debug():
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "debug":
         cmd_debug()
+    elif len(sys.argv) == 1 and getattr(sys, "frozen", False):
+        # SCM запускает frozen onefile без аргументов. HandleCommandLine в этой
+        # точке лишь показывает справку и завершает процесс, поэтому для службы
+        # напрямую подключаем pywin32 Service Control Dispatcher.
+        servicemanager.Initialize()
+        servicemanager.PrepareToHostSingle(WecrmAgentService)
+        servicemanager.StartServiceCtrlDispatcher()
     else:
         win32serviceutil.HandleCommandLine(WecrmAgentService)

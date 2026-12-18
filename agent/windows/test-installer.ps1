@@ -44,10 +44,18 @@ function Assert-ServiceAbsent {
 }
 
 function Assert-Installation([int]$ExitCode) {
+  Write-Host "CHECK INSTALLATION: $(Get-Date -Format o)"
   Assert-True ($ExitCode -eq 0) "Installer returned $ExitCode"
   Assert-True (Test-Path (Join-Path $Target 'WeAGENT.exe')) 'Installed WeAGENT.exe is missing'
   Assert-True (Test-Path (Join-Path $Target 'Uninstall.exe')) 'Uninstall.exe is missing'
   $service = Get-Service -Name WecrmAgent -ErrorAction Stop
+  if ($service.Status -ne 'Running') {
+    & sc.exe queryex WecrmAgent
+    Get-Content (Join-Path $env:ProgramData 'WeCRM\agent.log') -Tail 80 -ErrorAction SilentlyContinue
+    Get-WinEvent -LogName Application -MaxEvents 30 -ErrorAction SilentlyContinue |
+      Where-Object { $_.Message -match 'WecrmAgent|WeAGENT|Python' } |
+      Select-Object TimeCreated, Id, LevelDisplayName, Message | Format-List
+  }
   Assert-True ($service.Status -eq 'Running') "Service is not running: $($service.Status)"
   $config = Get-ItemProperty -Path 'HKLM:\SOFTWARE\WeCRM\Agent'
   Assert-True ($config.ServerUrl -eq $TestServer) "Unexpected ServerUrl: $($config.ServerUrl)"

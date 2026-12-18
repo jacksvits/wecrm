@@ -172,7 +172,7 @@ Section "WeAGENT" SEC01
   WriteRegStr HKLM "SOFTWARE\WeCRM\Agent" "ServerUrl" "$ServerUrl"
   WriteRegStr HKLM "SOFTWARE\WeCRM\Agent" "ContactKey" "$ContactKey"
   WriteRegStr HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WeAGENT" "DisplayName" "WeAGENT — агент WeCRM"
-  WriteRegStr HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WeAGENT" "DisplayVersion" "1.1.0"
+  WriteRegStr HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WeAGENT" "DisplayVersion" "1.1.1"
   WriteRegStr HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WeAGENT" "Publisher" "WeCRM"
   WriteRegStr HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WeAGENT" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WeAGENT" "UninstallString" '"$INSTDIR\Uninstall.exe"'
