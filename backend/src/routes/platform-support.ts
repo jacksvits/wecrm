@@ -5,8 +5,9 @@ import path from 'path';
 import { prisma } from '../lib/prisma.js';
 import { currentTenant, getTenantPrisma } from '../lib/tenant.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
-import { broadcast } from '../lib/events.js';
-import { sendPushToUser } from '../lib/push.js';
+import { broadcastToUsers } from '../lib/events.js';
+import { createNotification, CreateNotificationInput, notificationEmitter } from '../lib/notifications.js';
+import { invalidateMenuBadges } from './menu-badges.js';
 
 // Админка платформы: чаты поддержки организаций (tenant-инстансов).
 // Платформа не хранит переписку — проксирует запросы в tenant-бэкенды
@@ -14,6 +15,75 @@ import { sendPushToUser } from '../lib/push.js';
 
 // Роутер служебных уведомлений (без сессии, по общему токену) — монтировать ДО сессионного роутера
 export const platformSupportNotifyRouter = Router();
+
+export type SupportNotificationInput = {
+  tenant: string;
+  tenantName?: string;
+  chatId: string;
+  fromName: string;
+  content?: string;
+  excludeUserId?: string;
+};
+
+// DI используется regression-тестом: сам production-путь всегда работает через
+// createNotification, поэтому БД + notification SSE + ровно один push неразрывны.
+export type SupportNotificationDeps = {
+  recipients: () => Promise<string[]>;
+  create: (input: CreateNotificationInput) => Promise<unknown>;
+  invalidate: (userIds: string[]) => void;
+  broadcast: (userIds: string[], payload: Record<string, any>) => void;
+};
+
+const supportNotificationDeps: SupportNotificationDeps = {
+  recipients: async () => {
+    const users = await prisma.user.findMany({
+      where: { OR: [{ role: { name: 'admin' } }, { role: { canSeeAllSupportTickets: true } }] },
+      select: { id: true },
+    });
+    return users.map(u => u.id);
+  },
+  create: createNotification,
+  invalidate: invalidateMenuBadges,
+  broadcast: (userIds, payload) => broadcastToUsers('chat', userIds, payload),
+};
+
+export async function notifyPlatformSupportMessage(
+  input: SupportNotificationInput,
+  deps: SupportNotificationDeps = supportNotificationDeps,
+): Promise<string[]> {
+  const { tenant, tenantName, chatId, fromName, content = '', excludeUserId } = input;
+  const ids = [...new Set((await deps.recipients()).filter(id => id && id !== excludeUserId))];
+  if (!ids.length) return [];
+  const body = content.length > 100 ? content.slice(0, 100) + '...' : (content || 'Вложение');
+  const entityId = `${tenant}:${chatId}`;
+  deps.invalidate(ids);
+  // Сначала фиксируем уведомления, затем просим меню перечитать счётчик:
+  // иначе SSE мог прийти раньше COMMIT и вернуть прежний ноль.
+  await Promise.all(ids.map(userId => deps.create({
+    userId,
+    type: 'comment',
+    title: `${fromName} → поддержка (${tenantName || tenant})`,
+    body,
+    entityType: 'support_chat',
+    entityId,
+    url: `/platform/support-chats?tenant=${encodeURIComponent(tenant)}&chatId=${encodeURIComponent(chatId)}`,
+    pushType: 'chat',
+    pushKind: 'chat',
+  })));
+  deps.invalidate(ids);
+  deps.broadcast(ids, {
+    action: 'new_message',
+    message: {
+      id: `appeal-${chatId}-${Date.now()}`,
+      chatId,
+      tenant,
+      content: content || 'Вложение',
+      createdAt: new Date().toISOString(),
+      author: { id: 'support-appeal', name: `${fromName} (${tenantName || tenant})` },
+    },
+  });
+  return ids;
+}
 
 // Уведомление платформы о новом обращении в поддержку tenant'а (для звука/пуша/пилюли админу)
 platformSupportNotifyRouter.post('/notify', async (req, res) => {
@@ -30,25 +100,7 @@ platformSupportNotifyRouter.post('/notify', async (req, res) => {
       content: z.string().default(''),
     }).parse(req.body);
 
-    const flagUsers = await prisma.user.findMany({
-      where: { role: { canSeeAllSupportTickets: true } },
-      select: { id: true },
-    });
-    const ids = flagUsers.map(u => u.id);
-    if (ids.length) {
-      const message = {
-        id: `appeal-${chatId}`,
-        chatId,
-        content: content || 'Вложение',
-        createdAt: new Date().toISOString(),
-        author: { id: 'support-appeal', name: `${fromName} (${tenantName || tenant})` },
-      };
-      broadcast('chat', { action: 'new_message', message });
-      const body = (content || '').length > 100 ? content.slice(0, 100) + '...' : (content || 'Вложение');
-      for (const uid of ids) {
-        sendPushToUser(uid, { title: `${fromName} → поддержка (${tenantName || tenant})`, body, url: '/platform/support-chats', kind: 'chat' }, 'chat').catch(() => {});
-      }
-    }
+    const ids = await notifyPlatformSupportMessage({ tenant, tenantName, chatId, fromName, content });
     res.json({ ok: true, notified: ids.length });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -95,11 +147,20 @@ async function callTenant(slug: string, path: string, init?: RequestInit) {
 }
 
 // Список организаций платформы (первой — основной инстанс)
-router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
+router.get('/tenants', requirePlatformAdmin, async (req: AuthRequest, res) => {
   const tenants = await prisma.tenant.findMany({
     select: { id: true, slug: true, name: true, status: true, dbName: true },
     orderBy: { name: 'asc' },
   });
+  const unreadSupport = await prisma.notification.findMany({
+    where: { userId: req.user!.id, readAt: null, type: 'comment', entityType: 'support_chat' },
+    select: { entityId: true },
+  });
+  const unreadByTenant = new Map<string, number>();
+  for (const n of unreadSupport) {
+    const tenantSlug = String(n.entityId || '').split(':')[0];
+    if (tenantSlug) unreadByTenant.set(tenantSlug, (unreadByTenant.get(tenantSlug) || 0) + 1);
+  }
   // По каждому tenant'у: число пользователей (без системных обработчиков),
   // логотип из брендинга и число открытых обращений (непрочитанных) в поддержку.
   // Недоступный tenant не должен ломать весь список — поля null/0.
@@ -123,10 +184,7 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
     } catch (e) {
       console.warn(`[PlatformSupport] tenant ${t.slug} недоступен:`, (e as Error).message);
     }
-    let unread = 0;
-    try {
-      unread = await prisma.tenantTicket.count({ where: { tenantId: t.id, status: 'open' } });
-    } catch { /* модель/таблица недоступна — пилюля просто 0 */ }
+    const unread = unreadByTenant.get(t.slug) || 0;
     return { usersCount, logoPath, unread };
   };
   const mainInfo = await (async () => {
@@ -134,10 +192,7 @@ router.get('/tenants', requirePlatformAdmin, async (_req, res) => {
     try {
       usersCount = await prisma.user.count({ where: { role: { is: { isSystemHandler: false } } } });
     } catch { /* ignore */ }
-    let unread = 0;
-    try {
-      unread = await prisma.tenantTicket.count({ where: { tenantId: 'main', status: 'open' } });
-    } catch { /* ignore */ }
+    const unread = unreadByTenant.get('main') || 0;
     return { usersCount, logoPath: null, unread };
   })();
   const rest = await Promise.all(tenants.map(async t => ({ ...t, url: tenantUrl(t.slug), ...(await enrich(t)) })));
@@ -209,7 +264,42 @@ proxyOp('POST', 'delete');
 proxyOp('POST', 'pin');
 proxyOp('POST', 'task');
 proxyOp('POST', 'reminder');
-proxyOp('POST', 'read');
+
+// Прочтение — персонально для каждого администратора платформы. В tenant
+// отмечаем прочтение для ✓✓, а на платформе закрываем только его уведомления.
+router.post('/read', requirePlatformAdmin, async (req: AuthRequest, res) => {
+  try {
+    const { slug, chatId } = z.object({
+      slug: z.string().min(1),
+      chatId: z.string().min(1),
+    }).parse(req.body);
+    const result = await callTenant(slug, '/api/chat/support/read', {
+      method: 'POST',
+      body: JSON.stringify({ chatId }),
+    });
+    const entityId = `${slug}:${chatId}`;
+    const updated = await prisma.notification.updateMany({
+      where: {
+        userId: req.user!.id,
+        readAt: null,
+        type: 'comment',
+        entityType: 'support_chat',
+        entityId,
+      },
+      data: { readAt: new Date() },
+    });
+    invalidateMenuBadges([req.user!.id]);
+    notificationEmitter.emit('notification', {
+      userId: req.user!.id,
+      type: 'read-support',
+      entityId,
+    });
+    broadcastToUsers('chat', [req.user!.id], { action: 'support_read', tenant: slug, chatId });
+    res.json({ ...result, notificationsRead: updated.count });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
 
 // Ответ платформы в конкретное обращение
 router.post('/reply', requirePlatformAdmin, async (req, res) => {

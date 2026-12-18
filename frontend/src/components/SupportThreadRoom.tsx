@@ -4,6 +4,8 @@ import { LinkifyText } from './LinkifyText';
 import { EmojiPicker } from './EmojiPicker';
 import { VideoNotePlayer } from './GlobalChat';
 import type { ChatMessage } from '../types';
+import { useRealtime } from '../hooks/useRealtime';
+import { startViewingSupportRoom } from '../lib/notificationSuppress';
 
 interface ThreadData {
   chatId: string;
@@ -67,6 +69,7 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pinnedDismissed, setPinnedDismissed] = useState(false);
+  const lastReadMessageRef = useRef('');
 
   const load = useCallback(async () => {
     try {
@@ -79,6 +82,11 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
         }
         return { ...d, messages: d.messages || [] };
       });
+      const latestId = d.messages?.[d.messages.length - 1]?.id || chatId;
+      if (document.visibilityState === 'visible' && lastReadMessageRef.current !== latestId) {
+        lastReadMessageRef.current = latestId;
+        api.platformSupport.markRead(slug, chatId).catch(() => {});
+      }
     } catch (e: any) {
       onError?.(e?.message || 'Не удалось загрузить переписку');
     }
@@ -93,10 +101,19 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
     setText('');
     setPendingAttachments([]);
     setPinnedDismissed(false);
+    lastReadMessageRef.current = '';
     load();
     const t = setInterval(load, 8000);
-    return () => clearInterval(t);
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
   }, [slug, chatId, load]);
+
+  useEffect(() => startViewingSupportRoom(slug, chatId), [slug, chatId]);
+
+  useRealtime(['chat'], (event: any) => {
+    if (event.message?.chatId === chatId && ['new_message', 'edit_message', 'delete_message'].includes(event.action)) load();
+  });
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;

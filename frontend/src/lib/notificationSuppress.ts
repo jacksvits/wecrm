@@ -35,6 +35,19 @@ export function isViewingChatRoom(chatId: string): boolean {
   return viewingChatRooms.has(chatId);
 }
 
+// Для «Поддержки организаций» chatId дополняется slug tenant'а: один и тот же
+// идентификатор не может подавить уведомление другой организации.
+const viewingSupportRooms = new Set<string>();
+export function startViewingSupportRoom(slug: string, chatId: string): () => void {
+  const key = `${slug}:${chatId}`;
+  viewingSupportRooms.add(key);
+  const stopChatViewing = startViewingChatRoom(chatId);
+  return () => {
+    viewingSupportRooms.delete(key);
+    stopChatViewing();
+  };
+}
+
 // Просматриваемый контекст глушит уведомления только когда пользователь
 // действительно смотрит на экран: вкладка видима и окно в фокусе.
 // В свёрнутой вкладке или другом окне звук/счётчик работают как обычно.
@@ -64,6 +77,14 @@ export function isNotificationSuppressed(notification: {
     notification.entityType === 'task' &&
     notification.entityId &&
     viewingTaskDiscussions.has(notification.entityId)
+  ) {
+    return true;
+  }
+  if (
+    notification.type === 'comment' &&
+    notification.entityType === 'support_chat' &&
+    notification.entityId &&
+    viewingSupportRooms.has(notification.entityId)
   ) {
     return true;
   }

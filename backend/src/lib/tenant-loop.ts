@@ -13,6 +13,7 @@ import { execFile } from 'child_process';
 import { listWorkerTenants, withTenant, tenantDbUrl } from './tenant.js';
 import { syncTelegramPollers } from '../routes/telegram.js';
 import { runReminderTick } from './reminder-scheduler.js';
+import { syncMailBadgeWatchers } from './mail-realtime.js';
 
 const SYNC_INTERVAL_MS = 30_000;
 
@@ -83,6 +84,11 @@ export function runTenantLoops(): void {
       } catch (e: any) {
         console.error('[TenantLoop] Telegram-поллеры:', e.message);
       }
+    }
+    try {
+      await syncMailBadgeWatchers(tenants);
+    } catch (e: any) {
+      console.error('[TenantLoop] IMAP realtime:', e.message);
     }
     for (const tenant of tenants) {
       try {

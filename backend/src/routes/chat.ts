@@ -7,6 +7,7 @@ import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { sendPushToAllUsers, sendPushToUser } from '../lib/push.js';
 import { broadcast, broadcastToUsers } from '../lib/events.js';
 import { invalidateMenuBadges } from './menu-badges.js';
+import { notifyPlatformSupportMessage } from './platform-support.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -236,14 +237,14 @@ export function isViewingChat(userId: string, chatId: string): boolean {
 }
 
 // Пуши участникам чата с учётом mute и @упоминаний (упомянутым — даже при mute)
-async function notifyChatMembers(chat: { id: string; type: string; title: string | null }, message: any, authorId: string, mentionIds: string[]) {
+async function notifyChatMembers(chat: { id: string; type: string; title: string | null }, message: any, authorId: string, mentionIds: string[], suppressUserIds: string[] = []) {
   const members = await prisma.chatMember.findMany({ where: { chatId: chat.id } });
   const authorName = message.author?.name || 'Пользователь';
   const body = (message.content || '').length > 100 ? message.content.slice(0, 100) + '...' : (message.content || 'Вложение');
   const now = new Date();
   const mentioned = new Set(mentionIds);
   for (const m of members) {
-    if (m.userId === authorId) continue;
+    if (m.userId === authorId || suppressUserIds.includes(m.userId)) continue;
     // Чат открыт у получателя на экране — системное уведомление не нужно
     if (isViewingChat(m.userId, chat.id)) continue;
     const muted = m.mutedUntil && m.mutedUntil > now && !mentioned.has(m.userId);
@@ -512,14 +513,24 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
     }
     // Пилюля «Чат» у получателей должна вырасти сразу, а не через TTL кэша
     invalidateMenuBadges(memberIds.filter(id => id !== req.user!.id));
-    notifyChatMembers(chat, full, req.user!.id, mentionIds || []).catch(() => {});
+    if (chat.type !== 'support') notifyChatMembers(chat, full, req.user!.id, mentionIds || []).catch(() => {});
 
     // Обращение в поддержку: звук/пуш/пилюля для ролей с флагом «Все запросы тех. поддержки»
     if (chat.type === 'support') {
       // Тенант (не главный домен): зеркалируем уведомление на платформу для админа
       const t0 = currentTenant();
       const notifyUrl = process.env.PLATFORM_NOTIFY_URL;
-      if (!t0?.isMain && notifyUrl) {
+      let mainNotifiedIds: string[] = [];
+      if (t0?.isMain) {
+        mainNotifiedIds = await notifyPlatformSupportMessage({
+          tenant: 'main',
+          tenantName: t0.name,
+          chatId,
+          fromName: full.author?.name || 'Пользователь',
+          content: full.content || '',
+          excludeUserId: req.user!.id,
+        });
+      } else if (notifyUrl) {
         fetch(notifyUrl, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-support-token': process.env.SUPPORT_SYNC_TOKEN || '' },
@@ -536,8 +547,9 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
         where: { role: { canSeeAllSupportTickets: true }, id: { not: req.user!.id } },
         select: { id: true },
       });
-      const flagIds = flagUsers.map(u => u.id).filter(id => !memberIds.includes(id));
+      const flagIds = flagUsers.map(u => u.id).filter(id => !memberIds.includes(id) && !mainNotifiedIds.includes(id));
       if (flagIds.length) {
+        invalidateMenuBadges(flagIds);
         broadcastToUsers('chat', flagIds, { action: 'new_message', message: full });
         const authorName = full.author?.name || 'Пользователь';
         const body = (full.content || '').length > 100 ? full.content.slice(0, 100) + '...' : (full.content || 'Вложение');
@@ -545,6 +557,9 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
           sendPushToUser(uid, { title: `${authorName} → поддержка`, body, url: '/platform/support-chats', kind: 'chat' }, 'chat').catch(() => {});
         }
       }
+      // На главном домене админы уже получили единый createNotification+push;
+      // участники-админы не должны получить второй push через notifyChatMembers.
+      notifyChatMembers(chat, full, req.user!.id, mentionIds || [], mainNotifiedIds).catch(() => {});
     }
 
     res.status(201).json(full);
@@ -657,6 +672,7 @@ router.post('/chats/:chatId/messages/:messageId/forward', async (req: AuthReques
         broadcastToUsers('chat', [uid], { action: 'new_message', message: full, viewing: isViewingChat(uid, targetId) });
       }
       const chat = await prisma.chat.findUniqueOrThrow({ where: { id: targetId } });
+      invalidateMenuBadges(memberIds.filter(id => id !== req.user!.id));
       notifyChatMembers(chat, full, req.user!.id, []).catch(() => {});
       created.push(full);
     }
@@ -1245,6 +1261,7 @@ supportTokenRouter.post('/support/reply', async (req, res) => {
     for (const uid of memberIds) {
       broadcastToUsers('chat', [uid], { action: 'new_message', message: { ...message, attachments: msgAttachments }, viewing: isViewingChat(uid, chat.id) });
     }
+    invalidateMenuBadges(memberIds.filter(uid => uid !== supportUser.id));
     for (const uid of memberIds) {
       if (uid === supportUser.id) continue;
       sendPushToUser(uid, { title: 'Поддержка WeLANS', body: content.length > 100 ? content.slice(0, 100) + '...' : content, url: '/', kind: 'chat' }, 'chat').catch(() => {});

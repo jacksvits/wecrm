@@ -30,6 +30,11 @@ router.use((req: AuthRequest, res, next) => {
   next();
 });
 
+function notifyMailBadgesChanged(req: AuthRequest, action: 'mail_changed' | 'mail_read' = 'mail_changed') {
+  invalidateMenuBadges([req.user!.id]);
+  broadcastToUsers('mail', [req.user!.id], { action });
+}
+
 type MailAccountRow = {
   id: string;
   userId: string;
@@ -170,6 +175,7 @@ router.post('/accounts', async (req: AuthRequest, res) => {
     const data = accountSchema.parse(req.body);
     // Звёздочек может быть несколько — флаги у других аккаунтов не сбрасываем
     const account = (await prisma.mailAccount.create({ data: { ...data, userId: req.user!.id } })) as MailAccountRow;
+    notifyMailBadgesChanged(req);
     res.json(toSafeAccount(account));
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -184,6 +190,7 @@ router.patch('/accounts/:id', async (req: AuthRequest, res) => {
     const data = accountSchema.partial().parse(req.body);
     // Звёздочек может быть несколько — флаги у других аккаунтов не сбрасываем
     const updated = (await prisma.mailAccount.update({ where: { id: account.id }, data })) as MailAccountRow;
+    notifyMailBadgesChanged(req);
     res.json(toSafeAccount(updated));
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -194,6 +201,7 @@ router.delete('/accounts/:id', async (req: AuthRequest, res) => {
   const account = await getAccount(req, res);
   if (!account) return;
   await prisma.mailAccount.delete({ where: { id: account.id } });
+  notifyMailBadgesChanged(req);
   res.json({ success: true });
 });
 
@@ -463,8 +471,7 @@ router.post('/message/read', async (req: AuthRequest, res) => {
       }
     });
     // Пилюля «Почта» у читавшего обновляется в реальном времени
-    invalidateMenuBadges([req.user!.id]);
-    broadcastToUsers('mail', [req.user!.id], { action: 'mail_read' });
+    notifyMailBadgesChanged(req, 'mail_read');
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -487,8 +494,7 @@ router.post('/message/unread', async (req: AuthRequest, res) => {
       }
     });
     // Пометка «непрочитанным» тоже сразу отражается в пилюле
-    invalidateMenuBadges([req.user!.id]);
-    broadcastToUsers('mail', [req.user!.id], { action: 'mail_read' });
+    notifyMailBadgesChanged(req, 'mail_read');
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });

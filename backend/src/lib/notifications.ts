@@ -14,10 +14,13 @@ export interface CreateNotificationInput {
   entityId?: string;
   url?: string;
   sendPush?: boolean;
+  // Тип и kind пробрасываются в существующие личные настройки push и SW.
+  pushType?: 'task' | 'comment' | 'chat' | 'call' | 'deal' | 'news';
+  pushKind?: string;
 }
 
 export async function createNotification(input: CreateNotificationInput) {
-  const { userId, type, title, body, entityType, entityId, url, sendPush = true } = input;
+  const { userId, type, title, body, entityType, entityId, url, sendPush = true, pushType, pushKind } = input;
   const notif = await prisma.notification.create({
     data: {
       userId,
@@ -32,7 +35,7 @@ export async function createNotification(input: CreateNotificationInput) {
   notificationEmitter.emit('notification', { userId, notification: notif });
   if (sendPush) {
     try {
-      await sendPushToUser(userId, { title, body, url: url || '/' });
+      await sendPushToUser(userId, { title, body, url: url || '/', kind: pushKind }, pushType);
     } catch (e: any) {
       console.error('[Notification] Push failed:', e.message || e);
     }

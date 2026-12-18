@@ -1,5 +1,5 @@
 import { Router } from 'express' ; import { prisma } from '../lib/prisma.js' ;
-import { pinTenantContext } from '../lib/tenant.js' ;
+import { currentTenant, pinTenantContext } from '../lib/tenant.js' ;
 import { authMiddleware, AuthRequest } from '../middleware/auth.js' ;
 import { withImap } from './mail.js' ;
 import { countActiveTasks } from '../lib/active-tasks.js' ;
@@ -10,13 +10,21 @@ router.use(authMiddleware) ;
 
 // In-memory кэш счётчиков (per-user, TTL 60 с) — почта ходит в IMAP, без кэша поллинг меню
 // создавал бы постоянное подключение к серверу почты у каждого пользователя
-const badgesCache = new Map<string, { data: { tasks: number; reminders: number; mailUnread: number }; expiry: number }>() ;
+export type MenuBadgesData = { tasks: number; reminders: number; mailUnread: number; chat: number; support: number };
+const badgesCache = new Map<string, { data: MenuBadgesData; expiry: number }>() ;
 const CACHE_TTL_MS = 60_000 ;
+
+// userId глобально уникален, но ключ tenant всё равно обязателен: он исключает
+// случайное переиспользование записи при смене контекста в фоновых обработчиках.
+export function menuBadgeCacheKey(userId: string): string {
+  const t = currentTenant() ;
+  return `${t?.isMain ? 'main' : t?.dbName || 'main'}:${userId}` ;
+}
 
 // Принудительный сброс кэша счётчиков (read-экшены чата/почты обязаны звать,
 // иначе пилюли меню пересчитываются только через TTL 60 с)
 export function invalidateMenuBadges(userIds: string[]) {
-  for (const id of userIds) badgesCache.delete(id) ;
+  for (const id of userIds) badgesCache.delete(menuBadgeCacheKey(id)) ;
 }
 
 
@@ -105,19 +113,35 @@ async function countMailUnread(userId: string): Promise<number> {
 
 router.get('/', async (req: AuthRequest, res) => {
   try {
-    const cacheKey = req.user!.id ;
+    res.setHeader('Cache-Control', 'no-store') ;
+    const cacheKey = menuBadgeCacheKey(req.user!.id) ;
     const cached = badgesCache.get(cacheKey) ;
-    if (cached && cached.expiry > Date.now()) return res.json(cached.data) ;
-    const [tasks, reminders, chat, support] = await Promise.all([
+    const cachedFresh = cached && cached.expiry > Date.now() ? cached : null ;
+    const forceRefresh = req.query.refresh === '1' ;
+    const refreshMail = req.query.mail === '1' ;
+    if (cachedFresh && !forceRefresh) return res.json(cachedFresh.data) ;
+    const mainAdmin = currentTenant()?.isMain === true && req.user!.role === 'admin' ;
+    const [tasks, reminders, chat, support, supportNotifications] = await Promise.all([
       countActiveTasks(req.user!.id, req.user!.role),
       countActiveReminders(req),
       countChatUnread(req.user!.id),
-      countSupportAppeals(req.user!.id, req.user?.canSeeAllSupportTickets === true),
+      // На платформе непрочитанность персональна: у каждого админа свой inbox.
+      // Старый подсчёт «после последнего ответа» не уменьшался после прочтения.
+      mainAdmin ? Promise.resolve(0) : countSupportAppeals(req.user!.id, req.user?.canSeeAllSupportTickets === true),
+      prisma.notification.count({
+        where: {
+          userId: req.user!.id,
+          readAt: null,
+          OR: [{ url: '/support' }, { entityType: 'support_chat' }],
+        },
+      }),
     ]) ;
-    // поддержка отдельным счётчиком для пилюли «Поддержка организаций»
-    // почта — отдельно: IMAP может отвечать долго, не блокируем остальные счётчики
-    const mailUnread = await countMailUnread(req.user!.id) ;
-    const data = { tasks, reminders, mailUnread, chat, support: support + await prisma.notification.count({ where: { userId: req.user!.id, readAt: null, url: '/support' } }) } ;
+    // SSE чатов/задач не должен дёргать все IMAP-ящики. Свежий mailUnread
+    // сохраняем; событие IMAP IDLE передаёт mail=1 и пересчитывает его сразу.
+    const mailUnread = !refreshMail && cachedFresh
+      ? cachedFresh.data.mailUnread
+      : await countMailUnread(req.user!.id) ;
+    const data: MenuBadgesData = { tasks, reminders, mailUnread, chat, support: support + supportNotifications } ;
     badgesCache.set(cacheKey, { data, expiry: Date.now() + CACHE_TTL_MS }) ;
     res.json(data) ;
   } catch (err: any) {

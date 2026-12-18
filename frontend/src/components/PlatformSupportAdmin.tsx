@@ -22,13 +22,14 @@ const formatTime = (date: string) => {
 // Админка платформы: обращения организаций в поддержку — полноценный чат внутри
 export function PlatformSupportAdmin() {
   const [tenants, setTenants] = useState<TenantInfo[]>([]);
-  const [slug, setSlug] = useState<string | null>(null);
+  const [slug, setSlug] = useState<string | null>(() => new URLSearchParams(window.location.search).get('tenant'));
   const [tenantName, setTenantName] = useState('');
   const [threads, setThreads] = useState<SupportThread[]>([]);
   const [active, setActive] = useState<SupportThread | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const initialChatIdRef = useRef(new URLSearchParams(window.location.search).get('chatId'));
 
   const loadTenants = useCallback(async () => {
     try {
@@ -50,6 +51,17 @@ export function PlatformSupportAdmin() {
   }, []);
 
   useEffect(() => { loadTenants(); }, [loadTenants]);
+
+  // Переход из push/колокольчика открывает сразу нужную организацию и тред.
+  useEffect(() => {
+    const chatId = initialChatIdRef.current;
+    if (!chatId || !threads.length) return;
+    const target = threads.find(t => t.chatId === chatId);
+    if (target) {
+      setActive(target);
+      initialChatIdRef.current = null;
+    }
+  }, [threads]);
 
   // Обращения и пилюли обновляются по realtime-событиям чата
   useRealtime(['chat'], () => { if (slug) loadThreads(slug); loadTenants(); })
