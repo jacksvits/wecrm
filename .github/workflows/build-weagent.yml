@@ -156,6 +156,7 @@ jobs:
 
           docker exec wecrm-db-1 psql -U crm -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$existing_db\""
           docker exec wecrm-db-1 pg_dump -U crm -d wecrm --schema-only --no-owner --no-privileges | docker exec -i wecrm-db-1 psql -U crm -d "$existing_db" -v ON_ERROR_STOP=1 >/dev/null
+          docker exec wecrm-db-1 pg_dump -U crm -d wecrm --data-only --no-owner --no-privileges --table=public._prisma_migrations | docker exec -i wecrm-db-1 psql -U crm -d "$existing_db" -v ON_ERROR_STOP=1 >/dev/null
           docker exec -e CHECK_DB="$existing_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate deploy --schema="$0/schema.prisma"' "$prisma_tmp"
           existing_columns=$(docker exec wecrm-db-1 psql -U crm -d "$existing_db" -tAc "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='contacts' AND column_name IN ('kpp','account','bik','corrAccount','bankName')) || '/' || (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='organization_requisites' AND column_name='kpp')")
           test "$existing_columns" = '5/1'
