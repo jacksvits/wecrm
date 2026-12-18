@@ -14,123 +14,125 @@ jobs:
       SSH_USER: ${{ secrets.WECRM_SSH_USER }}
       SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
     steps:
-      - name: Install SSH client
+      - name: Install browser and SSH client
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq sshpass openssh-client
-      - name: Reproduce real linked PDF request
-        timeout-minutes: 20
+          npm install --prefix "$RUNNER_TEMP/wecrm-ui" playwright@1.57.0
+          npx -y playwright@1.57.0 install --with-deps chromium
+      - name: Verify production documents desktop and mobile
+        timeout-minutes: 30
         run: |
           set -euo pipefail
           SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=30)
-          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          mapfile -t tokens < <(sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /home/crm/wecrm
           active=$(cat .active-pair)
-          if [ "$active" = green ]; then
-            be_port=4002
-            be_container=wecrm-green-backend-1
-          else
-            be_port=4000
-            be_container=wecrm-backend-1
-          fi
-          echo "Active pair: $active; backend: $be_container"
-          admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm_t_stihlpsk -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
-          test -n "$admin_id"
-          token=$(docker exec -e ADMIN_ID="$admin_id" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'10m'}))")
-          status=$(curl -sS -m 120 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $token" -o /tmp/onec-diagnose-orders.json -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders?limit=20&offset=0&includeDetails=1")
-          echo "Orders HTTP $status"
-          test "$status" = 200
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          payload=json.load(open('/tmp/onec-diagnose-orders.json'))
-          targets=[]
-          for details in (payload.get('detailsById') or {}).values():
-              order_id=str((details.get('order') or {}).get('id') or '')
-              for doc in details.get('linkedDocuments') or []:
-                  if order_id and doc.get('kind') in ('invoice','act') and doc.get('id'):
-                      targets.append((str(doc['kind']),order_id,str(doc['id']),str(doc.get('number') or '')))
-          Path('/tmp/onec-diagnose-targets.txt').write_text(''.join('\t'.join(v)+'\n' for v in targets))
-          print('Targets:', ', '.join(f'{k} {n}' for k,_,_,n in targets) or 'none')
-          PY
-          while IFS="$(printf '\t')" read -r kind order_id document_id number; do
-            test -n "$kind" || continue
-            echo "=== $kind $number ==="
-            http=$(curl -sS -m 120 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $token" -o /tmp/onec-diagnose-response.bin -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders/$order_id/documents/$kind/$document_id/pdf")
-            echo "PDF HTTP $http"
-            if [ "$http" = 200 ]; then
-              head -c 4 /tmp/onec-diagnose-response.bin; echo
-            else
-              python3 -c "from pathlib import Path; print(Path('/tmp/onec-diagnose-response.bin').read_text(errors='replace')[:4000])"
-            fi
-          done < /tmp/onec-diagnose-targets.txt
-
-          IFS="$(printf '\t')" read -r diag_kind diag_order_id diag_document_id diag_number < <(grep '^invoice' /tmp/onec-diagnose-targets.txt | head -1)
-          if [ -n "${diag_document_id:-}" ]; then
-            IFS="$(printf '\t')" read -r onec_url onec_login onec_password < <(docker exec wecrm-db-1 psql -U crm -d wecrm_t_stihlpsk -tA -F "$(printf '\t')" -c "SELECT service_url, login, password FROM onec_plugin_settings WHERE id=1")
-            cat > /tmp/onec-deep-diagnose.ts <<'TS'
-            import { OneCClient } from '/app/src/lib/onec.ts';
-            const client = new OneCClient(process.env.ONEC_URL!, process.env.ONEC_LOGIN!, process.env.ONEC_PASSWORD!) as any;
-            const documentId = process.env.DOCUMENT_ID!;
-            const main = async () => {
-              const entity = encodeURI('Document_СчетНаОплатуКлиенту');
-              const raw = await client.request(`${client.entityUrl(entity, documentId)}?$format=json`);
-              const row = raw?.d ?? raw;
-              console.log('Document keys:', Object.keys(row || {}).filter((key) => /Товар|Услуг|Ref_Key|ДокументОснование/.test(key)).join(', '));
-              for (const key of ['Товары', 'Услуги']) {
-                const value = row?.[key];
-                console.log(`Embedded ${key}:`, value === undefined ? 'absent' : Array.isArray(value) ? `array ${value.length}` : JSON.stringify(value).slice(0, 500));
-              }
-              const metadataResponse = await fetch(`${client.odataBase()}/$metadata`, { headers: { Authorization: client.authHeader(), Accept: 'application/xml' } });
-              const metadata = await metadataResponse.text();
-              console.log('Metadata HTTP:', metadataResponse.status, 'bytes:', metadata.length);
-              const names = [...metadata.matchAll(/(?:EntitySet|EntityType) Name="([^"]*(?:СчетНаОплатуКлиенту|АктВыполненныхРабот)[^"]*)"/g)].map((match) => match[1]);
-              console.log('Metadata document names:', [...new Set(names)].join(' | '));
-              const invoiceType = metadata.match(/<EntityType Name="Document_СчетНаОплатуКлиенту"[\s\S]*?<\/EntityType>/)?.[0] || '';
-              console.log('Invoice navigation properties:', [...invoiceType.matchAll(/<NavigationProperty Name="([^"]+)"/g)].map((match) => match[1]).join(' | ') || 'none');
-              const orderItemsRaw = await client.request(`${encodeURI('Document_ЗаказКлиента_Товары')}?$format=json&$top=5&$filter=Ref_Key eq guid'${process.env.ORDER_ID!}'`);
-              const orderItems = client.rowsOf(orderItemsRaw);
-              console.log('Order basis items:', orderItems.length, 'first keys=', Object.keys(orderItems[0] || {}).slice(0, 25).join(','));
-              const actRows = await client.readCollection(encodeURI('Document_АктВыполненныхРабот'), 'Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,ЗаказКлиента,ЗаказКлиента_Key,ЗаказКлиента_Type,ДокументОснование,ДокументОснование_Key,ДокументОснование_Type', true);
-              const acts = actRows.filter((row: any) => !row.DeletionMark && (client.extractGuid(row['ЗаказКлиента']) || client.extractGuid(row['ЗаказКлиента_Key'])));
-              console.log('Acts total:', actRows.length, 'active:', actRows.filter((row: any) => !row.DeletionMark).length, 'first keys:', Object.keys(actRows[0] || {}).join(','));
-              console.log('Act reference presence:', actRows.slice(0, 10).map((row: any) => `${row.Number || '—'}:Заказ=${Boolean(client.extractGuid(row['ЗаказКлиента']) || client.extractGuid(row['ЗаказКлиента_Key']))},Основание=${Boolean(client.extractGuid(row['ДокументОснование']) || client.extractGuid(row['ДокументОснование_Key']))}`).join(' | '));
-              console.log('Linked acts found:', acts.length, 'numbers:', acts.slice(0, 5).map((row: any) => row.Number).join(', '));
-              const act = acts[0];
-              if (act) console.log(`ACT_TARGET\t${client.extractGuid(act['ЗаказКлиента']) || client.extractGuid(act['ЗаказКлиента_Key'])}\t${act.Ref_Key}\t${act.Number || ''}`);
-              const child = encodeURI('Document_СчетНаОплатуКлиенту_Товары');
-              const attempts = [
-                `${child}?$format=json&$top=5&$skip=0&$orderby=Ref_Key&$filter=Ref_Key eq guid'${documentId}'`,
-                `${child}?$format=json&$top=5&$filter=Ref_Key eq guid'${documentId}'`,
-                `${child}?$format=json&$top=5`,
-                `${entity}(guid'${documentId}')/Товары?$format=json`,
-              ];
-              for (const path of attempts) {
-                try {
-                  const result = await client.request(path);
-                  const rows = client.rowsOf(result);
-                  console.log('OData OK:', path.replace(documentId, '<id>').slice(0, 220), 'rows=', rows.length, 'first keys=', Object.keys(rows[0] || {}).slice(0, 30).join(','));
-                } catch (error: any) {
-                  console.log('OData ERROR:', path.replace(documentId, '<id>').slice(0, 220), '=>', error.message);
-                }
-              }
-            };
-            main().catch((error) => { console.error(error); process.exit(1); });
-          TS
-            docker cp /tmp/onec-deep-diagnose.ts "$be_container:/tmp/onec-deep-diagnose.ts"
-            docker exec -e ONEC_URL="$onec_url" -e ONEC_LOGIN="$onec_login" -e ONEC_PASSWORD="$onec_password" -e ORDER_ID="$diag_order_id" -e DOCUMENT_ID="$diag_document_id" "$be_container" npx tsx /tmp/onec-deep-diagnose.ts | tee /tmp/onec-deep-output.txt
-            act_line=$(grep '^ACT_TARGET' /tmp/onec-deep-output.txt | head -1 || true)
-            if [ -n "$act_line" ]; then
-              IFS="$(printf '\t')" read -r _ act_order_id act_document_id act_number <<< "$act_line"
-              act_status=$(curl -sS -m 120 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $token" -o /tmp/onec-diagnose-act.bin -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders/$act_order_id/documents/act/$act_document_id/pdf")
-              echo "Real act $act_number HTTP $act_status"
-              if [ "$act_status" = 200 ]; then head -c 4 /tmp/onec-diagnose-act.bin; echo; else cat /tmp/onec-diagnose-act.bin; echo; fi
-            fi
-            docker exec "$be_container" rm -f /tmp/onec-deep-diagnose.ts
-            rm -f /tmp/onec-deep-diagnose.ts /tmp/onec-deep-output.txt /tmp/onec-diagnose-act.bin
-          fi
-          echo '=== Backend linked PDF errors ==='
-          docker logs "$be_container" --since 30m 2>&1 | grep -F '[onec-plugin] linked document PDF error:' | tail -10 || true
-          rm -f /tmp/onec-diagnose-orders.json /tmp/onec-diagnose-targets.txt /tmp/onec-diagnose-response.bin
+          if [ "$active" = green ]; then be_container=wecrm-green-backend-1; else be_container=wecrm-backend-1; fi
+          main_admin=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          tenant_admin=$(docker exec wecrm-db-1 psql -U crm -d wecrm_t_stihlpsk -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          test -n "$main_admin"
+          test -n "$tenant_admin"
+          docker exec -e ADMIN_ID="$main_admin" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'20m'}))"
+          docker exec -e ADMIN_ID="$tenant_admin" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'20m'}))"
           REMOTE
+          )
+          test "${#tokens[@]}" = 2
+          export MAIN_TOKEN="${tokens[0]}"
+          export ONEC_TOKEN="${tokens[1]}"
+          export NODE_PATH="$RUNNER_TEMP/wecrm-ui/node_modules"
+          node <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          const expectedOrders = ['Акт выполненных работ', 'Накладная', 'ПКО'];
+          const expectedReserves = ['АВР', 'Счёт', 'УПД'];
+          const normalize = (items) => items.map((x) => x.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru'));
+          const assertLabels = (actual, expected, label) => assert.deepEqual(normalize(actual), normalize(expected), `${label}: ${actual.join(', ')}`);
+          const openPage = async (browser, host, token, errors) => {
+            const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+            await context.addInitScript((value) => localStorage.setItem('token', value), token);
+            const page = await context.newPage();
+            page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+            page.on('console', (message) => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
+            await page.goto(`https://${host}/documents`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+            await page.locator('.documents-page').waitFor({ timeout: 60000 });
+            return { context, page };
+          };
+          const checkPreview = async (page, buttonName, titlePart, mobile) => {
+            await page.getByRole('button', { name: buttonName, exact: true }).click();
+            const dialog = page.getByRole('dialog');
+            await dialog.waitFor({ timeout: 30000 });
+            const frame = page.locator('iframe.documents-preview-frame');
+            await frame.waitFor({ timeout: 120000 });
+            const src = await frame.getAttribute('src');
+            assert.ok(src && src.startsWith('blob:'), `${titlePart}: preview is not a Blob URL`);
+            assert.ok((await dialog.innerText()).includes(titlePart), `${titlePart}: wrong modal title`);
+            assert.equal(await page.locator('.documents-preview-body [role="alert"]').count(), 0, `${titlePart}: preview error`);
+            const download = page.getByRole('button', { name: /Скачать (PDF|XML)/ });
+            await download.waitFor();
+            assert.equal(await download.isEnabled(), true, `${titlePart}: download disabled`);
+            const box = await dialog.boundingBox();
+            const viewport = page.viewportSize();
+            assert.ok(box && viewport && box.x >= 0 && box.y >= 0 && box.width <= viewport.width + 1 && box.height <= viewport.height + 1, `${titlePart}: modal outside viewport`);
+            if (mobile) {
+              assert.ok(box.width >= viewport.width - 1, `${titlePart}: mobile modal is not full width`);
+              assert.ok(box.height >= viewport.height - 1, `${titlePart}: mobile modal is not full height`);
+            }
+            await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+            await dialog.waitFor({ state: 'detached' });
+          };
+          const checkCrm = async (page, mobile) => {
+            await page.locator('.documents-tabs').getByRole('button', { name: 'Заказы', exact: true }).click();
+            await page.getByText('Заказы CRM', { exact: true }).waitFor();
+            await page.getByText('Загрузка...', { exact: true }).waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
+            await page.locator('tbody tr').first().click();
+            const orderButtons = page.locator('.documents-detail-grid').last().getByRole('button');
+            await page.getByRole('button', { name: 'Накладная', exact: true }).waitFor({ timeout: 30000 });
+            assertLabels(await orderButtons.allTextContents(), expectedOrders, `CRM orders ${mobile ? 'mobile' : 'desktop'}`);
+            assert.equal(await page.getByRole('button', { name: 'УПД', exact: true }).count(), 0, 'CRM order must not have UPD');
+            await checkPreview(page, 'Накладная', 'Накладная №', mobile);
+            await page.locator('.documents-tabs').getByRole('button', { name: 'Резервы', exact: true }).click();
+            await page.getByText('Резервы склада', { exact: true }).waitFor();
+            await page.getByText('Загрузка...', { exact: true }).waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
+            await page.locator('tbody tr').first().click();
+            await page.getByRole('button', { name: 'УПД', exact: true }).waitFor({ timeout: 30000 });
+            const reserveButtons = page.locator('.documents-detail-grid').last().getByRole('button');
+            assertLabels(await reserveButtons.allTextContents(), expectedReserves, `CRM reserves ${mobile ? 'mobile' : 'desktop'}`);
+            console.log(`CRM documents ${mobile ? 'mobile' : 'desktop'}: order buttons, no UPD, reserve UPD and Blob PDF preview OK`);
+          };
+          const checkOneC = async (page, mobile) => {
+            await page.getByRole('button', { name: 'Найти', exact: true }).waitFor({ timeout: 60000 });
+            await page.waitForFunction(() => !document.querySelector('.documents-page')?.textContent?.includes('Загружаем…'), null, { timeout: 180000 });
+            await page.locator('.documents-orders-table tbody tr').first().click();
+            const invoiceRow = page.locator('.documents-doc-row').filter({ hasText: 'Счёт на оплату' }).first();
+            await invoiceRow.waitFor({ timeout: 180000 });
+            const cells = invoiceRow.locator(':scope > div');
+            assert.equal(await cells.count(), 6, 'Invoice linked row must have action column');
+            assert.match(await cells.nth(4).innerText(), /Проведён|Не проведён/, 'Invoice status column missing');
+            assert.equal(await cells.nth(5).getByRole('button', { name: 'Счёт', exact: true }).count(), 1, 'Invoice button must follow status');
+            await checkPreview(page, 'Счёт', 'Счёт на оплату №', mobile);
+            const actCount = await page.locator('.documents-doc-row').filter({ hasText: 'Акт выполненных работ' }).count();
+            console.log(`1C invoice ${mobile ? 'mobile' : 'desktop'}: action after status and Blob PDF modal OK; linked acts on order=${actCount}`);
+          };
+          (async () => {
+            const browser = await chromium.launch({ headless: true });
+            const errors = [];
+            try {
+              const main = await openPage(browser, 'welans.cc', process.env.MAIN_TOKEN, errors);
+              await checkCrm(main.page, false);
+              await main.page.setViewportSize({ width: 390, height: 844 });
+              await checkCrm(main.page, true);
+              await main.context.close();
+              const tenant = await openPage(browser, 'stihlpsk.welans.cc', process.env.ONEC_TOKEN, errors);
+              await checkOneC(tenant.page, false);
+              await tenant.page.setViewportSize({ width: 390, height: 844 });
+              await checkOneC(tenant.page, true);
+              await tenant.context.close();
+              assert.deepEqual(errors, [], `Browser console errors: ${errors.join(' | ')}`);
+              console.log('Production browser verification OK: desktop 1440x900, mobile 390x844, no console errors');
+            } finally {
+              await browser.close();
+            }
+          })().catch((error) => { console.error(error); process.exit(1); });
+          JS
