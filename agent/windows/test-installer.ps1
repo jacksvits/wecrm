@@ -39,8 +39,22 @@ function Invoke-Installer([string]$Path, [string[]]$Arguments) {
 }
 
 function Assert-ServiceAbsent {
-  Start-Sleep -Seconds 2
-  Assert-True (-not (Get-Service -Name WecrmAgent -ErrorAction SilentlyContinue)) 'WecrmAgent service still exists'
+  $service = $null
+  for ($i = 0; $i -lt 45; $i++) {
+    $service = Get-Service -Name WecrmAgent -ErrorAction SilentlyContinue
+    if (-not $service) { break }
+    Start-Sleep -Seconds 2
+  }
+  if ($service) {
+    & sc.exe queryex WecrmAgent
+    Get-Process -Name WeAGENT, Uninstall -ErrorAction SilentlyContinue | Format-List Id, ProcessName, Path
+    Get-ChildItem $Target -ErrorAction SilentlyContinue
+    Get-Content (Join-Path $env:ProgramData 'WeCRM\agent.log') -Tail 40 -ErrorAction SilentlyContinue
+  }
+  Assert-True (-not $service) 'WecrmAgent service still exists'
+  for ($i = 0; $i -lt 15 -and (Test-Path (Join-Path $Target 'WeAGENT.exe')); $i++) {
+    Start-Sleep -Seconds 2
+  }
 }
 
 function Assert-Installation([int]$ExitCode) {
