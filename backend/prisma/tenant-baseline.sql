@@ -1553,7 +1553,6 @@ CREATE TABLE public.variant_groups (
     name text,
     key_field text NOT NULL,
     key_fields text,
-    key_fields text,
     main_product_id text,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
