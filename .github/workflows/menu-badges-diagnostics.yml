@@ -1,0 +1,47 @@
+name: Diagnose menu badges
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Inspect production badges
+        env:
+          SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+          SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+          SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass openssh-client >/dev/null
+          export SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+          active=$(cat .active-pair 2>/dev/null || echo blue)
+          if [ "$active" = green ]; then
+            backend=wecrm-green-backend-1
+            be_port=4002
+          else
+            backend=wecrm-backend-1
+            be_port=4000
+          fi
+          echo "active_pair=$active backend=$backend port=$be_port"
+          docker ps --filter "name=$backend" --format 'backend={{.Names}} status={{.Status}}'
+          admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' AND u.email NOT LIKE '%@wecrm.local' ORDER BY u.\"createdAt\" ASC LIMIT 1")
+          echo "admin_found=$([ -n "$admin_id" ] && echo yes || echo no)"
+          docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT r.name AS role, r.\"canSeeAllSupportTickets\", COUNT(u.id) AS users FROM roles r LEFT JOIN users u ON u.\"roleId\"=r.id WHERE r.name='admin' OR r.\"canSeeAllSupportTickets\"=true GROUP BY r.id,r.name,r.\"canSeeAllSupportTickets\" ORDER BY r.name"
+          token=$(docker exec "$backend" node -e "console.log(require('jsonwebtoken').sign({id:process.argv[1]},process.env.JWT_SECRET,{expiresIn:'10m'}))" "$admin_id")
+          for n in 1 2; do
+            echo "menu_badges_call=$n"
+            curl -fsS -m 90 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/menu-badges"
+            echo
+          done
+          curl -fsS -m 20 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/auth/me" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s);const u=x.user||x;console.log(JSON.stringify({role:u.role,canSeeAllSupportTickets:u.canSeeAllSupportTickets,allowedPages:u.allowedPages,soundEnabled:u.soundEnabled}))})"
+          docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT url,type,COUNT(*) AS unread FROM notifications WHERE \"userId\"='$admin_id' AND \"readAt\" IS NULL GROUP BY url,type ORDER BY url,type"
+          index=$(curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/)
+          asset=$(printf '%s' "$index" | grep -oE '/assets/index-[^\" ]+\.js' | head -1)
+          echo "served_asset=$asset"
+          curl -fsSk -m 30 --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset" | grep -o 'menu-badges' | wc -l
+          REMOTE
