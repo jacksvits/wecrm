@@ -85,7 +85,7 @@ jobs:
           set -euo pipefail
           SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=30)
           sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'mkdir -p /home/crm/wecrm/agent/windows/dist'
-          sshpass -e scp -O "${SSH_OPTS[@]}" weagent/WeAGENT.exe "$SSH_USER@$SSH_HOST:/home/crm/wecrm/agent/windows/dist/WeAGENT.exe.new"
+          sshpass -e scp -O "${SSH_OPTS[@]}" weagent/dist/WeAGENT.exe "$SSH_USER@$SSH_HOST:/home/crm/wecrm/agent/windows/dist/WeAGENT.exe.new"
           sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /home/crm/wecrm
