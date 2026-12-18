@@ -82,6 +82,13 @@ jobs:
                 const value = row?.[key];
                 console.log(`Embedded ${key}:`, value === undefined ? 'absent' : Array.isArray(value) ? `array ${value.length}` : JSON.stringify(value).slice(0, 500));
               }
+              const metadataResponse = await fetch(`${client.odataBase()}/$metadata`, { headers: { Authorization: client.authHeader(), Accept: 'application/xml' } });
+              const metadata = await metadataResponse.text();
+              console.log('Metadata HTTP:', metadataResponse.status, 'bytes:', metadata.length);
+              const names = [...metadata.matchAll(/(?:EntitySet|EntityType) Name="([^"]*(?:СчетНаОплатуКлиенту|АктВыполненныхРабот)[^"]*)"/g)].map((match) => match[1]);
+              console.log('Metadata document names:', [...new Set(names)].join(' | '));
+              const invoiceType = metadata.match(/<EntityType Name="Document_СчетНаОплатуКлиенту"[\s\S]*?<\/EntityType>/)?.[0] || '';
+              console.log('Invoice navigation properties:', [...invoiceType.matchAll(/<NavigationProperty Name="([^"]+)"/g)].map((match) => match[1]).join(' | ') || 'none');
               const child = encodeURI('Document_СчетНаОплатуКлиенту_Товары');
               const attempts = [
                 `${child}?$format=json&$top=5&$skip=0&$orderby=Ref_Key&$filter=Ref_Key eq guid'${documentId}'`,
