@@ -104,8 +104,8 @@ jobs:
           const checkOneC = async (page, mobile) => {
             await page.getByRole('button', { name: 'Найти', exact: true }).waitFor({ timeout: 60000 });
             await page.waitForFunction(() => !document.querySelector('.documents-page')?.textContent?.includes('Загружаем…'), null, { timeout: 180000 });
-            await page.locator('.documents-orders-table tbody tr').first().click();
             const invoiceRow = page.locator('.documents-doc-row').filter({ hasText: 'Счёт на оплату' }).first();
+            if (await invoiceRow.count() === 0) await page.locator('.documents-orders-table tbody tr').first().click();
             await invoiceRow.waitFor({ timeout: 180000 });
             const cells = invoiceRow.locator(':scope > div');
             assert.equal(await cells.count(), 6, 'Invoice linked row must have action column');
