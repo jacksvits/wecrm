@@ -89,6 +89,14 @@ jobs:
               console.log('Metadata document names:', [...new Set(names)].join(' | '));
               const invoiceType = metadata.match(/<EntityType Name="Document_СчетНаОплатуКлиенту"[\s\S]*?<\/EntityType>/)?.[0] || '';
               console.log('Invoice navigation properties:', [...invoiceType.matchAll(/<NavigationProperty Name="([^"]+)"/g)].map((match) => match[1]).join(' | ') || 'none');
+              const orderItemsRaw = await client.request(`${encodeURI('Document_ЗаказКлиента_Товары')}?$format=json&$top=5&$filter=Ref_Key eq guid'${process.env.ORDER_ID!}'`);
+              const orderItems = client.rowsOf(orderItemsRaw);
+              console.log('Order basis items:', orderItems.length, 'first keys=', Object.keys(orderItems[0] || {}).slice(0, 25).join(','));
+              const actsRaw = await client.request(`${encodeURI('Document_АктВыполненныхРабот')}?$format=json&$top=200&$skip=0&$orderby=Ref_Key&$filter=DeletionMark eq false&$select=Ref_Key,Number,Date,Posted,СуммаДокумента,ЗаказКлиента,ЗаказКлиента_Type`);
+              const acts = client.rowsOf(actsRaw).filter((row: any) => client.extractGuid(row['ЗаказКлиента']));
+              console.log('Linked acts found:', acts.length, 'numbers:', acts.slice(0, 5).map((row: any) => row.Number).join(', '));
+              const act = acts[0];
+              if (act) console.log(`ACT_TARGET\t${client.extractGuid(act['ЗаказКлиента'])}\t${act.Ref_Key}\t${act.Number || ''}`);
               const child = encodeURI('Document_СчетНаОплатуКлиенту_Товары');
               const attempts = [
                 `${child}?$format=json&$top=5&$skip=0&$orderby=Ref_Key&$filter=Ref_Key eq guid'${documentId}'`,
@@ -109,9 +117,16 @@ jobs:
             main().catch((error) => { console.error(error); process.exit(1); });
           TS
             docker cp /tmp/onec-deep-diagnose.ts "$be_container:/tmp/onec-deep-diagnose.ts"
-            docker exec -e ONEC_URL="$onec_url" -e ONEC_LOGIN="$onec_login" -e ONEC_PASSWORD="$onec_password" -e DOCUMENT_ID="$diag_document_id" "$be_container" npx tsx /tmp/onec-deep-diagnose.ts
+            docker exec -e ONEC_URL="$onec_url" -e ONEC_LOGIN="$onec_login" -e ONEC_PASSWORD="$onec_password" -e ORDER_ID="$diag_order_id" -e DOCUMENT_ID="$diag_document_id" "$be_container" npx tsx /tmp/onec-deep-diagnose.ts | tee /tmp/onec-deep-output.txt
+            act_line=$(grep '^ACT_TARGET' /tmp/onec-deep-output.txt | head -1 || true)
+            if [ -n "$act_line" ]; then
+              IFS="$(printf '\t')" read -r _ act_order_id act_document_id act_number <<< "$act_line"
+              act_status=$(curl -sS -m 120 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $token" -o /tmp/onec-diagnose-act.bin -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders/$act_order_id/documents/act/$act_document_id/pdf")
+              echo "Real act $act_number HTTP $act_status"
+              if [ "$act_status" = 200 ]; then head -c 4 /tmp/onec-diagnose-act.bin; echo; else cat /tmp/onec-diagnose-act.bin; echo; fi
+            fi
             docker exec "$be_container" rm -f /tmp/onec-deep-diagnose.ts
-            rm -f /tmp/onec-deep-diagnose.ts
+            rm -f /tmp/onec-deep-diagnose.ts /tmp/onec-deep-output.txt /tmp/onec-diagnose-act.bin
           fi
           echo '=== Backend linked PDF errors ==='
           docker logs "$be_container" --since 30m 2>&1 | grep -F '[onec-plugin] linked document PDF error:' | tail -10 || true
