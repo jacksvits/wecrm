@@ -89,7 +89,7 @@ jobs:
           if [ "$active" = green ]; then backend=wecrm-green-backend-1; be_port=4002; else backend=wecrm-backend-1; be_port=4000; fi
           echo "active_pair=$active backend=$backend port=$be_port"
           docker ps --filter "name=$backend" --format 'backend={{.Names}} status={{.Status}}'
-          test "$(git rev-parse --short HEAD)" = "5f09e4dc"
+          git merge-base --is-ancestor 5f09e4dc HEAD
           admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\"=r.id WHERE r.name='admin' AND u.email NOT LIKE '%@wecrm.local' ORDER BY u.\"createdAt\" ASC LIMIT 1")
           token=$(docker exec "$backend" node -e "console.log(require('jsonwebtoken').sign({id:process.argv[1]},process.env.JWT_SECRET,{expiresIn:'20m'}))" "$admin_id")
           for suffix in '' '?refresh=1' '?refresh=1&mail=1'; do
