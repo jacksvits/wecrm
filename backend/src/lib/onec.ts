@@ -68,6 +68,41 @@ export interface OneCOrderLinkedDocument {
   posted?: boolean;
 }
 
+export type OneCPrintableDocumentKind = 'invoice' | 'act';
+
+export interface OneCPrintableDocument {
+  id: string;
+  kind: OneCPrintableDocumentKind;
+  title: string;
+  number: string;
+  date: string;
+  orderNumber: string;
+  orderDate: string;
+  total: number;
+  subtotal: number;
+  vatSum: number;
+  vatRate?: string;
+  customer: {
+    name: string;
+    fullName?: string;
+    kind: 'contact' | 'organization';
+    inn?: string;
+    kpp?: string;
+    ogrn?: string;
+    legalAddress?: string;
+    address?: string;
+    phone?: string;
+    email?: string;
+  };
+  items: Array<{
+    name: string;
+    qty: number;
+    price: number;
+    sum: number;
+    unit: string;
+  }>;
+}
+
 export interface OneCOrderDetails {
   order: OneCOrder;
   linkedDocuments: OneCOrderLinkedDocument[];
@@ -994,6 +1029,180 @@ export class OneCClient {
       linkedDocuments,
       payments,
       paymentStatus: this.makePaymentStatus(order.amount, paidAmount),
+    };
+  }
+
+  // Данные печатной формы связанного счёта/акта. Сначала проверяем прямую ссылку
+  // документа на открытый заказ — чужой Ref_Key нельзя использовать для чтения PDF.
+  async getCustomerOrderPrintData(orderId: string, kind: OneCPrintableDocumentKind, documentId: string): Promise<OneCPrintableDocument> {
+    const normalizedOrderId = orderId.toLowerCase();
+    const normalizedDocumentId = documentId.toLowerCase();
+    const spec = kind === 'invoice'
+      ? { entity: 'Document_СчетНаОплатуКлиенту', referenceField: 'ДокументОснование', title: 'Счёт на оплату', children: ['Товары'] }
+      : { entity: 'Document_АктВыполненныхРабот', referenceField: 'ЗаказКлиента', title: 'Акт выполненных работ', children: ['Товары', 'Услуги'] };
+
+    const orderRaw = await this.request(`${this.entityUrl(encodeURI('Document_ЗаказКлиента'), normalizedOrderId)}?$format=json&$select=Ref_Key,Number,Date,Контрагент_Key`);
+    const orderRow = orderRaw?.d ?? orderRaw;
+    if (!orderRow?.Ref_Key) throw new Error('Заказ 1С не найден');
+
+    const documentRaw = await this.request(`${this.entityUrl(encodeURI(spec.entity), normalizedDocumentId)}?$format=json`);
+    const documentRow = documentRaw?.d ?? documentRaw;
+    if (!documentRow?.Ref_Key) throw new Error('Документ 1С не найден');
+    if (!this.isOrderReference(documentRow, [spec.referenceField], normalizedOrderId)) {
+      throw new Error('Документ 1С не связан с указанным заказом');
+    }
+
+    const finite = (value: any, fallback = 0) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? number : fallback;
+    };
+    const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+    const valueText = (value: any): string => {
+      if (value === undefined || value === null) return '';
+      if (typeof value === 'object') return String(value.Description ?? value.Name ?? value.Value ?? value.Ref_Key ?? '');
+      return String(value);
+    };
+
+    let itemRows: any[] = [];
+    let childLoaded = false;
+    for (const child of spec.children) {
+      const embedded = documentRow[child]?.results ?? documentRow[child];
+      if (Array.isArray(embedded)) {
+        itemRows = embedded;
+        childLoaded = true;
+      } else {
+        try {
+          itemRows = await this.readCollection(
+            encodeURI(`${spec.entity}_${child}`),
+            undefined,
+            true,
+            `Ref_Key eq guid'${normalizedDocumentId}'`,
+          );
+          childLoaded = true;
+        } catch {
+          // В разных конфигурациях 1С табличная часть может называться «Товары» или «Услуги».
+        }
+      }
+      if (childLoaded && itemRows.length) break;
+      if (childLoaded && child === spec.children[spec.children.length - 1]) break;
+    }
+    if (!childLoaded) throw new Error(`Табличная часть документа «${spec.title}» недоступна через OData 1С`);
+
+    const nomenclatureIds = [...new Set(itemRows.map((row) => this.extractGuid(row['Номенклатура_Key'] ?? row['Номенклатура'])).filter((id): id is string => !!id))];
+    const nomenclatureNames = new Map<string, string>();
+    for (const id of nomenclatureIds) {
+      try {
+        const raw = await this.request(`${this.entityUrl(encodeURI('Catalog_Номенклатура'), id)}?$format=json&$select=Ref_Key,Description`);
+        const row = raw?.d ?? raw;
+        nomenclatureNames.set(id, String(row?.Description || ''));
+      } catch {
+        // Если справочник закрыт, в PDF остаются только фактические суммы и количество.
+      }
+    }
+    const units = await this.unitsMap();
+    const pricesIncludeVat = documentRow['ЦенаВключаетНДС'] === true;
+    const vatRates = new Set<string>();
+    const items = itemRows.map((row) => {
+      const nomenclatureId = this.extractGuid(row['Номенклатура_Key'] ?? row['Номенклатура']);
+      const embeddedName = typeof row['Номенклатура'] === 'object' ? valueText(row['Номенклатура']) : '';
+      const unitId = this.extractGuid(row['ЕдиницаИзмерения_Key'] ?? row['ЕдиницаИзмерения']);
+      const embeddedUnit = typeof row['ЕдиницаИзмерения'] === 'object' ? valueText(row['ЕдиницаИзмерения']) : '';
+      const qty = finite(row['Количество']);
+      const rawSum = finite(row['Сумма']);
+      const vatSum = finite(row['СуммаНДС']);
+      const hasSumWithVat = row['СуммаСНДС'] !== undefined && row['СуммаСНДС'] !== null;
+      const sumWithVat = hasSumWithVat ? finite(row['СуммаСНДС']) : pricesIncludeVat ? rawSum : rawSum + vatSum;
+      const baseSum = hasSumWithVat ? sumWithVat - vatSum : pricesIncludeVat ? rawSum - vatSum : rawSum;
+      const rateMatch = valueText(row['СтавкаНДС']).match(/(\d+(?:[.,]\d+)?)/);
+      if (rateMatch && vatSum !== 0) vatRates.add(`${rateMatch[1].replace(',', '.')}%`);
+      return {
+        name: (nomenclatureId ? nomenclatureNames.get(nomenclatureId) : '') || embeddedName || '—',
+        qty,
+        price: round(qty ? baseSum / qty : finite(row['Цена'])),
+        sum: round(baseSum),
+        unit: (unitId ? units.get(unitId) : '') || embeddedUnit || '—',
+        vatSum,
+        sumWithVat,
+      };
+    });
+
+    const documentAmount = finite(documentRow['СуммаДокумента'], items.reduce((sum, item) => sum + item.sumWithVat, 0));
+    const total = round(documentAmount);
+    const vatSum = round(items.reduce((sum, item) => sum + item.vatSum, 0));
+    const subtotal = round(total - vatSum);
+    const date = parseOneCDate(documentRow.Date);
+    const orderDate = parseOneCDate(orderRow.Date);
+
+    const counterpartyKey = this.extractGuid(documentRow['Контрагент_Key'] ?? documentRow['Контрагент']) || this.extractGuid(orderRow['Контрагент_Key']);
+    let counterparty: Record<string, any> = {};
+    let contactRows: any[] = [];
+    if (counterpartyKey) {
+      try {
+        const raw = await this.request(`${this.entityUrl(encodeURI('Catalog_Контрагенты'), counterpartyKey)}?$format=json`);
+        counterparty = raw?.d ?? raw ?? {};
+      } catch {
+        // Имя контрагента ниже берётся из доступных полей документа.
+      }
+      try {
+        contactRows = await this.readCollection(
+          encodeURI('Catalog_Контрагенты_КонтактнаяИнформация'),
+          undefined,
+          true,
+          `Ref_Key eq guid'${counterpartyKey}'`,
+        );
+      } catch {
+        // Контактная информация не обязательна для формирования PDF.
+      }
+    }
+
+    let legalAddress = '';
+    let address = '';
+    let phone = valueText(counterparty['Телефон']);
+    let email = valueText(counterparty['ЭлектроннаяПочта'] ?? counterparty['Email']);
+    for (const row of contactRows) {
+      const presentation = valueText(row['Представление'] ?? row['Значение']).trim();
+      if (!presentation) continue;
+      const type = `${valueText(row['Тип'])} ${valueText(row['Вид'])}`.toLowerCase();
+      if (type.includes('электрон') || type.includes('email')) {
+        if (!email) email = presentation;
+      } else if (type.includes('телефон')) {
+        if (!phone) phone = presentation;
+      } else if (type.includes('адрес')) {
+        if (type.includes('юрид') && !legalAddress) legalAddress = presentation;
+        if (!address) address = presentation;
+      }
+    }
+    if (!address) address = valueText(counterparty['Адрес'] ?? counterparty['ФактическийАдрес']);
+    if (!legalAddress) legalAddress = valueText(counterparty['ЮридическийАдрес']) || address;
+    const legalType = valueText(counterparty['ЮридическоеФизическоеЛицо'] ?? counterparty['ЮрФизЛицо']);
+    const customerKind = legalType.toLowerCase().includes('физ') ? 'contact' : 'organization';
+    const customerName = valueText(counterparty['НаименованиеПолное']) || valueText(counterparty.Description) || valueText(documentRow['Контрагент']) || '—';
+
+    return {
+      id: String(documentRow.Ref_Key),
+      kind,
+      title: spec.title,
+      number: String(documentRow.Number || ''),
+      date: date ? date.toISOString() : '',
+      orderNumber: String(orderRow.Number || ''),
+      orderDate: orderDate ? orderDate.toISOString() : '',
+      total,
+      subtotal,
+      vatSum,
+      vatRate: vatRates.size === 1 ? [...vatRates][0] : undefined,
+      customer: {
+        name: customerName,
+        fullName: valueText(counterparty['НаименованиеПолное']) || customerName,
+        kind: customerKind,
+        inn: valueText(counterparty['ИНН']) || undefined,
+        kpp: valueText(counterparty['КПП']) || undefined,
+        ogrn: valueText(counterparty['ОГРН'] ?? counterparty['ОГРНИП']) || undefined,
+        legalAddress: legalAddress || undefined,
+        address: address || undefined,
+        phone: phone || undefined,
+        email: email || undefined,
+      },
+      items: items.map(({ name, qty, price, sum, unit }) => ({ name, qty, price, sum, unit })),
     };
   }
 

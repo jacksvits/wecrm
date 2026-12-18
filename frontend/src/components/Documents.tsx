@@ -119,6 +119,8 @@ const responsiveCss = `
   .documents-doc-row { min-width: 0 !important; grid-template-columns: 1fr 1fr !important; gap: 6px 10px; }
   .documents-doc-row > div:first-child { grid-column: 1 / -1; }
   .documents-doc-row > div:nth-child(4) { text-align: left !important; }
+  .documents-doc-action { grid-column: 1 / -1; }
+  .documents-doc-action button { width: 100%; min-height: 40px; }
   .documents-preview-backdrop { padding: 0; }
   .documents-preview-modal { width: 100%; height: 100dvh; max-height: none; border-radius: 0; }
   .documents-preview-header, .documents-preview-footer { padding: 10px 12px; }
@@ -254,9 +256,9 @@ function ListGroupRow({ label, count, total, colSpan }: { label: string; count: 
   );
 }
 
-function LinkedDocRow({ doc }: { doc: OneCLinkedDocument }) {
+function LinkedDocRow({ doc, actionLabel, onPreview }: { doc: OneCLinkedDocument; actionLabel?: string; onPreview?: () => void }) {
   return (
-    <div className="documents-doc-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) 105px 92px 105px 92px', gap: 8, padding: '7px 0', borderBottom: '1px solid var(--border-color)', fontSize: 12.5, alignItems: 'center', minWidth: 520 }}>
+    <div className="documents-doc-row" style={{ display: 'grid', gridTemplateColumns: onPreview ? 'minmax(0, 1.25fr) 105px 92px 105px 92px 64px' : 'minmax(0, 1.25fr) 105px 92px 105px 92px', gap: 8, padding: '7px 0', borderBottom: '1px solid var(--border-color)', fontSize: 12.5, alignItems: 'center', minWidth: onPreview ? 590 : 520 }}>
       <div style={{ ...docTextEllipsis, fontWeight: 600 }} title={doc.title}>{doc.title}</div>
       <div style={{ ...docTextEllipsis, fontWeight: 600 }} title={doc.number}>{doc.number || '—'}</div>
       <div style={docTextEllipsis}>{formatDateShort(doc.date)}</div>
@@ -266,6 +268,9 @@ function LinkedDocRow({ doc }: { doc: OneCLinkedDocument }) {
           {doc.posted ? 'Проведён' : 'Не проведён'}
         </span>
       </div>
+      {onPreview && <div className="documents-doc-action" style={{ textAlign: 'right' }}>
+        <button type="button" style={docBtn} onClick={(event) => { event.stopPropagation(); onPreview(); }}>{actionLabel}</button>
+      </div>}
     </div>
   );
 }
@@ -410,6 +415,18 @@ export default function Documents() {
 
   const toggleGroup = (key: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const previewOneCDocument = (orderId: string, doc: OneCLinkedDocument) => {
+    if (doc.kind !== 'invoice' && doc.kind !== 'act') return;
+    const kind = doc.kind;
+    const label = kind === 'invoice' ? 'Счёт' : 'АВР';
+    const title = `${doc.title} № ${doc.number || '—'} · 1С`;
+    setPreview({
+      title,
+      load: () => api.onecPlugin.orderDocumentPdf(orderId, kind, doc.id),
+      download: () => api.onecPlugin.downloadOrderDocumentPdf(orderId, kind, doc.id, `${label}-${doc.number || doc.id}.pdf`),
+    });
   };
 
   return (
@@ -569,7 +586,12 @@ export default function Documents() {
                                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{details.linkedDocuments.length}</div>
                                     </div>
                                     {details.linkedDocuments.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: '8px 0' }}>Связанные документы не найдены</div>}
-                                    <div style={{ overflowX: 'auto' }}>{details.linkedDocuments.map((doc) => <LinkedDocRow key={`${doc.kind}-${doc.id}`} doc={doc} />)}</div>
+                                    <div style={{ overflowX: 'auto' }}>{details.linkedDocuments.map((doc) => <LinkedDocRow
+                                      key={`${doc.kind}-${doc.id}`}
+                                      doc={doc}
+                                      actionLabel={doc.kind === 'invoice' ? 'Счёт' : doc.kind === 'act' ? 'АВР' : undefined}
+                                      onPreview={doc.kind === 'invoice' || doc.kind === 'act' ? () => previewOneCDocument(order.id, doc) : undefined}
+                                    />)}</div>
                                   </div>
 
                                   <div style={detailCardStyle}>
@@ -789,13 +811,7 @@ function OrdersTab({ search, grouping, pageOffset, pageSize, reloadKey, prefix, 
                               title: `АВР № ${displayNumber}`,
                               load: () => api.sales.previewPdf(s.id, 'akt.pdf'),
                               download: () => api.sales.aktPdf(s.id, displayNumber),
-                            })}>АВР</button>
-                            <button style={docBtn} onClick={() => onPreview({
-                              title: `УПД № ${displayNumber}`,
-                              load: () => api.sales.previewPdf(s.id, 'upd.pdf'),
-                              download: () => api.sales.updXml(s.id),
-                              downloadLabel: 'Скачать XML',
-                            })}>УПД</button>
+                            })}>Акт выполненных работ</button>
                             <button style={docBtn} onClick={() => onPreview({
                               title: `ПКО № ${displayNumber}`,
                               load: () => api.sales.previewPdf(s.id, 'pko.pdf'),

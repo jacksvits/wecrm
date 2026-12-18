@@ -4,6 +4,7 @@ import PDFDocument from 'pdfkit';
 import { toBuffer } from 'bwip-js';
 import iconv from 'iconv-lite';
 import { randomUUID } from 'crypto';
+import { DEFAULT_LOGO_PNG_BASE64 } from './invoice-pdf.js';
 
 const FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
 const FONT_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
@@ -31,6 +32,10 @@ export interface DocParty {
   bik?: string;
   phone?: string;
   email?: string;
+  kind?: string;
+  address?: string;
+  phones?: string[];
+  emails?: string[];
 }
 export interface DocData {
   number: string;
@@ -46,6 +51,10 @@ export interface DocData {
   directorPosition: string;
   seller?: DocParty;
   buyer?: DocParty;
+  // Для документов 1С передаются фактические итоги, без пересчёта НДС в CRM.
+  subtotal?: number;
+  vatSum?: number;
+  vatRate?: string;
 }
 
 // Общая колонтитул-шапка: название документа и реквизиты сторон
@@ -113,10 +122,26 @@ function dateTitle(value: string) {
   return `${Number(match[1])} ${months[Number(match[2]) - 1]} ${match[3]}`;
 }
 
-function drawAktParty(doc: any, x: number, y: number, width: number, title: string, party?: DocParty) {
+function drawAktParty(doc: any, x: number, y: number, width: number, title: string, party?: DocParty, isBuyer = false) {
   const name = party?.fullName || party?.name || '—';
+  const phone = party?.phone || party?.phones?.find(Boolean) || '';
+  const email = party?.email || party?.emails?.find(Boolean) || '';
   doc.font(FONT_BOLD).fontSize(9).text(`${title}:`, x, y, { width, align: 'center' });
   y = doc.y + 3;
+
+  const hasOrganizationRequisites = !!(party?.inn || party?.kpp || party?.ogrn || party?.legalAddress || party?.account);
+  const isRetailBuyer = isBuyer && party?.kind !== 'organization' && (party?.kind === 'contact' || !hasOrganizationRequisites);
+  if (isRetailBuyer) {
+    doc.font(FONT_BOLD).fontSize(9).text('Розничный покупатель', x, y, { width });
+    y = doc.y + 2;
+    doc.font(FONT).fontSize(9).text(name, x, y, { width });
+    y = doc.y + 2;
+    doc.text(`Номер телефона: ${phone || '—'}`, x, y, { width });
+    y = doc.y + 2;
+    doc.text(`Адрес: ${party?.address || '—'}`, x, y, { width });
+    return doc.y + 2;
+  }
+
   doc.font(FONT).fontSize(9).text(name, x, y, { width });
   y = doc.y + 2;
   doc.text('Юридический адрес:', x, y, { width });
@@ -125,6 +150,14 @@ function drawAktParty(doc: any, x: number, y: number, width: number, title: stri
   y = doc.y + 2;
   doc.text(`ИНН${party?.kpp ? '/КПП' : ''}: ${party?.inn || '—'}${party?.kpp ? `/${party.kpp}` : ''}`, x, y, { width });
   y = doc.y + 2;
+  if (party?.ogrn) {
+    doc.text(`ОГРН: ${party.ogrn}`, x, y, { width });
+    y = doc.y + 2;
+  }
+  if (party?.okpo) {
+    doc.text(`ОКПО: ${party.okpo}`, x, y, { width });
+    y = doc.y + 2;
+  }
   if (party?.account) {
     doc.text(`Расчетный счет: ${party.account}`, x, y, { width });
     y = doc.y + 2;
@@ -141,11 +174,19 @@ function drawAktParty(doc: any, x: number, y: number, width: number, title: stri
     doc.text(`БИК: ${party.bik}`, x, y, { width });
     y = doc.y + 2;
   }
+  if (phone) {
+    doc.text(`Телефон: ${phone}`, x, y, { width });
+    y = doc.y + 2;
+  }
+  if (email) {
+    doc.text(`E-mail: ${email}`, x, y, { width });
+    y = doc.y + 2;
+  }
   return y;
 }
 
 // АВР — печатная форма по приложенному образцу: штрихкод, таблица, реквизиты сторон и подписи.
-export async function buildAktPdf(data: DocData): Promise<Buffer> {
+export async function buildAktPdf(data: DocData, logoPng?: Buffer | null): Promise<Buffer> {
   const barcode = await toBuffer({ bcid: 'code128', text: data.number, scale: 2, height: 12, includetext: false } as any);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 0, bufferPages: true, info: { Title: `АВР ${data.number}` } });
@@ -157,20 +198,23 @@ export async function buildAktPdf(data: DocData): Promise<Buffer> {
     const L = 32;
     const R = 563;
     const W = R - L;
+    doc.image(logoPng || Buffer.from(DEFAULT_LOGO_PNG_BASE64, 'base64'), L, 22, { fit: [155, 44] });
     doc.image(barcode, 375, 27, { fit: [170, 38] });
     doc.font(FONT_BOLD).fontSize(12).fillColor('#000').text(
       `Акт № ${data.number} от ${dateTitle(data.date)} г.\nо приемке выполненных работ\n(оказанных услуг)`,
       L, 86, { width: W, align: 'center', lineGap: 2 },
     );
+    const introY = Math.max(146, doc.y + 10);
     doc.font(FONT).fontSize(8.5).text(
       'Мы, нижеподписавшиеся, представитель ИСПОЛНИТЕЛЯ, с одной стороны и представитель ЗАКАЗЧИКА с другой стороны, ' +
       'составили настоящий акт в том, что ИСПОЛНИТЕЛЬ выполнил, а ЗАКАЗЧИК принял следующие работы (услуги):',
-      L, 146, { width: W, lineGap: 1 },
+      L, introY, { width: W, lineGap: 1 },
     );
 
     const widths = [28, 326, 72, 52, 53];
     const xs = widths.reduce<number[]>((acc, _w, i) => [...acc, L + widths.slice(0, i).reduce((a, b) => a + b, 0)], []);
-    const tableY = 171;
+    // Таблица начинается после фактического конца вводного текста, а не в фиксированной точке.
+    const tableY = doc.y + 10;
     const headerH = 19;
     doc.font(FONT).fontSize(8);
     const rowHeights = data.items.map((item) => Math.max(14, doc.heightOfString(item.name, { width: widths[1] - 6 }) + 5));
@@ -204,12 +248,24 @@ export async function buildAktPdf(data: DocData): Promise<Buffer> {
     });
 
     let y = tableY + tableH + 6;
+    const hasSourceTotals = data.subtotal !== undefined || data.vatSum !== undefined;
+    const subtotal = data.subtotal ?? data.total;
+    const vatSum = data.vatSum ?? 0;
     doc.font(FONT_BOLD).fontSize(9).text('Итого:', 405, y, { width: 95, align: 'right' });
-    doc.text(money(data.total), 505, y, { width: R - 505, align: 'right' });
+    doc.text(money(subtotal), 505, y, { width: R - 505, align: 'right' });
     y += 14;
-    doc.text('Без налога (НДС)', 360, y, { width: 140, align: 'right' });
-    doc.font(FONT).text('-', 505, y, { width: R - 505, align: 'right' });
-    y += 16;
+    if (hasSourceTotals && vatSum > 0) {
+      doc.font(FONT).text(`В том числе НДС${data.vatRate ? ` ${data.vatRate}` : ''}:`, 320, y, { width: 180, align: 'right' });
+      doc.text(money(vatSum), 505, y, { width: R - 505, align: 'right' });
+      y += 14;
+      doc.font(FONT_BOLD).text('Всего:', 405, y, { width: 95, align: 'right' });
+      doc.text(money(data.total), 505, y, { width: R - 505, align: 'right' });
+      y += 16;
+    } else {
+      doc.font(FONT).text('Без налога (НДС)', 360, y, { width: 140, align: 'right' });
+      doc.text('-', 505, y, { width: R - 505, align: 'right' });
+      y += 16;
+    }
     doc.font(FONT).fontSize(8.5).text(`Всего выполнено работ (оказано услуг) ${data.items.length}, на сумму ${money(data.total)} RUB`, L, y, { width: W });
     y = doc.y + 3;
     doc.font(FONT_BOLD).fontSize(9).text(data.totalWords, L, y, { width: W });
@@ -226,7 +282,7 @@ export async function buildAktPdf(data: DocData): Promise<Buffer> {
       y = 40;
     }
     const sellerEnd = drawAktParty(doc, L, y, 250, 'Исполнитель', data.seller || { fullName: data.organization });
-    const buyerEnd = drawAktParty(doc, 345, y, 218, 'Заказчик', data.buyer || { name: data.customer });
+    const buyerEnd = drawAktParty(doc, 345, y, 218, 'Заказчик', data.buyer || { name: data.customer }, true);
     const signY = Math.max(sellerEnd, buyerEnd) + 14;
     doc.font(FONT).fontSize(9).text('Сдал', L, signY, { width: 40 });
     doc.moveTo(58, signY + 12).lineTo(235, signY + 12).stroke();

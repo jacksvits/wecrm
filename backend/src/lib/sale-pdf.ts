@@ -25,7 +25,15 @@ const MONTHS = ['января', 'февраля', 'марта', 'апреля', 
 // итог, НДС, подписи «Сдал/Принял»
 export function buildSalePdf(s: {
   number: number | string; createdAt: Date; total: number;
-  contact: { name: string; inn?: string | null; kpp?: string | null } | null;
+  contact: {
+    name: string;
+    inn?: string | null;
+    kpp?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    phones?: string[] | null;
+    emails?: string[] | null;
+  } | null;
   user: { name: string } | null;
   items: Array<{ quantity: number; price: number; sum: number; product: { name: string; unit: string } }>;
 }, requisites?: { fullName?: string; inn?: string; kpp?: string; legalAddress?: string } | null) {
@@ -50,10 +58,14 @@ export function buildSalePdf(s: {
     doc.font('reg').fontSize(11).text(`${value} ${'_'.repeat(uw)}`);
     doc.moveDown(0.6);
   };
+  const buyerPhone = s.contact?.phone || s.contact?.phones?.find(Boolean) || '';
+  const buyerEmail = s.contact?.email || s.contact?.emails?.find(Boolean) || '';
   const buyer = [
     s.contact?.name || '—',
     s.contact?.inn ? `ИНН ${s.contact.inn}` : '',
     s.contact?.kpp ? `КПП ${s.contact.kpp}` : '',
+    buyerPhone ? `тел. ${buyerPhone}` : '',
+    buyerEmail ? `e-mail: ${buyerEmail}` : '',
   ].filter(Boolean).join(', ');
   const seller = [
     requisites?.fullName || 'ИП Солопаев Станислав Евгеньевич',

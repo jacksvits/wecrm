@@ -1,10 +1,12 @@
 import { Router } from 'express';
+import fs from 'fs';
+import path from 'path';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { buildSalePdf } from '../lib/sale-pdf.js';
 import { amountToWords, buildPkoPdf, formatDate } from '../lib/pko.js';
 import { buildAktPdf, buildUpdPdf, buildUpdXml } from '../lib/akt-upd.js';
-import { currentTenant } from '../lib/tenant.js';
+import { currentTenant, uploadsRoot } from '../lib/tenant.js';
 import { getSalePrefix, formatSaleNumber } from '../lib/number-prefixes.js';
 
 const router = Router();
@@ -232,6 +234,16 @@ router.get('/:id/akt.pdf', async (req: any, res) => {
     const total = items.reduce((acc: number, it: any) => acc + it.sum, 0);
     const tenant = currentTenant();
     const requisites = await prisma.organizationRequisites.findFirst();
+    let logoBuf: Buffer | null = null;
+    try {
+      const branding = await prisma.branding.findFirst();
+      if (branding?.logoPath) {
+        const logoFile = path.join(uploadsRoot(), 'branding', 'logo.png');
+        if (fs.existsSync(logoFile)) logoBuf = fs.readFileSync(logoFile);
+      }
+    } catch {
+      // При недоступном файле используется логотип платформы по умолчанию.
+    }
     const pdf = await buildAktPdf({
       number,
       date: formatDate(new Date(s.createdAt)),
@@ -246,7 +258,7 @@ router.get('/:id/akt.pdf', async (req: any, res) => {
       totalWords: amountToWords(total),
       directorName: requisites?.directorName || '',
       directorPosition: requisites?.directorPosition || '',
-    });
+    }, logoBuf);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="AVR-${number}.pdf"; filename*=UTF-8''${encodeURIComponent(`АВР-${number}.pdf`)}`);
     res.send(pdf);

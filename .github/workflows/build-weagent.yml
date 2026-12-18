@@ -207,6 +207,8 @@ jobs:
           docker exec "$fe_container" sh -c "grep -R -q 'Закрыть предпросмотр' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'Данные из ФНС получены и сохранены' /usr/share/nginx/html/assets"
           docker exec "$fe_container" sh -c "grep -R -q 'Корреспондентский счёт' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'Акт выполненных работ' /usr/share/nginx/html/assets"
+          docker exec "$fe_container" sh -c "grep -R -q 'documents-doc-action' /usr/share/nginx/html/assets"
 
           echo '=== Contact and organization KPP schema: main + every tenant ==='
           for db_name in wecrm $(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'wecrm\_t\_%' ORDER BY datname"); do
@@ -345,7 +347,7 @@ jobs:
           const pdfParse = require('pdf-parse');
           const iconv = require('iconv-lite');
           const seller = { fullName: 'ООО «Проверка продавца»', inn: '1234567890', kpp: '123456789', legalAddress: 'Тестовый адрес', account: '40702810123456789012', corrAccount: '30101810123456789012', bankName: 'ТЕСТОВЫЙ БАНК', bik: '045402123' };
-          const buyer = { name: 'ООО «Проверка покупателя»', inn: '0987654321', kpp: '987654321', legalAddress: 'Адрес покупателя' };
+          const buyer = { kind: 'organization', name: 'ООО «Проверка покупателя»', inn: '0987654321', kpp: '987654321', legalAddress: 'Адрес покупателя', phone: '+7 900 123-45-67', email: 'buyer@example.ru', account: '40702810987654321009', corrAccount: '30101810987654321009', bankName: 'БАНК ПОКУПАТЕЛЯ', bik: '044525999' };
           const items = [{ name: 'Проверка КПП', qty: 1, price: 100, sum: 100, unit: 'шт', kind: 'service' }];
           const common = { number: 'KPP-TEST', date: '18.12.2026', organization: seller.fullName, customer: buyer.name, basis: 'Проверка', basisName: 'Заказ', seller, buyer, items, total: 100, totalWords: 'Сто рублей 00 копеек', directorName: 'Иванов Иван Иванович', directorPosition: 'Директор' };
           async function streamDoc(doc: any) { const chunks: Buffer[] = []; doc.on('data', (c: Buffer) => chunks.push(c)); const done = new Promise<Buffer>((resolve, reject) => { doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); }); doc.end(); return done; }
@@ -362,8 +364,19 @@ jobs:
               assert(parsed.numpages >= 1, `${name}: no pages`);
               assert(parsed.text.includes(buyer.kpp), `${name}: buyer KPP missing`);
               if (name !== 'pko') assert(parsed.text.includes(seller.kpp), `${name}: seller KPP missing`);
+              if (name === 'sale') {
+                assert(parsed.text.includes(buyer.phone) && parsed.text.includes(buyer.email), 'sale: buyer phone/email missing');
+              }
+              if (name === 'akt') {
+                assert(parsed.text.includes(buyer.account) && parsed.text.includes(buyer.bankName) && parsed.text.includes(buyer.bik), 'akt: organization bank requisites missing');
+              }
               console.log(`${name}: KPP OK, pages=${parsed.numpages}`);
             }
+            const retailBuyer = { kind: 'contact', name: 'Розничный Покупатель Тест', phone: '+7 900 765-43-21', address: 'Розничный адрес', inn: '600000000001', legalAddress: 'Скрытый юридический адрес' };
+            const retailAkt = await pdfParse(await buildAktPdf({ ...common, customer: retailBuyer.name, buyer: retailBuyer } as any));
+            assert(retailAkt.text.includes('Розничный покупатель') && retailAkt.text.includes(retailBuyer.phone) && retailAkt.text.includes(retailBuyer.address));
+            assert(!retailAkt.text.includes(retailBuyer.inn) && !retailAkt.text.includes(retailBuyer.legalAddress), 'retail akt: legal requisites leaked');
+            console.log('Retail AVR: name, phone and address OK; legal requisites hidden');
             const xml = buildUpdXml(common as any);
             const text = iconv.decode(xml.content, 'win1251');
             assert(xml.fileName.includes(`_${buyer.inn}_${buyer.kpp}_`));
@@ -391,7 +404,7 @@ jobs:
           onec_admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm_t_stihlpsk -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
           test -n "$onec_admin_id"
           onec_token=$(docker exec -e ADMIN_ID="$onec_admin_id" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'10m'}))")
-          onec_status=$(curl -sS -m 90 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $onec_token" -o /tmp/onec-stihlpsk-orders.json -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders?limit=1&offset=0&includeDetails=1")
+          onec_status=$(curl -sS -m 90 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $onec_token" -o /tmp/onec-stihlpsk-orders.json -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders?limit=20&offset=0&includeDetails=1")
           test "$onec_status" = 200
           onec_order_id=$(python3 -c 'import json; d=json.load(open("/tmp/onec-stihlpsk-orders.json")); assert isinstance(d.get("orders"),list); print(d["orders"][0]["id"] if d["orders"] else "")')
           if [ -n "$onec_order_id" ]; then
@@ -399,8 +412,46 @@ jobs:
             test "$onec_details_status" = 200
             python3 -c 'import json; d=json.load(open("/tmp/onec-stihlpsk-details.json")); assert isinstance(d,dict); print("Tenant 1C order details OK")'
           fi
+          python3 - <<'PYONEC'
+          import json
+          from pathlib import Path
+          orders = json.load(open('/tmp/onec-stihlpsk-orders.json'))
+          sources = list((orders.get('detailsById') or {}).values())
+          details_path = Path('/tmp/onec-stihlpsk-details.json')
+          if details_path.exists():
+              sources.append(json.load(open(str(details_path))))
+          targets = []
+          for kind in ('invoice', 'act'):
+              found = None
+              for details in sources:
+                  order_id = str((details.get('order') or {}).get('id') or '')
+                  for doc in details.get('linkedDocuments') or []:
+                      if order_id and doc.get('kind') == kind and doc.get('id'):
+                          found = (kind, order_id, str(doc['id']), str(doc.get('number') or ''))
+                          break
+                  if found:
+                      break
+              if found:
+                  targets.append(found)
+          Path('/tmp/onec-print-targets.txt').write_text(''.join('\t'.join(value.replace('\t', ' ').replace('\n', ' ') for value in target) + '\n' for target in targets))
+          print('Tenant 1C printable targets:', ', '.join(target[0] for target in targets) or 'none on loaded page')
+          PYONEC
+          while IFS="$(printf '\t')" read -r onec_kind onec_pdf_order_id onec_document_id onec_document_number; do
+            test -n "$onec_kind" || continue
+            echo "=== Tenant 1C linked $onec_kind PDF ==="
+            curl -fsS -m 120 -D /tmp/onec-document.headers -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $onec_token" "http://127.0.0.1:$be_port/api/onec-plugin/orders/$onec_pdf_order_id/documents/$onec_kind/$onec_document_id/pdf" -o /tmp/onec-document.pdf
+            test "$(head -c 4 /tmp/onec-document.pdf)" = '%PDF'
+            grep -qi '^Content-Type: application/pdf' /tmp/onec-document.headers
+            grep -qi '^Content-Disposition: inline;' /tmp/onec-document.headers
+            docker cp /tmp/onec-document.pdf "$be_container:/tmp/onec-document.pdf"
+            docker exec -e EXPECTED_NUMBER="$onec_document_number" "$be_container" node -e "const fs=require('fs');const parse=require('pdf-parse');parse(fs.readFileSync('/tmp/onec-document.pdf')).then(r=>{const t=r.text;if(r.numpages<1||(process.env.EXPECTED_NUMBER&&!t.includes(process.env.EXPECTED_NUMBER))||!t.includes('Исполнитель')&&!t.includes('Поставщик')||t.includes('NaN'))throw new Error('1C linked PDF content mismatch');console.log('Real 1C linked PDF OK: pages='+r.numpages+', document number and parties');}).catch(e=>{console.error(e);process.exit(1)})"
+            docker exec "$be_container" rm -f /tmp/onec-document.pdf
+            rm -f /tmp/onec-document.pdf /tmp/onec-document.headers
+          done < /tmp/onec-print-targets.txt
+          invalid_pdf_status=$(curl -sS -m 20 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $onec_token" -o /tmp/onec-invalid.json -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders/invalid/documents/invoice/invalid/pdf")
+          test "$invalid_pdf_status" = 400
           python3 -c 'import json; d=json.load(open("/tmp/onec-stihlpsk-orders.json")); print("Tenant 1C orders OK; rows:",len(d["orders"]),"total:",d.get("total"))'
-          rm -f /tmp/onec-stihlpsk-orders.json /tmp/onec-stihlpsk-details.json
+          rm -f /tmp/onec-stihlpsk-orders.json /tmp/onec-stihlpsk-details.json /tmp/onec-print-targets.txt /tmp/onec-invalid.json
 
           echo '=== Production installer API: universal ==='
           curl -fsS -m 180 -D /tmp/weagent-universal.headers -H "X-Auth-Token: $token" \

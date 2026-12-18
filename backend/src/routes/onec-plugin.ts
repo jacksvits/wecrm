@@ -1,8 +1,14 @@
 import { Router } from 'express';
+import fs from 'fs';
+import path from 'path';
 import { prisma } from '../lib/prisma.js';
 import { runOneCSync, getEntitySync } from '../lib/onec-sync.js';
-import { OneCClient } from '../lib/onec.js';
+import { OneCClient, OneCPrintableDocumentKind } from '../lib/onec.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { buildAktPdf } from '../lib/akt-upd.js';
+import { amountInWords, buildInvoicePdf } from '../lib/invoice-pdf.js';
+import { formatDate } from '../lib/pko.js';
+import { currentTenant, uploadsRoot } from '../lib/tenant.js';
 
 const router = Router();
 
@@ -129,6 +135,105 @@ router.get('/orders/:id/details', authMiddleware, async (req: AuthRequest, res) 
   } catch (err: any) {
     console.error('[onec-plugin] order details error:', err.message);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// PDF связанного счёта/акта 1С. Формируется из фактических полей OData;
+// прямая ссылка документа на заказ проверяется в getCustomerOrderPrintData.
+router.get('/orders/:orderId/documents/:kind/:documentId/pdf', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Только администратор' });
+    const orderId = String(req.params.orderId);
+    const documentId = String(req.params.documentId);
+    const kind = String(req.params.kind);
+    const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!guidPattern.test(orderId) || !guidPattern.test(documentId)) {
+      return res.status(400).json({ error: 'Некорректный идентификатор заказа или документа 1С' });
+    }
+    if (kind !== 'invoice' && kind !== 'act') {
+      return res.status(400).json({ error: 'PDF доступен только для счёта и акта выполненных работ' });
+    }
+
+    const s = await prisma.oneCPluginSettings.findUnique({ where: { id: 1 } });
+    if (!s?.isActive || !s.serviceUrl || !s.login || !s.password) {
+      return res.status(400).json({ error: 'Плагин 1С не настроен или не активен' });
+    }
+    const client = new OneCClient(s.serviceUrl, s.login, s.password);
+    const data = await client.getCustomerOrderPrintData(orderId, kind as OneCPrintableDocumentKind, documentId);
+    const documentDate = new Date(data.date || data.orderDate);
+    if (isNaN(documentDate.getTime())) throw new Error('В документе 1С не указана корректная дата');
+
+    const tenant = currentTenant();
+    const requisites = await prisma.organizationRequisites.findFirst();
+    const seller = { ...(requisites as any), fullName: requisites?.fullName || tenant?.name || 'WeLANS IT Consulting' };
+    let logoBuf: Buffer | null = null;
+    try {
+      const branding = await prisma.branding.findFirst();
+      if (branding?.logoPath) {
+        const logoFile = path.join(uploadsRoot(), 'branding', 'logo.png');
+        if (fs.existsSync(logoFile)) logoBuf = fs.readFileSync(logoFile);
+      }
+    } catch {
+      // При недоступном файле используется логотип платформы по умолчанию.
+    }
+
+    const safeNumber = data.number.replace(/[^0-9A-Za-z_-]+/g, '_') || data.id;
+    const displayName = kind === 'invoice' ? `Счёт-${data.number}.pdf` : `АВР-${data.number}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${kind === 'invoice' ? 'invoice' : 'AVR'}-${safeNumber}.pdf"; filename*=UTF-8''${encodeURIComponent(displayName)}`);
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    if (kind === 'invoice') {
+      const pdf = await buildInvoicePdf({
+        number: data.number,
+        createdAt: documentDate,
+        total: data.total,
+        contact: data.customer,
+        items: data.items.map((item) => ({
+          quantity: item.qty,
+          price: item.price,
+          sum: item.sum,
+          product: { name: item.name, unit: item.unit },
+        })),
+      }, {
+        ...seller,
+        sourceTotals: { subtotal: data.subtotal, vatSum: data.vatSum, total: data.total, vatRate: data.vatRate },
+      }, logoBuf, null, data.number);
+      pdf.on('error', (error) => {
+        console.error('[onec-plugin] invoice PDF stream error:', error.message);
+        if (!res.headersSent) res.status(500).json({ error: 'Ошибка формирования PDF счёта 1С' });
+        else res.destroy(error);
+      });
+      pdf.pipe(res);
+      pdf.end();
+      return;
+    }
+
+    const orderDate = data.orderDate ? new Date(data.orderDate) : null;
+    const basis = `Заказ клиента ${data.orderNumber || '—'}${orderDate && !isNaN(orderDate.getTime()) ? ` от ${formatDate(orderDate)}` : ''}`;
+    const pdf = await buildAktPdf({
+      number: data.number,
+      date: formatDate(documentDate),
+      organization: seller.fullName,
+      customer: data.customer.name,
+      basis,
+      basisName: 'Заказ клиента',
+      seller,
+      buyer: data.customer,
+      items: data.items,
+      total: data.total,
+      subtotal: data.subtotal,
+      vatSum: data.vatSum,
+      vatRate: data.vatRate,
+      totalWords: amountInWords(data.total),
+      directorName: requisites?.directorName || '',
+      directorPosition: requisites?.directorPosition || '',
+    }, logoBuf);
+    res.send(pdf);
+  } catch (err: any) {
+    console.error('[onec-plugin] linked document PDF error:', err.message);
+    const status = /не найден|не связан|HTTP 404/i.test(err.message || '') ? 404 : 500;
+    res.status(status).json({ error: err.message || 'Ошибка формирования PDF документа 1С' });
   }
 });
 
