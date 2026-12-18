@@ -92,10 +92,13 @@ jobs:
               const orderItemsRaw = await client.request(`${encodeURI('Document_ЗаказКлиента_Товары')}?$format=json&$top=5&$filter=Ref_Key eq guid'${process.env.ORDER_ID!}'`);
               const orderItems = client.rowsOf(orderItemsRaw);
               console.log('Order basis items:', orderItems.length, 'first keys=', Object.keys(orderItems[0] || {}).slice(0, 25).join(','));
-              const acts = (await client.readCollection(encodeURI('Document_АктВыполненныхРабот'), 'Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,ЗаказКлиента,ЗаказКлиента_Type')).filter((row: any) => client.extractGuid(row['ЗаказКлиента']));
+              const actRows = await client.readCollection(encodeURI('Document_АктВыполненныхРабот'), 'Ref_Key,Number,Date,Posted,DeletionMark,СуммаДокумента,ЗаказКлиента,ЗаказКлиента_Key,ЗаказКлиента_Type,ДокументОснование,ДокументОснование_Key,ДокументОснование_Type', true);
+              const acts = actRows.filter((row: any) => !row.DeletionMark && (client.extractGuid(row['ЗаказКлиента']) || client.extractGuid(row['ЗаказКлиента_Key'])));
+              console.log('Acts total:', actRows.length, 'active:', actRows.filter((row: any) => !row.DeletionMark).length, 'first keys:', Object.keys(actRows[0] || {}).join(','));
+              console.log('Act reference presence:', actRows.slice(0, 10).map((row: any) => `${row.Number || '—'}:Заказ=${Boolean(client.extractGuid(row['ЗаказКлиента']) || client.extractGuid(row['ЗаказКлиента_Key']))},Основание=${Boolean(client.extractGuid(row['ДокументОснование']) || client.extractGuid(row['ДокументОснование_Key']))}`).join(' | '));
               console.log('Linked acts found:', acts.length, 'numbers:', acts.slice(0, 5).map((row: any) => row.Number).join(', '));
               const act = acts[0];
-              if (act) console.log(`ACT_TARGET\t${client.extractGuid(act['ЗаказКлиента'])}\t${act.Ref_Key}\t${act.Number || ''}`);
+              if (act) console.log(`ACT_TARGET\t${client.extractGuid(act['ЗаказКлиента']) || client.extractGuid(act['ЗаказКлиента_Key'])}\t${act.Ref_Key}\t${act.Number || ''}`);
               const child = encodeURI('Document_СчетНаОплатуКлиенту_Товары');
               const attempts = [
                 `${child}?$format=json&$top=5&$skip=0&$orderby=Ref_Key&$filter=Ref_Key eq guid'${documentId}'`,
