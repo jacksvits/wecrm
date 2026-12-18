@@ -3,7 +3,6 @@ import { prisma } from '../lib/prisma.js';
 import { runOneCSync, getEntitySync } from '../lib/onec-sync.js';
 import { OneCClient } from '../lib/onec.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
-import { currentTenant } from '../lib/tenant.js';
 
 const router = Router();
 
@@ -81,9 +80,8 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
 router.get('/orders', authMiddleware, async (req: AuthRequest, res) => {
   try {
     if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Только администратор' });
-    const tenant = currentTenant();
-    if (!tenant?.isMain) return res.status(403).json({ error: 'Доступно только в главном проекте' });
 
+    // prisma привязан к текущему тенанту: настройки и OData-запрос относятся к его 1С.
     const s = await prisma.oneCPluginSettings.findUnique({ where: { id: 1 } });
     if (!s?.isActive || !s.serviceUrl || !s.login || !s.password) {
       return res.status(400).json({ error: 'Плагин 1С не настроен или не активен' });
@@ -118,9 +116,8 @@ router.get('/orders', authMiddleware, async (req: AuthRequest, res) => {
 router.get('/orders/:id/details', authMiddleware, async (req: AuthRequest, res) => {
   try {
     if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Только администратор' });
-    const tenant = currentTenant();
-    if (!tenant?.isMain) return res.status(403).json({ error: 'Доступно только в главном проекте' });
 
+    // prisma привязан к текущему тенанту: настройки и OData-запрос относятся к его 1С.
     const s = await prisma.oneCPluginSettings.findUnique({ where: { id: 1 } });
     if (!s?.isActive || !s.serviceUrl || !s.login || !s.password) {
       return res.status(400).json({ error: 'Плагин 1С не настроен или не активен' });

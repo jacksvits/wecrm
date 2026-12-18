@@ -385,6 +385,23 @@ jobs:
             echo "Tenant frontend and backend OK: $tenant_slug.welans.cc"
           fi
 
+          echo '=== Tenant 1C orders and details: stihlpsk ==='
+          onec_configured=$(docker exec wecrm-db-1 psql -U crm -d wecrm_t_stihlpsk -tAc "SELECT is_active AND service_url<>'' AND login<>'' AND password<>'' FROM onec_plugin_settings WHERE id=1")
+          test "$onec_configured" = t
+          onec_admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm_t_stihlpsk -tAc "SELECT u.id FROM users u JOIN roles r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          test -n "$onec_admin_id"
+          onec_token=$(docker exec -e ADMIN_ID="$onec_admin_id" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'10m'}))")
+          onec_status=$(curl -sS -m 90 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $onec_token" -o /tmp/onec-stihlpsk-orders.json -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders?limit=1&offset=0&includeDetails=1")
+          test "$onec_status" = 200
+          onec_order_id=$(python3 -c 'import json; d=json.load(open("/tmp/onec-stihlpsk-orders.json")); assert isinstance(d.get("orders"),list); print(d["orders"][0]["id"] if d["orders"] else "")')
+          if [ -n "$onec_order_id" ]; then
+            onec_details_status=$(curl -sS -m 90 -H 'Host: stihlpsk.welans.cc' -H "X-Auth-Token: $onec_token" -o /tmp/onec-stihlpsk-details.json -w '%{http_code}' "http://127.0.0.1:$be_port/api/onec-plugin/orders/$onec_order_id/details")
+            test "$onec_details_status" = 200
+            python3 -c 'import json; d=json.load(open("/tmp/onec-stihlpsk-details.json")); assert isinstance(d,dict); print("Tenant 1C order details OK")'
+          fi
+          python3 -c 'import json; d=json.load(open("/tmp/onec-stihlpsk-orders.json")); print("Tenant 1C orders OK; rows:",len(d["orders"]),"total:",d.get("total"))'
+          rm -f /tmp/onec-stihlpsk-orders.json /tmp/onec-stihlpsk-details.json
+
           echo '=== Production installer API: universal ==='
           curl -fsS -m 180 -D /tmp/weagent-universal.headers -H "X-Auth-Token: $token" \
             "http://127.0.0.1:$be_port/api/client-devices/installer" -o /tmp/WeAGENT-Setup.exe
