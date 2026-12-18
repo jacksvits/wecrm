@@ -158,8 +158,12 @@ Section "WeAGENT" SEC01
   ; Корректно обновляем существующую установку: сначала останавливаем службу.
   IfFileExists "$INSTDIR\WeAGENT.exe" 0 no_old_agent
     nsExec::ExecToLog '"$INSTDIR\WeAGENT.exe" stop'
+    Sleep 3000
+    ; Если WMI/HTTP ещё завершался, не даём старому onefile-процессу
+    ; удерживать службу в StopPending во время повторной установки.
+    nsExec::ExecToLog 'taskkill.exe /F /IM WeAGENT.exe'
     nsExec::ExecToLog '"$INSTDIR\WeAGENT.exe" remove'
-    Sleep 2000
+    Sleep 1000
   no_old_agent:
   nsExec::ExecToLog 'sc.exe stop WecrmAgent'
   nsExec::ExecToLog 'sc.exe delete WecrmAgent'
@@ -227,8 +231,12 @@ Section "Uninstall"
   SetRegView 64
   IfFileExists "$INSTDIR\WeAGENT.exe" 0 no_installed_agent
     nsExec::ExecToLog '"$INSTDIR\WeAGENT.exe" stop'
+    Sleep 3000
+    ; Если WMI/HTTP ещё завершался, не даём старому onefile-процессу
+    ; удерживать службу в StopPending во время повторной установки.
+    nsExec::ExecToLog 'taskkill.exe /F /IM WeAGENT.exe'
     nsExec::ExecToLog '"$INSTDIR\WeAGENT.exe" remove'
-    Sleep 2000
+    Sleep 1000
   no_installed_agent:
   nsExec::ExecToLog 'sc.exe stop WecrmAgent'
   nsExec::ExecToLog 'sc.exe delete WecrmAgent'

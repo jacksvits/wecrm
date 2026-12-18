@@ -36,6 +36,7 @@ import win32service
 import win32serviceutil
 import win32event
 import servicemanager
+import pythoncom
 
 AGENT_VERSION = "1.1.1"
 SERVICE_NAME = "WecrmAgent"
@@ -64,10 +65,14 @@ def run_with_timeout(fn, timeout_sec=180):
     result = {}
 
     def worker():
+        # WMI/COM обязателен в каждом рабочем потоке, а не только в потоке SCM.
+        pythoncom.CoInitialize()
         try:
             result["v"] = fn()
         except Exception as e:  # noqa: BLE001
             result["e"] = e
+        finally:
+            pythoncom.CoUninitialize()
 
     t = threading.Thread(target=worker, daemon=True)
     t.start()
@@ -362,7 +367,7 @@ class WecrmAgentService(win32serviceutil.ServiceFramework):
                 # Конфиг ещё не задан — перечитываем каждые 10 секунд
                 cfg = load_config()
                 next_report = next_heartbeat = 0.0
-                time.sleep(10)
+                win32event.WaitForSingleObject(self.stop_event, 10000)
                 continue
 
             try:
@@ -381,12 +386,12 @@ class WecrmAgentService(win32serviceutil.ServiceFramework):
                     next_report = time.time() + 60
                 else:
                     next_report = time.time() + REPORT_INTERVAL_SEC
-                time.sleep(30)
+                win32event.WaitForSingleObject(self.stop_event, 30000)
             except Exception:
                 traceback.print_exc()
                 log("ERROR: %s" % traceback.format_exc())
                 next_report = time.time() + 60
-                time.sleep(30)
+                win32event.WaitForSingleObject(self.stop_event, 30000)
 
 
 def cmd_debug():

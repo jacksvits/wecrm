@@ -49,6 +49,10 @@ function Assert-Installation([int]$ExitCode) {
   Assert-True (Test-Path (Join-Path $Target 'WeAGENT.exe')) 'Installed WeAGENT.exe is missing'
   Assert-True (Test-Path (Join-Path $Target 'Uninstall.exe')) 'Uninstall.exe is missing'
   $service = Get-Service -Name WecrmAgent -ErrorAction Stop
+  for ($i = 0; $i -lt 30 -and $service.Status -in @('StartPending', 'StopPending'); $i++) {
+    Start-Sleep -Seconds 2
+    $service = Get-Service -Name WecrmAgent -ErrorAction Stop
+  }
   if ($service.Status -ne 'Running') {
     & sc.exe queryex WecrmAgent
     Get-Content (Join-Path $env:ProgramData 'WeCRM\agent.log') -Tail 80 -ErrorAction SilentlyContinue
@@ -129,6 +133,7 @@ try {
   Start-Sleep -Seconds 2
   $logPath = Join-Path $env:ProgramData 'WeCRM\agent.log'
   Assert-True ((Select-String -Path $logPath -Pattern 'HTTP 200' -ErrorAction SilentlyContinue) -ne $null) 'No successful report in agent.log'
+  Assert-True (-not (Select-String -Path $logPath -Pattern 'CoInitialize has not been called' -ErrorAction SilentlyContinue)) 'WMI worker COM initialization error in agent.log'
   $exitCode = Invoke-Installer (Join-Path $Target 'Uninstall.exe') @('/S')
   Assert-True ($exitCode -eq 0) 'Personal uninstall failed'
   Assert-ServiceAbsent
