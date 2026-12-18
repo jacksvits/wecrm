@@ -71,6 +71,7 @@ jobs:
             assert.equal(await page.locator('.documents-preview-body [role="alert"]').count(), 0, `${titlePart}: preview error`);
             const download = page.getByRole('button', { name: /Скачать (PDF|XML)/ });
             await download.waitFor();
+            await page.waitForFunction(() => Array.from(document.querySelectorAll('.documents-preview-footer button')).some((button) => /Скачать/.test(button.textContent || '') && !button.disabled), null, { timeout: 30000 });
             assert.equal(await download.isEnabled(), true, `${titlePart}: download disabled`);
             const box = await dialog.boundingBox();
             const viewport = page.viewportSize();
