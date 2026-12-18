@@ -365,7 +365,8 @@ jobs:
               assert(parsed.text.includes(buyer.kpp), `${name}: buyer KPP missing`);
               if (name !== 'pko') assert(parsed.text.includes(seller.kpp), `${name}: seller KPP missing`);
               if (name === 'sale') {
-                assert(parsed.text.includes(buyer.phone) && parsed.text.includes(buyer.email), 'sale: buyer phone/email missing');
+                const compact = parsed.text.replace(/\s+/g, '');
+                assert(compact.includes(buyer.phone.replace(/\s+/g, '')) && compact.includes(buyer.email), 'sale: buyer phone/email missing');
               }
               if (name === 'akt') {
                 assert(parsed.text.includes(buyer.account) && parsed.text.includes(buyer.bankName) && parsed.text.includes(buyer.bik), 'akt: organization bank requisites missing');
@@ -374,7 +375,8 @@ jobs:
             }
             const retailBuyer = { kind: 'contact', name: 'Розничный Покупатель Тест', phone: '+7 900 765-43-21', address: 'Розничный адрес', inn: '600000000001', legalAddress: 'Скрытый юридический адрес' };
             const retailAkt = await pdfParse(await buildAktPdf({ ...common, customer: retailBuyer.name, buyer: retailBuyer } as any));
-            assert(retailAkt.text.includes('Розничный покупатель') && retailAkt.text.includes(retailBuyer.phone) && retailAkt.text.includes(retailBuyer.address));
+            const retailCompact = retailAkt.text.replace(/\s+/g, '');
+            assert(retailAkt.text.includes('Розничный покупатель') && retailCompact.includes(retailBuyer.phone.replace(/\s+/g, '')) && retailCompact.includes(retailBuyer.address.replace(/\s+/g, '')));
             assert(!retailAkt.text.includes(retailBuyer.inn) && !retailAkt.text.includes(retailBuyer.legalAddress), 'retail akt: legal requisites leaked');
             console.log('Retail AVR: name, phone and address OK; legal requisites hidden');
             const xml = buildUpdXml(common as any);
