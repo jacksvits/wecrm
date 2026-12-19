@@ -7,6 +7,7 @@ import { useAuth } from '../hooks/useAuth';
 import { Vitrine } from './Vitrine';
 import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSellerItem, MostActiveItem, PriceHistory, InventoryItem, AnalogGroupInfo } from '../types';
 import { useBrandProductDefaultImage } from '../lib/branding';
+import { LabelPrintDialog } from './LabelPrintDialog';
 import OzonOrdersPanel from './OzonOrdersPanel';
 
 const quillModules = {
@@ -169,6 +170,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const [editingCell, setEditingCell] = useState<{ productId: string; priceTypeId: string; value: string; priceFrom: boolean } | null>(null);
   // Массовый выбор позиций (удаление / перенос в категорию)
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [labelPrintIds, setLabelPrintIds] = useState<string[] | null>(null);
   const [bulkCat, setBulkCat] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   // Массовое переключение флага (витрина / ВК / OZON) у выбранных товаров
@@ -590,6 +592,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
             try { await api.products.update(p.id, { tags }); await load(); } catch (e: any) { alert(e.message || 'Ошибка сохранения тегов'); }
           }}
           analogHighlighted={!!p.analogGroupId && p.analogGroupId === analogHighlight}
+          onPrint={() => setLabelPrintIds([p.id])}
           onToggleAnalog={(gid) => setAnalogHighlight(prev => (prev === gid ? null : gid))}
         />
       )));
@@ -1029,6 +1032,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                   finally { setBulkBusy(false); }
                 }} disabled={bulkBusy} style={btnPrimary}>Объединить</button>
               )}
+              <button onClick={() => setLabelPrintIds([...selected])} title="Печать этикеток/ценников по выбранным позициям" style={btnGhost}>🖨️ Этикетки</button>
               <select value={bulkCat} onChange={e => setBulkCat(e.target.value)} style={{ ...inputStyle, maxWidth: 280 }}>
                 <option value="">— Без категории —</option>
                 {categoryOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
@@ -1105,6 +1109,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                       try { await api.products.update(p.id, { tags }); await load(); } catch (e: any) { alert(e.message || 'Ошибка сохранения тегов'); }
                     }}
                     analogHighlighted={!!p.analogGroupId && p.analogGroupId === analogHighlight}
+          onPrint={() => setLabelPrintIds([p.id])}
                     onToggleAnalog={(gid) => setAnalogHighlight(prev => (prev === gid ? null : gid))}
                   />
                 ))}
@@ -1647,6 +1652,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       )}
 
       {/* ===== Модалки ===== */}
+      {labelPrintIds && <LabelPrintDialog productIds={labelPrintIds} onClose={() => setLabelPrintIds(null)} />}
       {productModal && (
         <ProductModal product={productModal} categories={categories} division={stockDivision ?? 'sale'}
           onClose={() => setProductModal(null)} onSaved={() => { setProductModal(null); load(); }} />
@@ -1689,7 +1695,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 }
 
 /* ---------- Строка позиции в номенклатуре ---------- */
-function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog }: {
+function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog, onPrint }: {
   p: Product; indent: number; priceTypes: PriceType[];
   totalStock: number;
   priceOf: (p: Product, ptId: string) => number | undefined;
@@ -1697,6 +1703,7 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
   selected: boolean; onToggle: () => void;
   allTags: string[]; onSaveTags: (tags: string[]) => void;
   analogHighlighted: boolean; onToggleAnalog: (groupId: string) => void;
+  onPrint: () => void;
 }) {
   const origin = window.location.origin;
   // Товар без фото показываем с изображением по умолчанию из настроек дизайна
@@ -1815,6 +1822,7 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
         return <td key={t.id} style={tdStyle}>{v !== undefined ? fmtMoney(v) : '—'}</td>;
       })}
       <td style={tdStyle} onClick={e => e.stopPropagation()}>
+        <button style={btnGhost} title="Печать этикетки/ценника" onClick={(e) => { e.stopPropagation(); onPrint(); }}>🖨️ Этикетка</button>
         <button style={{ ...btnGhost, color: '#dc2626' }} onClick={onDelete}>Удалить</button>
       </td>
     </tr>
