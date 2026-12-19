@@ -81,8 +81,8 @@ jobs:
           docker exec wecrm-db-1 pg_dump -U crm -d wecrm --schema-only --no-owner --no-privileges | docker exec -i wecrm-db-1 psql -U crm -d "$existing_db" -v ON_ERROR_STOP=1 >/dev/null
           docker exec wecrm-db-1 pg_dump -U crm -d wecrm --data-only --no-owner --no-privileges --table=public._prisma_migrations | docker exec -i wecrm-db-1 psql -U crm -d "$existing_db" -v ON_ERROR_STOP=1 >/dev/null
           docker exec -e CHECK_DB="$existing_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate deploy --schema="$0/schema.prisma"' "$prisma_tmp"
-          pending=$(docker exec wecrm-db-1 psql -U crm -d "$existing_db" -tAc "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL")
-          test "$pending" = 0
+          docker exec -e CHECK_DB="$existing_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate status --schema="$0/schema.prisma"' "$prisma_tmp" | tee /tmp/deploy-migrate-status.txt
+          grep -Eq "Database schema is up to date" /tmp/deploy-migrate-status.txt
           echo 'Existing main DB schema copy: expand-only migration OK'
           cleanup_db_checks
           trap - EXIT
