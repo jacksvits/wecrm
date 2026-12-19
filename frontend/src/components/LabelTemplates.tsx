@@ -15,9 +15,9 @@ const labelStyle: React.CSSProperties = { fontSize: 12, color: 'var(--text-muted
 
 const BLOCK_LABELS: Record<LabelBlockType, string> = {
   name: 'Название', article: 'Артикул', barcode: 'Штрихкод', price: 'Цена',
-  text: 'Текст (WYSIWYG)', logo: 'Логотип', image: 'Фото товара',
+  text: 'Текст (WYSIWYG)', logo: 'Логотип', image: 'Фото товара', qrcode: 'QR-код (ссылка на товар)',
 };
-const ADDABLE: LabelBlockType[] = ['name', 'article', 'barcode', 'price', 'text', 'logo', 'image'];
+const ADDABLE: LabelBlockType[] = ['name', 'article', 'barcode', 'price', 'text', 'logo', 'image', 'qrcode'];
 
 let blockSeq = 0;
 const newBlockId = () => `b${Date.now().toString(36)}${(blockSeq++).toString(36)}`;
@@ -34,6 +34,7 @@ function defaultLayout(): LabelBlock[] {
 const SAMPLE: LabelPrintItem = {
   id: 'sample', name: 'Накопитель SSD Apacer AS350 Panther 128 ГБ', article: '12345678',
   barcode: '4601234567890', unit: 'шт', price: 2780, priceTypeName: 'Розница', imageUrl: null,
+  productUrl: 'https://welans.cc/shop?p=12345678',
 };
 
 export function LabelTemplates() {
@@ -44,6 +45,7 @@ export function LabelTemplates() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [barcodeSvg, setBarcodeSvg] = useState('');
+  const [qrSvg, setQrSvg] = useState('');
 
   const load = async () => {
     try {
@@ -60,12 +62,17 @@ export function LabelTemplates() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, []);
 
-  // SVG образца штрихкода для предпросмотра
+  // SVG образца штрихкода и QR для предпросмотра
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch(api.labels.barcodeUrl(SAMPLE.barcode!), { headers: { 'X-Auth-Token': localStorage.getItem('token') || '' } });
-        if (res.ok) setBarcodeSvg(await res.text());
+        const headers = { 'X-Auth-Token': localStorage.getItem('token') || '' };
+        const [bc, qr] = await Promise.all([
+          fetch(api.labels.barcodeUrl(SAMPLE.barcode!), { headers }),
+          fetch(api.labels.barcodeUrl(SAMPLE.productUrl!, 'qrcode'), { headers }),
+        ]);
+        if (bc.ok) setBarcodeSvg(await bc.text());
+        if (qr.ok) setQrSvg(await qr.text());
       } catch { /* предпросмотр без штрихкода */ }
     })();
   }, []);
@@ -144,7 +151,10 @@ export function LabelTemplates() {
     patchDraft({ layout: draft.layout.filter(b => b.id !== id) });
   };
 
-  const ctx: LabelRenderCtx = useMemo(() => ({ barcodes: { [SAMPLE.barcode!]: barcodeSvg }, logoUrl: getBranding().logoUrl }), [barcodeSvg]);
+  const ctx: LabelRenderCtx = useMemo(() => ({
+    barcodes: { [SAMPLE.barcode!]: barcodeSvg, [`qr:${SAMPLE.productUrl}`]: qrSvg },
+    logoUrl: getBranding().logoUrl,
+  }), [barcodeSvg, qrSvg]);
 
   return (
     <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
