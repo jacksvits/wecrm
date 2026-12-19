@@ -308,6 +308,28 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     window.addEventListener('wecrm:open-cart', h);
     return () => window.removeEventListener('wecrm:open-cart', h);
   }, []);
+
+  // Открытие карточки товара: deep-link ?p=<артикул> и событие «wecrm:open-product» из CRM
+  useEffect(() => {
+    const openByArticle = (article: string) => {
+      const a = article.trim().toLowerCase();
+      if (!a) return;
+      const p = products.find((x: any) => String(x.article || '').toLowerCase() === a || String(x.sku || '').toLowerCase() === a);
+      if (p) { setDetails(p); window.history.replaceState(null, '', '/shop'); }
+    };
+    try {
+      const m = new URLSearchParams(window.location.search).get('p');
+      if (m) openByArticle(m);
+    } catch { /* ignore */ }
+    const h = () => {
+      try {
+        const a = localStorage.getItem('wecrm_open_product');
+        if (a) { localStorage.removeItem('wecrm_open_product'); openByArticle(a); }
+      } catch { /* ignore */ }
+    };
+    window.addEventListener('wecrm:open-product', h);
+    return () => window.removeEventListener('wecrm:open-product', h);
+  }, [products]);
   const [contactId, setContactId] = useState('');
   // Интерактивный выбор контрагента: поиск по имени/телефону/email, список открыт при фокусе
   const [contactQuery, setContactQuery] = useState('');
