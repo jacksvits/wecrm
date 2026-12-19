@@ -4,10 +4,6 @@ import { prisma } from '../lib/prisma.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { getProductPrice } from '../lib/dependent-prices.js';
 
-const router = Router();
-
-router.use(authMiddleware);
-
 // Блок макета этикетки: координаты и размеры в миллиметрах
 type LabelBlock = {
   id: string;
@@ -45,14 +41,17 @@ function normalizeLayout(input: unknown): LabelBlock[] {
   return out;
 }
 
-// Шаблоны этикеток: список
-router.get('/label-templates', async (_req, res) => {
+// Шаблоны этикеток: CRUD. Авторизация — только на своём префиксе (/api/label-templates),
+// чтобы не перехватывать чужие /api/*-роуты (в т.ч. публичные и /api/health).
+export const labelTemplateRoutes = Router();
+labelTemplateRoutes.use(authMiddleware);
+
+labelTemplateRoutes.get('/', async (_req, res) => {
   const items = await prisma.labelTemplate.findMany({ orderBy: { createdAt: 'asc' } });
   res.json(items);
 });
 
-// Шаблоны этикеток: создание
-router.post('/label-templates', async (req, res) => {
+labelTemplateRoutes.post('/', async (req, res) => {
   const { name, widthMm, heightMm, gapMm, layout, isDefault } = req.body || {};
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'Укажите название шаблона' });
   const data = {
@@ -68,8 +67,7 @@ router.post('/label-templates', async (req, res) => {
   res.json(item);
 });
 
-// Шаблоны этикеток: обновление
-router.put('/label-templates/:id', async (req, res) => {
+labelTemplateRoutes.put('/:id', async (req, res) => {
   const { id } = req.params;
   const exist = await prisma.labelTemplate.findUnique({ where: { id } });
   if (!exist) return res.status(404).json({ error: 'Шаблон не найден' });
@@ -93,8 +91,7 @@ router.put('/label-templates/:id', async (req, res) => {
   res.json(item);
 });
 
-// Шаблоны этикеток: удаление
-router.delete('/label-templates/:id', async (req, res) => {
+labelTemplateRoutes.delete('/:id', async (req, res) => {
   const { id } = req.params;
   try {
     await prisma.labelTemplate.delete({ where: { id } });
@@ -104,8 +101,11 @@ router.delete('/label-templates/:id', async (req, res) => {
   }
 });
 
-// Данные для печати этикеток: позиции с ценами и штрихкодами
-router.post('/labels/print-data', async (req, res) => {
+// Печать этикеток: данные позиций и штрихкоды. Свой префикс /api/labels.
+export const labelPrintRoutes = Router();
+labelPrintRoutes.use(authMiddleware);
+
+labelPrintRoutes.post('/print-data', async (req, res) => {
   const { productIds, priceTypeId } = (req.body || {}) as { productIds?: string[]; priceTypeId?: string };
   if (!Array.isArray(productIds) || productIds.length === 0) {
     return res.status(400).json({ error: 'Не выбраны позиции для печати' });
@@ -133,8 +133,7 @@ router.post('/labels/print-data', async (req, res) => {
   res.json({ items, priceType: pt ? { id: pt.id, name: pt.name } : null });
 });
 
-// Штрихкод для этикетки: SVG через bwip-js (без сохранения файлов)
-router.get('/labels/barcode', async (req, res) => {
+labelPrintRoutes.get('/barcode', async (req, res) => {
   const text = String(req.query.text || '').trim().slice(0, 64);
   if (!text) return res.status(400).json({ error: 'Пустой штрихкод' });
   let format = String(req.query.format || 'code128');
@@ -158,5 +157,3 @@ router.get('/labels/barcode', async (req, res) => {
     res.status(400).json({ error: `Не удалось построить штрихкод: ${e?.message || e}` });
   }
 });
-
-export default router;
