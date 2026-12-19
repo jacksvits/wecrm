@@ -1,0 +1,69 @@
+# Публикация новости в CRM через сервер: подписываем admin-JWT на сервере и POST /api/news.
+# Категория ищется по имени (по умолчанию «WeLANS CRM»).
+name: Publish news
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: 'Заголовок новости'
+        required: true
+        type: string
+      summary:
+        description: 'Краткое описание (необязательно)'
+        required: false
+        type: string
+      content:
+        description: 'HTML-содержимое'
+        required: true
+        type: string
+      category_name:
+        description: 'Категория (по умолчанию WeLANS CRM)'
+        required: false
+        type: string
+        default: 'WeLANS CRM'
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+      NEWS_TITLE: ${{ inputs.title }}
+      NEWS_SUMMARY: ${{ inputs.summary }}
+      NEWS_CONTENT: ${{ inputs.content }}
+      NEWS_CATEGORY: ${{ inputs.category_name }}
+    steps:
+      - name: Publish news via server-side admin token
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass openssh-client
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+          active=$(cat .active-pair)
+          if [ "$active" = green ]; then be_port=4002; be_container=wecrm-green-backend-1; else be_port=4000; be_container=wecrm-backend-1; fi
+          admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM \"users\" u JOIN \"roles\" r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          test -n "$admin_id"
+          token=$(docker exec -e ADMIN_ID="$admin_id" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'10m'}))")
+          category_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT id FROM news_categories WHERE name='${NEWS_CATEGORY}' OR slug='welans-crm' LIMIT 1")
+          test -n "$category_id"
+          python3 - "$NEWS_TITLE" "$NEWS_SUMMARY" "$NEWS_CONTENT" "$category_id" > /tmp/news-payload.json <<'PY'
+          import json, sys
+          title, summary, content, category_id = sys.argv[1:5]
+          print(json.dumps({
+              "title": title,
+              "summary": summary or None,
+              "content": content,
+              "categoryId": category_id,
+              "isPublished": True,
+          }, ensure_ascii=False))
+          PY
+          code=$(curl -sS -o /tmp/news-response.json -w '%{http_code}' -m 30 -X POST "http://127.0.0.1:$be_port/api/news" -H "X-Auth-Token: $token" -H 'Content-Type: application/json' --data @/tmp/news-payload.json)
+          echo "POST /api/news -> HTTP $code"
+          test "$code" = "201"
+          python3 -c 'import json; d=json.load(open("/tmp/news-response.json")); print("News published:", d["id"], d["title"])'
+          REMOTE
