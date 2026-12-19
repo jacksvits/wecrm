@@ -21,7 +21,7 @@ jobs:
           sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           layout='[{"id":"qr1","type":"qrcode","x":7.5,"y":7.5,"w":55,"h":55,"fontSize":10,"align":"left","bold":false}]'
-          out=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "UPDATE label_templates SET layout='$layout'::jsonb, \"updatedAt\"=now() WHERE name='QR' RETURNING id")
+          out=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "UPDATE label_templates SET layout='$layout'::jsonb, updated_at=now() WHERE name='QR' RETURNING id")
           test -n "$out"
           echo "QR template restored: $out"
           REMOTE
