@@ -8,9 +8,9 @@ import { labelHtml, printDocumentHtml, LabelRenderCtx } from '../lib/labelRender
 const overlayStyle: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 };
 const btnGhost: React.CSSProperties = { padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 13 };
 const btnPrimary: React.CSSProperties = { padding: '8px 16px', borderRadius: 12, border: 'none', background: '#1a1a1a', color: '#fff', fontSize: 14, fontWeight: 500, cursor: 'pointer' };
-async function fetchBarcodeSvg(text: string): Promise<string | null> {
+async function fetchBarcodeSvg(text: string, format?: string): Promise<string | null> {
   try {
-    const res = await fetch(api.labels.barcodeUrl(text), { headers: { 'X-Auth-Token': localStorage.getItem('token') || '' } });
+    const res = await fetch(api.labels.barcodeUrl(text, format), { headers: { 'X-Auth-Token': localStorage.getItem('token') || '' } });
     if (!res.ok) return null;
     return await res.text();
   } catch {
@@ -42,7 +42,9 @@ export function LabelPrintDialog({ productIds, onClose }: { productIds: string[]
         // в окне печати авторизация по заголовкам недоступна
         const uniq = Array.from(new Set(data.items.map(i => (i.barcode || i.article || '').trim()).filter(Boolean)));
         const entries = await Promise.all(uniq.map(async code => [code, await fetchBarcodeSvg(code)] as const));
-        setBarcodes(Object.fromEntries(entries.filter((e): e is readonly [string, string] => !!e[1])));
+        const qrUniq = Array.from(new Set(data.items.map(i => (i.productUrl || '').trim()).filter(Boolean)));
+        const qrEntries = await Promise.all(qrUniq.map(async url => [`qr:${url}`, await fetchBarcodeSvg(url, 'qrcode')] as const));
+        setBarcodes(Object.fromEntries([...entries, ...qrEntries].filter((e): e is readonly [string, string] => !!e[1])));
       } catch (e: any) {
         setError(e.message || 'Ошибка загрузки');
       } finally {
