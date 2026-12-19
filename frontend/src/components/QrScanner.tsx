@@ -121,8 +121,8 @@ export function QrScanner({
   });
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 400, background: '#000', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, padding: 20, overflowY: 'auto' }}>
-      <div style={{ position: 'absolute', top: 16, right: 16, display: 'flex', gap: 8, zIndex: 2 }}>
+    <div style={{ position: 'fixed', inset: 0, zIndex: 400, background: '#000', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, padding: 20, paddingTop: 'calc(16px + env(safe-area-inset-top, 0px))', overflowY: 'auto' }}>
+      <div style={{ position: 'absolute', top: 'calc(14px + env(safe-area-inset-top, 0px))', right: 16, display: 'flex', gap: 8, zIndex: 2 }}>
         <button onClick={() => setTorch(v => { try { (streamRef.current?.getVideoTracks()[0] as any)?.applyConstraints?.({ advanced: [{ torch: !v }] }); } catch { /* ignore */ } return !v; })}
           title="Фонарик" style={{ width: 44, height: 44, borderRadius: '50%', border: '1px solid #444', background: '#1a1a1a', color: '#fff', fontSize: 18, cursor: 'pointer', opacity: torch ? 1 : 0.7 }}>🔦</button>
         <button onClick={onClose} title="Закрыть" style={{ width: 44, height: 44, borderRadius: '50%', border: 'none', background: '#1a1a1a', color: '#fff', fontSize: 20, cursor: 'pointer' }}>×</button>
