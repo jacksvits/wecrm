@@ -46,6 +46,13 @@ export function blockHtml(b: LabelBlock, item: LabelPrintItem, ctx: LabelRenderC
       // SVG масштабируем на ширину блока, высота — пропорционально
       return `<div style="${style}align-items:center;justify-content:center;">${svg.replace('<svg ', `<svg style="width:100%;height:100%;" preserveAspectRatio="none" `)}</div>`;
     }
+    case 'qrcode': {
+      const url = (item.productUrl || '').trim();
+      if (!url) return '';
+      const svg = ctx.barcodes[`qr:${url}`];
+      if (!svg) return '';
+      return `<div style="${style}align-items:center;justify-content:center;">${svg.replace('<svg ', '<svg style="width:100%;height:100%;" preserveAspectRatio="none" ')}</div>`;
+    }
     case 'text':
       return `<div style="${style}">${b.html || ''}</div>`;
     case 'logo': {
