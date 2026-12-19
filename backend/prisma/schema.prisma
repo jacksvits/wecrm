@@ -3059,3 +3059,20 @@ model TelegramClientSession {
 
   @@map("telegram_client_sessions")
 }
+
+// Шаблон этикетки/ценника для печати из «Складского учёта → Номенклатура».
+// Макет (layout) — JSON-массив блоков: name | article | barcode | price | text | logo | image,
+// координаты x/y и размеры w/h в миллиметрах от левого верхнего угла этикетки.
+model LabelTemplate {
+  id        String   @id @default(cuid())
+  name      String
+  widthMm   Float    @default(58) @map("width_mm")
+  heightMm  Float    @default(40) @map("height_mm")
+  gapMm     Float    @default(2)  @map("gap_mm")
+  layout    Json
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("label_templates")
+}
