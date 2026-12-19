@@ -303,11 +303,11 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     setTimeout(() => window.dispatchEvent(new CustomEvent('wecrm:open-reserve')), 60);
   };
 
-  // Сканер товаров: QR этикетки → артикул → карточка в каталоге; неизвестный URL — в новой вкладке
-  const handleScan = (text: string) => {
-    setScannerOpen(false);
+  // === Сканер товаров ===
+  // QR этикетки / ручной ввод → товар из каталога (null — не найден)
+  const resolveScan = (text: string): any | null => {
     const raw = text.trim();
-    if (!raw) return;
+    if (!raw) return null;
     let article = raw;
     if (/^https?:\/\//i.test(raw)) {
       try {
@@ -315,18 +315,64 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
         article = (u.searchParams.get('p') || u.pathname.split('/').filter(Boolean).pop() || raw).trim();
       } catch { /* не URL — ищем как артикул */ }
     }
-    const p = products.find(x =>
+    return products.find(x =>
       String(x.article || '').toLowerCase() === article.toLowerCase() ||
-      String(x.sku || '').toLowerCase() === article.toLowerCase());
+      String(x.sku || '').toLowerCase() === article.toLowerCase()) || null;
+  };
+
+  // Режим «Одна позиция»: карточка товара как у покупателя на витрине; неизвестный URL — в новой вкладке
+  const openSingleScanned = (p: any | null, raw: string) => {
+    setScannerOpen(false);
     if (p) {
-      // Открываем карточку товара как у покупателя на витрине (просмотр: фото, цены, корзина/резерв)
       setTab('vitrine');
       if (p.article) { try { localStorage.setItem('wecrm_open_product', p.article); } catch { /* ignore */ } }
       setTimeout(() => window.dispatchEvent(new CustomEvent('wecrm:open-product')), 120);
       return;
     }
     if (/^https?:\/\//i.test(raw)) { window.open(raw, '_blank'); return; }
-    alert(`Товар с артикулом «${article}» не найден в каталоге`);
+    alert(`Товар с артикулом «${raw}» не найден в каталоге`);
+  };
+
+  // Минимальная ненулевая цена товара (для корзины/резерва витрины)
+  const minPriceOf = (p: any): number => {
+    const v = ((p?.prices || []).filter((x: any) => Number(x.price) > 0) as any[])
+      .sort((a, b) => Number(a.price) - Number(b.price));
+    return Number(v[0]?.price ?? 0);
+  };
+
+  // Режим «Несколько»: список → корзина витрины
+  const addScannedToCart = (items: { product: any; qty: number }[]) => {
+    try {
+      let next = JSON.parse(localStorage.getItem('wecrm_vitrine_cart') || '[]');
+      for (const { product: p, qty } of items) {
+        const stockQty = (p.stocks || []).reduce((sum: number, x: any) => sum + Number(x.quantity || 0), 0);
+        const maxQty = p.kind === 'service' ? Number.MAX_SAFE_INTEGER : Math.max(stockQty, 1);
+        const ex = next.find((i: any) => i.productId === p.id);
+        next = ex
+          ? next.map((i: any) => (i.productId === p.id ? { ...i, quantity: Math.min(i.quantity + qty, i.maxQty ?? maxQty) } : i))
+          : [...next, { productId: p.id, name: p.name, unit: p.unit, imageUrl: p.images?.[0]?.url || '', price: minPriceOf(p), quantity: Math.min(qty, maxQty), maxQty }];
+      }
+      localStorage.setItem('wecrm_vitrine_cart', JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent('wecrm:cart'));
+    } catch { /* ignore */ }
+  };
+
+  // Режим «Несколько»: список → резерв-лист витрины (контрагента выберет при оформлении)
+  const reserveScanned = (items: { product: any; qty: number }[]) => {
+    try {
+      let next = JSON.parse(localStorage.getItem('wecrm_vitrine_reserve') || '[]');
+      for (const { product: p, qty } of items) {
+        const ex = next.find((i: any) => i.productId === p.id);
+        next = ex
+          ? next.map((i: any) => (i.productId === p.id ? { ...i, quantity: i.quantity + qty } : i))
+          : [...next, { productId: p.id, name: p.name, unit: p.unit, imageUrl: p.images?.[0]?.url || '', price: minPriceOf(p), quantity: qty }];
+      }
+      localStorage.setItem('wecrm_vitrine_reserve', JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent('wecrm:reserve'));
+    } catch { /* ignore */ }
+    setScannerOpen(false);
+    setTab('vitrine');
+    setTimeout(() => window.dispatchEvent(new CustomEvent('wecrm:open-reserve')), 120);
   };
 
   // Избранное витрины: счётчик с сервера (личное у каждого пользователя) + события от Vitrine
@@ -1735,7 +1781,15 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 
       {/* ===== Модалки ===== */}
       {labelPrintIds && <LabelPrintDialog productIds={labelPrintIds} onClose={() => setLabelPrintIds(null)} />}
-      {scannerOpen && <QrScanner onClose={() => setScannerOpen(false)} onScan={handleScan} />}
+      {scannerOpen && (
+        <QrScanner
+          onClose={() => setScannerOpen(false)}
+          findProduct={resolveScan}
+          onSingle={openSingleScanned}
+          onAddToCart={addScannedToCart}
+          onReserve={reserveScanned}
+        />
+      )}
       {productModal && (
         <ProductModal product={productModal} categories={categories} division={stockDivision ?? 'sale'}
           onClose={() => setProductModal(null)} onSaved={() => { setProductModal(null); load(); }} />
