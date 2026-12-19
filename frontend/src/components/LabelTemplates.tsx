@@ -200,7 +200,7 @@ export function LabelTemplates() {
             {(['widthMm', 'heightMm', 'gapMm'] as const).map(f => (
               <label key={f} style={{ width: 90 }}>
                 <span style={labelStyle}>{f === 'widthMm' ? 'Ширина, мм' : f === 'heightMm' ? 'Высота, мм' : 'Зазор, мм'}</span>
-                <input type="number" min={5} max={300} step={1} style={inputStyle} value={draft[f]}
+                <input type="number" min={f === 'gapMm' ? 0 : 5} max={300} step={1} style={inputStyle} value={draft[f]}
                   onChange={e => patchDraft({ [f]: Number(e.target.value) || 0 })} />
               </label>
             ))}
@@ -218,7 +218,7 @@ export function LabelTemplates() {
           <div>
             <div style={{ ...labelStyle, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Предпросмотр (образец)</div>
             <div style={{ background: 'var(--bg-hover)', borderRadius: 12, padding: 20, display: 'inline-block' }}>
-              <div style={{ transform: 'scale(1.2)', transformOrigin: 'top left', width: `${draft.widthMm}mm`, height: `${draft.heightMm}mm` }}>
+              <div style={{ zoom: 1.2, width: `${draft.widthMm}mm`, height: `${draft.heightMm}mm` }}>
                 <div dangerouslySetInnerHTML={{ __html: labelHtml(draft, SAMPLE, ctx) }} />
               </div>
             </div>
