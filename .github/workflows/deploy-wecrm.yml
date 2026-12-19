@@ -1,0 +1,116 @@
+# Деплой WeCRM без сборки WeAGENT.
+# WeAGENT пересобирается только в build-weagent.yml (когда меняется агент);
+# эта реакция существует, чтобы не тратить ~15 минут на сборку .exe при каждой выкатке CRM.
+name: Deploy WeCRM
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy-production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SSH client tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass openssh-client
+      - name: Download Linux Prisma engines outside production
+        run: |
+          set -euo pipefail
+          engine_version="$(node -p "require('./backend/package-lock.json').packages['node_modules/@prisma/engines-version'].version.match(/[0-9a-f]{40}$/)[0]")"
+          printf '%s' "$engine_version" | grep -Eq '^[0-9a-f]{40}$'
+          echo "ENGINE_VERSION=$engine_version" >> "$GITHUB_ENV"
+          base_url="https://binaries.prisma.sh/all_commits/$engine_version/debian-openssl-3.0.x"
+          mkdir -p prisma-engines
+          for file in schema-engine libquery_engine.so.node; do
+            curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 300 \
+              "$base_url/$file.gz" -o "prisma-engines/$file.gz"
+            gzip -t "prisma-engines/$file.gz"
+            gzip -dc "prisma-engines/$file.gz" > "prisma-engines/$file"
+            test -s "prisma-engines/$file"
+          done
+          chmod 755 prisma-engines/schema-engine
+      - name: Deploy WeCRM
+        timeout-minutes: 90
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" "mkdir -p /home/crm/wecrm/backend/prisma/engines/$ENGINE_VERSION"
+          sshpass -e scp -O "${SSH_OPTS[@]}" prisma-engines/schema-engine "$SSH_USER@$SSH_HOST:/home/crm/wecrm/backend/prisma/engines/$ENGINE_VERSION/schema-engine-debian-openssl-3.0.x.new"
+          sshpass -e scp -O "${SSH_OPTS[@]}" prisma-engines/libquery_engine.so.node "$SSH_USER@$SSH_HOST:/home/crm/wecrm/backend/prisma/engines/$ENGINE_VERSION/libquery_engine-debian-openssl-3.0.x.so.node.new"
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" "cd /home/crm/wecrm && mv backend/prisma/engines/$ENGINE_VERSION/schema-engine-debian-openssl-3.0.x.new backend/prisma/engines/$ENGINE_VERSION/schema-engine-debian-openssl-3.0.x && mv backend/prisma/engines/$ENGINE_VERSION/libquery_engine-debian-openssl-3.0.x.so.node.new backend/prisma/engines/$ENGINE_VERSION/libquery_engine-debian-openssl-3.0.x.so.node && chmod 755 backend/prisma/engines/$ENGINE_VERSION/schema-engine-debian-openssl-3.0.x"
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+          if ! git diff --quiet || ! git diff --cached --quiet; then
+            echo 'ABORT: on the server there are uncommitted changes'
+            exit 1
+          fi
+          echo '=== Isolated PostgreSQL checks: tenant baseline and existing DB migration ==='
+          git fetch origin master
+          baseline_tmp=$(mktemp -d /tmp/wecrm-deploy-baseline.XXXXXX)
+          baseline_db="wecrm_deploy_baseline_$(date +%s)_$$"
+          existing_db="wecrm_deploy_existing_$(date +%s)_$$"
+          prisma_tmp="/tmp/$(basename "$baseline_tmp")-prisma"
+          pre_active=$(cat .active-pair)
+          if [ "$pre_active" = green ]; then pre_be_container=wecrm-green-backend-1; else pre_be_container=wecrm-backend-1; fi
+          cleanup_db_checks() {
+            docker exec wecrm-db-1 psql -U crm -d postgres -c "DROP DATABASE IF EXISTS \"$baseline_db\"" >/dev/null 2>&1 || true
+            docker exec wecrm-db-1 psql -U crm -d postgres -c "DROP DATABASE IF EXISTS \"$existing_db\"" >/dev/null 2>&1 || true
+            docker exec "$pre_be_container" rm -rf "$prisma_tmp" >/dev/null 2>&1 || true
+            rm -rf "$baseline_tmp"
+          }
+          trap cleanup_db_checks EXIT
+          mkdir -p "$baseline_tmp/backend/prisma"
+          git show origin/master:backend/prisma/schema.prisma > "$baseline_tmp/backend/prisma/schema.prisma"
+          git show origin/master:backend/prisma/tenant-baseline.sql > "$baseline_tmp/tenant-baseline.sql"
+          git archive origin/master backend/prisma/migrations | tar -x -C "$baseline_tmp"
+          docker cp "$baseline_tmp/backend/prisma" "$pre_be_container:$prisma_tmp"
+          docker exec wecrm-db-1 psql -U crm -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$baseline_db\""
+          docker exec -i wecrm-db-1 psql -U crm -d "$baseline_db" -v ON_ERROR_STOP=1 < "$baseline_tmp/tenant-baseline.sql" >/dev/null
+          docker exec -e CHECK_DB="$baseline_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate deploy --schema="$0/schema.prisma"' "$prisma_tmp"
+          docker exec -e CHECK_DB="$baseline_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate diff --from-url="$DATABASE_URL" --to-schema-datamodel="$0/schema.prisma" --exit-code' "$prisma_tmp"
+          echo 'Fresh tenant baseline: migration apply and Prisma schema diff OK'
+          docker exec wecrm-db-1 psql -U crm -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$existing_db\""
+          docker exec wecrm-db-1 pg_dump -U crm -d wecrm --schema-only --no-owner --no-privileges | docker exec -i wecrm-db-1 psql -U crm -d "$existing_db" -v ON_ERROR_STOP=1 >/dev/null
+          docker exec wecrm-db-1 pg_dump -U crm -d wecrm --data-only --no-owner --no-privileges --table=public._prisma_migrations | docker exec -i wecrm-db-1 psql -U crm -d "$existing_db" -v ON_ERROR_STOP=1 >/dev/null
+          docker exec -e CHECK_DB="$existing_db" "$pre_be_container" sh -c 'export DATABASE_URL=$(printf "%s" "$DATABASE_URL" | sed "s#/wecrm?#/$CHECK_DB?#"); exec npx prisma migrate deploy --schema="$0/schema.prisma"' "$prisma_tmp"
+          pending=$(docker exec wecrm-db-1 psql -U crm -d "$existing_db" -tAc "SELECT count(*) FROM public._prisma_migrations WHERE finished_at IS NULL")
+          test "$pending" = 0
+          echo 'Existing main DB schema copy: expand-only migration OK'
+          cleanup_db_checks
+          trap - EXIT
+          echo '=== Explicit NFS backup before deploy ==='
+          ./backup.sh download
+          latest_backup=$(find /mnt/nfs/wecrm-uploads/backup/download -maxdepth 1 -type f -name 'wecrm_backup_*.sql.gz' -printf '%T@ %p\n' | sort -nr | sed -n '1p' | cut -d' ' -f2-)
+          test -n "$latest_backup"
+          test -s "$latest_backup"
+          gzip -t "$latest_backup"
+          echo "Verified fresh main DB backup: $latest_backup"
+          echo '=== Blue-green deploy ==='
+          ./deploy.sh
+          active=$(cat .active-pair)
+          if [ "$active" = green ]; then be_port=4002; be_container=wecrm-green-backend-1; fe_container=wecrm-green-frontend-1; else be_port=4000; be_container=wecrm-backend-1; fe_container=wecrm-frontend-1; fi
+          echo "Active pair: $active; backend: $be_container"
+          docker inspect --format '{{.State.Health.Status}}' "$be_container" | grep -qx healthy
+          docker exec "$be_container" sh -c 'test -x /app/node_modules/@prisma/engines/schema-engine-debian-openssl-3.0.x && test -s /app/node_modules/@prisma/engines/libquery_engine-debian-openssl-3.0.x.so.node'
+          curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/api/health | grep -q '"status":"ok"'
+          index=$(curl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/)
+          asset=$(printf '%s' "$index" | grep -oE '/assets/[^" ]+\.(js|css)' | sed -n '1p')
+          test -n "$asset"
+          curl -fsSk -m 20 -o /dev/null --resolve welans.cc:443:127.0.0.1 "https://welans.cc$asset"
+          admin_id=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM \"users\" u JOIN \"roles\" r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          test -n "$admin_id"
+          token=$(docker exec -e ADMIN_ID="$admin_id" "$be_container" node -e "console.log(require('jsonwebtoken').sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'10m'}))")
+          curl -fsS -m 30 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/products/meta/price-types" -o /tmp/deploy-price-types.json
+          python3 -c 'import json; d=json.load(open("/tmp/deploy-price-types.json")); assert isinstance(d, list); print("Price types API OK:", len(d))'
+          curl -fsS -m 30 -H "X-Auth-Token: $token" "http://127.0.0.1:$be_port/api/sales" -o /tmp/deploy-sales.json
+          python3 -c 'import json; d=json.load(open("/tmp/deploy-sales.json")); assert isinstance(d, list); print("Sales API OK:", len(d))'
+          echo '=== Deploy OK ==='
+          REMOTE
