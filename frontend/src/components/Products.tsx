@@ -1964,8 +1964,16 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
         return <td key={t.id} style={tdStyle}>{v !== undefined ? fmtMoney(v) : '—'}</td>;
       })}
       <td style={tdStyle} onClick={e => e.stopPropagation()}>
-        <button style={btnGhost} title="Печать этикетки/ценника" onClick={(e) => { e.stopPropagation(); onPrint(); }}>🖨️ Этикетка</button>
-        <button style={{ ...btnGhost, color: '#dc2626' }} onClick={onDelete}>Удалить</button>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <button title="Печать этикетки/ценника" onClick={(e) => { e.stopPropagation(); onPrint(); }}
+            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          </button>
+          <button title="Удалить" onClick={onDelete}
+            style={{ width: 30, height: 30, borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </button>
+        </div>
       </td>
     </tr>
   );
