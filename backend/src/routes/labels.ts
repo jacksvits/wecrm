@@ -7,13 +7,13 @@ import { getProductPrice } from '../lib/dependent-prices.js';
 // Блок макета этикетки: координаты и размеры в миллиметрах
 type LabelBlock = {
   id: string;
-  type: 'name' | 'article' | 'barcode' | 'price' | 'text' | 'logo' | 'image';
+  type: 'name' | 'article' | 'barcode' | 'price' | 'text' | 'logo' | 'image' | 'qrcode';
   x: number; y: number; w: number; h: number;
   fontSize?: number; align?: 'left' | 'center' | 'right'; bold?: boolean;
   html?: string; // только для type: 'text' (WYSIWYG)
 };
 
-const BLOCK_TYPES = new Set(['name', 'article', 'barcode', 'price', 'text', 'logo', 'image']);
+const BLOCK_TYPES = new Set(['name', 'article', 'barcode', 'price', 'text', 'logo', 'image', 'qrcode']);
 
 // Нормализация и валидация макета: обрезаем размеры, отсекаем лишние поля
 function normalizeLayout(input: unknown): LabelBlock[] {
