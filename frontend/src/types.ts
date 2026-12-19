@@ -480,7 +480,7 @@ export interface CdekShipment {
 }
 
 // Этикетки/ценники: блок макета шаблона (координаты в миллиметрах)
-export type LabelBlockType = 'name' | 'article' | 'barcode' | 'price' | 'text' | 'logo' | 'image';
+export type LabelBlockType = 'name' | 'article' | 'barcode' | 'price' | 'text' | 'logo' | 'image' | 'qrcode';
 export interface LabelBlock {
   id: string;
   type: LabelBlockType;
@@ -512,4 +512,6 @@ export interface LabelPrintItem {
   price: number | null;
   priceTypeName?: string | null;
   imageUrl?: string | null;
+  /** Публичная ссылка на карточку товара витрины (для QR-кода) */
+  productUrl?: string | null;
 }
