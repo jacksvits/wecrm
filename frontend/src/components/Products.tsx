@@ -171,6 +171,13 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   // Массовый выбор позиций (удаление / перенос в категорию)
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [labelPrintIds, setLabelPrintIds] = useState<string[] | null>(null);
+  // Видимость колонок таблицы номенклатуры (шестерёнка в строке фильтров)
+  const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('wecrm.nomenclature.hiddenCols') || '[]')); } catch { return new Set(); }
+  });
+  const [colsMenuOpen, setColsMenuOpen] = useState(false);
+  useEffect(() => { localStorage.setItem('wecrm.nomenclature.hiddenCols', JSON.stringify([...hiddenCols])); }, [hiddenCols]);
+  const toggleCol = (id: string) => setHiddenCols(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [bulkCat, setBulkCat] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   // Массовое переключение флага (витрина / ВК / OZON) у выбранных товаров
@@ -462,6 +469,16 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   );
 
   const activePriceTypes = useMemo(() => priceTypes.filter(t => t.isActive), [priceTypes]);
+  const visiblePriceTypes = useMemo(() => activePriceTypes.filter(t => !hiddenCols.has(`price:${t.id}`)), [activePriceTypes, hiddenCols]);
+  const visibleFixedCols = ['tags', 'kind', 'unit', 'stock'].filter(id => !hiddenCols.has(id)).length;
+  const columnsCount = 2 + visibleFixedCols + visiblePriceTypes.length + 1; // чекбокс + Позиция + видимые фикс. + цены + действия
+  const columnList = useMemo(() => [
+    { id: 'tags', label: 'Теги' },
+    { id: 'kind', label: 'Вид' },
+    { id: 'unit', label: 'Ед.' },
+    { id: 'stock', label: 'Остаток' },
+    ...activePriceTypes.map(t => ({ id: `price:${t.id}`, label: t.label })),
+  ], [activePriceTypes]);
 
   const totalStock = (p: Product) => (p.stocks || []).reduce((sum, s) => sum + s.quantity, 0);
   const priceOf = (p: Product, ptId: string) => (p.prices || []).find(x => x.priceTypeId === ptId)?.price;
@@ -557,7 +574,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     const collapsed = isCollapsed(key);
     const rows: ReactNode[] = [
       <tr key={key} style={{ background: depth === 0 ? 'var(--bg-hover)' : 'transparent', cursor: 'pointer' }} onClick={() => toggleGroup(key)}>
-        <td colSpan={7 + activePriceTypes.length} style={{
+        <td colSpan={columnsCount} style={{
           ...tdStyle,
           fontWeight: depth === 0 ? 600 : 400,
           fontSize: depth === 0 ? 14 : 13,
@@ -577,7 +594,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           key={p.id}
           p={p}
           indent={12 + (depth + 1) * 24 + 8}
-          priceTypes={activePriceTypes}
+          priceTypes={visiblePriceTypes}
+          hiddenCols={hiddenCols}
           totalStock={totalStock(p)}
           priceOf={priceOf}
           onOpen={() => setProductModal(p)}
@@ -1013,6 +1031,32 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               <option value="vk">ВКонтакте</option>
               <option value="vitrine">На витрине</option>
             </select>
+            {/* Настройка видимых колонок таблицы */}
+            <div style={{ position: 'relative', marginLeft: 'auto' }}>
+              <button
+                onClick={() => setColsMenuOpen(v => !v)}
+                title="Колонки таблицы"
+                style={{ ...btnGhost, padding: '8px 10px', display: 'flex', alignItems: 'center', color: colsMenuOpen ? 'var(--accent, #007AFF)' : undefined }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+              {colsMenuOpen && (
+                <>
+                  <div onClick={() => setColsMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+                  <div style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 50, minWidth: 250, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.15)', padding: '8px 0' }}>
+                    <div style={{ padding: '2px 14px 8px', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Колонки таблицы</div>
+                    {columnList.map(c => (
+                      <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', fontSize: 13, cursor: 'pointer', color: 'var(--text-primary)' }}>
+                        <input type="checkbox" style={{ width: 15, height: 15, cursor: 'pointer' }} checked={!hiddenCols.has(c.id)} onChange={() => toggleCol(c.id)} />
+                        {c.label}
+                      </label>
+                    ))}
+                    <div style={{ borderTop: '1px solid var(--border-color)', margin: '6px 0' }} />
+                    <button onClick={() => setHiddenCols(new Set())} style={{ ...btnGhost, margin: '0 8px', width: 'calc(100% - 16px)', textAlign: 'center' }}>Показать все</button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           {/* Панель массовых действий */}
@@ -1080,11 +1124,11 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                     />
                   </th>
                   <th style={thStyle}>Позиция</th>
-                  <th style={thStyle}>Теги</th>
-                  <th style={thStyle}>Вид</th>
-                  <th style={thStyle}>Ед.</th>
-                  <th style={thStyle}>Остаток</th>
-                  {activePriceTypes.map(t => <th key={t.id} style={thStyle}>{t.label}</th>)}
+                  {!hiddenCols.has('tags') && <th style={thStyle}>Теги</th>}
+                  {!hiddenCols.has('kind') && <th style={thStyle}>Вид</th>}
+                  {!hiddenCols.has('unit') && <th style={thStyle}>Ед.</th>}
+                  {!hiddenCols.has('stock') && <th style={thStyle}>Остаток</th>}
+                  {visiblePriceTypes.map(t => <th key={t.id} style={thStyle}>{t.label}</th>)}
                   <th style={thStyle}></th>
                 </tr>
               </thead>
@@ -1094,7 +1138,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                     key={p.id}
                     p={p}
                     indent={12}
-                    priceTypes={activePriceTypes}
+                    priceTypes={visiblePriceTypes}
+          hiddenCols={hiddenCols}
                     totalStock={totalStock(p)}
                     priceOf={priceOf}
                     onOpen={() => setProductModal(p)}
@@ -1115,7 +1160,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                 ))}
                 {visible.length === 0 && (
                   <tr>
-                    <td colSpan={7 + activePriceTypes.length} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <td colSpan={columnsCount} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)' }}>
                       Позиции не найдены
                     </td>
                   </tr>
@@ -1695,7 +1740,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 }
 
 /* ---------- Строка позиции в номенклатуре ---------- */
-function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog, onPrint }: {
+function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog, onPrint, hiddenCols }: {
   p: Product; indent: number; priceTypes: PriceType[];
   totalStock: number;
   priceOf: (p: Product, ptId: string) => number | undefined;
@@ -1704,6 +1749,7 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
   allTags: string[]; onSaveTags: (tags: string[]) => void;
   analogHighlighted: boolean; onToggleAnalog: (groupId: string) => void;
   onPrint: () => void;
+  hiddenCols: Set<string>;
 }) {
   const origin = window.location.origin;
   // Товар без фото показываем с изображением по умолчанию из настроек дизайна
@@ -1749,9 +1795,12 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
           )}
         </div>
       </td>
-      <td style={{ ...tdStyle, minWidth: 140 }} onClick={e => e.stopPropagation()}>
-        <TagsCell tags={p.tags || []} suggestions={allTags} brand={p.brand} onSave={onSaveTags} />
-      </td>
+      {!hiddenCols.has('tags') && (
+        <td style={{ ...tdStyle, minWidth: 140 }} onClick={e => e.stopPropagation()}>
+          <TagsCell tags={p.tags || []} suggestions={allTags} brand={p.brand} onSave={onSaveTags} />
+        </td>
+      )}
+      {!hiddenCols.has('kind') && (
       <td style={tdStyle}>
         <span style={{ padding: '2px 10px', borderRadius: 8, fontSize: 12, fontWeight: 500, background: KIND_COLORS[p.kind] || '#f0f0f0' }}>
           {KIND_LABELS[p.kind] || p.kind}
@@ -1815,8 +1864,9 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
           </span>
         )}
       </td>
-      <td style={tdStyle}>{p.unit}</td>
-      <td style={tdStyle}>{p.kind === 'service' ? '—' : fmtMoney(totalStock)}</td>
+      )}
+      {!hiddenCols.has('unit') && <td style={tdStyle}>{p.unit}</td>}
+      {!hiddenCols.has('stock') && <td style={tdStyle}>{p.kind === 'service' ? '—' : fmtMoney(totalStock)}</td>}
       {priceTypes.map(t => {
         const v = priceOf(p, t.id);
         return <td key={t.id} style={tdStyle}>{v !== undefined ? fmtMoney(v) : '—'}</td>;
