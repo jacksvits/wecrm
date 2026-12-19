@@ -1,0 +1,27 @@
+# Восстановление шаблона этикеток «QR» (макет был очищен багом normalizeLayout до фикса).
+name: Fix QR label template
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Restore QR template layout
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass openssh-client
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          layout='[{"id":"qr1","type":"qrcode","x":7.5,"y":7.5,"w":55,"h":55,"fontSize":10,"align":"left","bold":false}]'
+          out=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "UPDATE label_templates SET layout='$layout'::jsonb, \"updatedAt\"=now() WHERE name='QR' RETURNING id")
+          test -n "$out"
+          echo "QR template restored: $out"
+          REMOTE
