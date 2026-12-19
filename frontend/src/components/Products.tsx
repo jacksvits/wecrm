@@ -8,6 +8,7 @@ import { Vitrine } from './Vitrine';
 import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSellerItem, MostActiveItem, PriceHistory, InventoryItem, AnalogGroupInfo } from '../types';
 import { useBrandProductDefaultImage } from '../lib/branding';
 import { LabelPrintDialog } from './LabelPrintDialog';
+import { QrScanner } from './QrScanner';
 import OzonOrdersPanel from './OzonOrdersPanel';
 
 const quillModules = {
@@ -171,6 +172,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   // Массовый выбор позиций (удаление / перенос в категорию)
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [labelPrintIds, setLabelPrintIds] = useState<string[] | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
   // Видимость колонок таблицы номенклатуры (шестерёнка в строке фильтров)
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('wecrm.nomenclature.hiddenCols') || '[]')); } catch { return new Set(); }
@@ -299,6 +301,26 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const openReserveList = () => {
     setTab('vitrine');
     setTimeout(() => window.dispatchEvent(new CustomEvent('wecrm:open-reserve')), 60);
+  };
+
+  // Сканер товаров: QR этикетки → артикул → карточка в каталоге; неизвестный URL — в новой вкладке
+  const handleScan = (text: string) => {
+    setScannerOpen(false);
+    const raw = text.trim();
+    if (!raw) return;
+    let article = raw;
+    if (/^https?:\/\//i.test(raw)) {
+      try {
+        const u = new URL(raw);
+        article = (u.searchParams.get('p') || u.pathname.split('/').filter(Boolean).pop() || raw).trim();
+      } catch { /* не URL — ищем как артикул */ }
+    }
+    const p = products.find(x =>
+      String(x.article || '').toLowerCase() === article.toLowerCase() ||
+      String(x.sku || '').toLowerCase() === article.toLowerCase());
+    if (p) { setProductModal(p); return; }
+    if (/^https?:\/\//i.test(raw)) { window.open(raw, '_blank'); return; }
+    alert(`Товар с артикулом «${article}» не найден в каталоге`);
   };
 
   // Избранное витрины: счётчик с сервера (личное у каждого пользователя) + события от Vitrine
@@ -788,8 +810,17 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: 18 }}>Каталог</h2>
+        {(user as any)?.stockAccess && (
+          <button onClick={() => setScannerOpen(true)} title="Сканер товаров"
+            style={{ position: 'relative', marginLeft: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer' }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+              <line x1="7" y1="12" x2="17" y2="12"/>
+            </svg>
+          </button>
+        )}
         <button onClick={openCart} title="Корзина"
-          style={{ position: 'relative', marginLeft: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: 12, border: '1px solid rgba(120,180,255,0.40)', background: 'linear-gradient(135deg, #007aff 0%, #5856d6 50%, #af52de 100%)', color: '#fff', cursor: 'pointer', boxShadow: '0 4px 20px rgba(0,122,255,0.35), inset 0 1px 0 rgba(255,255,255,0.25)' }}>
+          style={{ position: 'relative', marginLeft: (user as any)?.stockAccess ? 8 : 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: 12, border: '1px solid rgba(120,180,255,0.40)', background: 'linear-gradient(135deg, #007aff 0%, #5856d6 50%, #af52de 100%)', color: '#fff', cursor: 'pointer', boxShadow: '0 4px 20px rgba(0,122,255,0.35), inset 0 1px 0 rgba(255,255,255,0.25)' }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
             <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
@@ -1698,6 +1729,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 
       {/* ===== Модалки ===== */}
       {labelPrintIds && <LabelPrintDialog productIds={labelPrintIds} onClose={() => setLabelPrintIds(null)} />}
+      {scannerOpen && <QrScanner onClose={() => setScannerOpen(false)} onScan={handleScan} />}
       {productModal && (
         <ProductModal product={productModal} categories={categories} division={stockDivision ?? 'sale'}
           onClose={() => setProductModal(null)} onSaved={() => { setProductModal(null); load(); }} />
@@ -2006,6 +2038,34 @@ const CRM_PLUGIN_FALLBACK: { key: string; label: string }[] = [
 
 function ProductModal({ product, categories, division, onClose, onSaved }: { product: Product | 'new'; categories: ProductCategory[]; division: 'sale' | 'production'; onClose: () => void; onSaved: () => void }) {
   const isNew = product === 'new';
+  const [cartAdded, setCartAdded] = useState(false);
+
+  // «В корзину»: та же корзина витрины (wecrm_vitrine_cart), что и на витрине
+  const addToVitrineCart = () => {
+    if (isNew) return;
+    try {
+      const visiblePrices = ((product as Product).prices || []).filter(x => Number(x.price) > 0).sort((a, b) => Number(a.price) - Number(b.price));
+      const price = Number(visiblePrices[0]?.price ?? 0);
+      const cart = JSON.parse(localStorage.getItem('wecrm_vitrine_cart') || '[]');
+      const ex = cart.find((i: any) => i.productId === product.id);
+      const stockQty = ((product as Product).stocks || []).reduce((sum: number, x: any) => sum + Number(x.quantity || 0), 0);
+      const maxQty = (product as Product).kind === 'service' ? Number.MAX_SAFE_INTEGER : Math.max(stockQty, 1);
+      const item = { productId: product.id, name: product.name, unit: product.unit, imageUrl: (product as Product).images?.[0]?.url || '', price, quantity: 1, maxQty };
+      const next = ex
+        ? cart.map((i: any) => (i.productId === product.id ? { ...i, quantity: Math.min(i.quantity + 1, i.maxQty ?? maxQty) } : i))
+        : [...cart, item];
+      localStorage.setItem('wecrm_vitrine_cart', JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent('wecrm:cart'));
+      setCartAdded(true); setTimeout(() => setCartAdded(false), 2000);
+    } catch { /* ignore */ }
+  };
+
+  // «В резерв»: открываем карточку на витрине — там готовый флоу резерва с выбором контрагента
+  const reserveViaVitrine = () => {
+    if (isNew || !product.article) return;
+    try { localStorage.setItem('wecrm_open_product', product.article); } catch { /* ignore */ }
+    window.dispatchEvent(new CustomEvent('wecrm:open-product'));
+  };
   const [form, setForm] = useState<{ name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages: string[]; payLink: string; payLinkYear: string; crmRenewMonths: string; crmCameras: boolean; crmSubscriptions: boolean; crmAccounting: boolean; crmVideoNotes: boolean; crmCalls: boolean; crmIntegrations: string[]; sku: string; unit: string; barcode: string; weight: string; width: string; height: string; depth: string; brand: string; tnved: string; syncToVk: boolean; syncToOzon: boolean; syncToWb: boolean; syncToAvito: boolean; onVitrine: boolean; ownProduction: boolean; isSubscription: boolean; description: string; tags: string[] }>({
     name: isNew ? '' : product.name,
     kind: isNew ? 'product' : (product.kind as any) || 'product',
@@ -2702,6 +2762,15 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
             {!isNew && <button onClick={remove} style={{ ...btnPrimary, background: '#dc2626' }}>Удалить</button>}
             <button onClick={onClose} style={btnGhost}>Отмена</button>
           </div>
+          {!isNew && (
+            <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button type="button" onClick={addToVitrineCart} style={{ ...btnGhost, borderColor: 'rgba(120,180,255,0.5)', color: '#007aff' }}>{cartAdded ? 'Добавлено ✓' : '🛒 В корзину'}</button>
+              {!!product.article && (
+                <button type="button" onClick={reserveViaVitrine} title="Открыть карточку на витрине с оформлением резерва" style={{ ...btnGhost, borderColor: 'rgba(120,255,122,0.5)', color: 'rgb(10,136,0)' }}>📦 В резерв</button>
+              )}
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>через витрину: покупатель положит в корзину или зарезервирует</span>
+            </div>
+          )}
         </div>
       </div>
     </div>
