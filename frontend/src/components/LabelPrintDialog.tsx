@@ -108,7 +108,7 @@ export function LabelPrintDialog({ productIds, onClose }: { productIds: string[]
             {tpl && (
               <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
                 <div style={{
-                  transform: 'scale(1.5)', transformOrigin: 'top left',
+                  zoom: 1.5,
                   width: `${tpl.widthMm}mm`, height: `${tpl.heightMm}mm`,
                   flexShrink: 0,
                 }}>
