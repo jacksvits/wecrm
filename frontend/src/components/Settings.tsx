@@ -41,8 +41,9 @@ import { SystemSettings } from "./SystemSettings";
 import { ScheduleSettings } from "./ScheduleSettings";
 import { SecuritySettings } from "./SecuritySettings";
 import { SoundSettings } from "./SoundSettings";
+import { LabelTemplates } from "./LabelTemplates";
 
-type MainTab = "roles" | "statuses" | "users" | "contactTypes" | "schedule" | "integrations" | "security" | "system" | "sounds";
+type MainTab = "roles" | "statuses" | "users" | "contactTypes" | "schedule" | "integrations" | "security" | "system" | "sounds" | "print";
 class PluginErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; message: string }> {
   constructor(props: any) {
     super(props);
@@ -327,6 +328,8 @@ export function Settings() {
         return <SystemSettings />;
       case "sounds":
         return <SoundSettings />;
+      case "print":
+        return <LabelTemplates />;
       default:
         return null;
     }
@@ -642,6 +645,9 @@ export function Settings() {
         </button>
         <button style={tabStyle(activeTab === "sounds")} onClick={() => setActiveTab("sounds")}>
           Звуки
+        </button>
+        <button style={tabStyle(activeTab === "print")} onClick={() => setActiveTab("print")}>
+          Этикетки
         </button>
         <button style={tabStyle(activeTab === "roles")} onClick={() => setActiveTab("roles")}>
           Права доступа
