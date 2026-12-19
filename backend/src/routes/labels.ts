@@ -1,0 +1,162 @@
+import { Router } from 'express';
+import { toSVG as bwipToSVG } from 'bwip-js';
+import { prisma } from '../lib/prisma.js';
+import { authMiddleware } from '../middleware/auth.js';
+import { getProductPrice } from '../lib/dependent-prices.js';
+
+const router = Router();
+
+router.use(authMiddleware);
+
+// Блок макета этикетки: координаты и размеры в миллиметрах
+type LabelBlock = {
+  id: string;
+  type: 'name' | 'article' | 'barcode' | 'price' | 'text' | 'logo' | 'image';
+  x: number; y: number; w: number; h: number;
+  fontSize?: number; align?: 'left' | 'center' | 'right'; bold?: boolean;
+  html?: string; // только для type: 'text' (WYSIWYG)
+};
+
+const BLOCK_TYPES = new Set(['name', 'article', 'barcode', 'price', 'text', 'logo', 'image']);
+
+// Нормализация и валидация макета: обрезаем размеры, отсекаем лишние поля
+function normalizeLayout(input: unknown): LabelBlock[] {
+  if (!Array.isArray(input)) return [];
+  const out: LabelBlock[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const b = raw as Record<string, unknown>;
+    if (typeof b.type !== 'string' || !BLOCK_TYPES.has(b.type)) continue;
+    const num = (v: unknown, def: number, max: number) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : def;
+    };
+    out.push({
+      id: typeof b.id === 'string' && b.id ? b.id : `b${out.length}`,
+      type: b.type as LabelBlock['type'],
+      x: num(b.x, 0, 500), y: num(b.y, 0, 500),
+      w: num(b.w, 30, 500), h: num(b.h, 5, 500),
+      fontSize: num(b.fontSize, 10, 72),
+      align: b.align === 'center' || b.align === 'right' ? b.align : 'left',
+      bold: b.bold === true,
+      html: b.type === 'text' && typeof b.html === 'string' ? b.html.slice(0, 20000) : undefined,
+    });
+  }
+  return out;
+}
+
+// Шаблоны этикеток: список
+router.get('/label-templates', async (_req, res) => {
+  const items = await prisma.labelTemplate.findMany({ orderBy: { createdAt: 'asc' } });
+  res.json(items);
+});
+
+// Шаблоны этикеток: создание
+router.post('/label-templates', async (req, res) => {
+  const { name, widthMm, heightMm, gapMm, layout, isDefault } = req.body || {};
+  if (!name || !String(name).trim()) return res.status(400).json({ error: 'Укажите название шаблона' });
+  const data = {
+    name: String(name).trim().slice(0, 120),
+    widthMm: Number(widthMm) > 0 ? Number(widthMm) : 58,
+    heightMm: Number(heightMm) > 0 ? Number(heightMm) : 40,
+    gapMm: Number(gapMm) >= 0 ? Number(gapMm) : 2,
+    layout: normalizeLayout(layout),
+    isDefault: isDefault === true,
+  };
+  if (data.isDefault) await prisma.labelTemplate.updateMany({ data: { isDefault: false } });
+  const item = await prisma.labelTemplate.create({ data });
+  res.json(item);
+});
+
+// Шаблоны этикеток: обновление
+router.put('/label-templates/:id', async (req, res) => {
+  const { id } = req.params;
+  const exist = await prisma.labelTemplate.findUnique({ where: { id } });
+  if (!exist) return res.status(404).json({ error: 'Шаблон не найден' });
+  const { name, widthMm, heightMm, gapMm, layout, isDefault } = req.body || {};
+  const data: Record<string, unknown> = {};
+  if (name !== undefined) {
+    if (!String(name).trim()) return res.status(400).json({ error: 'Укажите название шаблона' });
+    data.name = String(name).trim().slice(0, 120);
+  }
+  if (widthMm !== undefined && Number(widthMm) > 0) data.widthMm = Number(widthMm);
+  if (heightMm !== undefined && Number(heightMm) > 0) data.heightMm = Number(heightMm);
+  if (gapMm !== undefined && Number(gapMm) >= 0) data.gapMm = Number(gapMm);
+  if (layout !== undefined) data.layout = normalizeLayout(layout);
+  if (isDefault === true) {
+    await prisma.labelTemplate.updateMany({ data: { isDefault: false } });
+    data.isDefault = true;
+  } else if (isDefault === false) {
+    data.isDefault = false;
+  }
+  const item = await prisma.labelTemplate.update({ where: { id }, data });
+  res.json(item);
+});
+
+// Шаблоны этикеток: удаление
+router.delete('/label-templates/:id', async (req, res) => {
+  const { id } = req.params;
+  try {
+    await prisma.labelTemplate.delete({ where: { id } });
+    res.json({ ok: true });
+  } catch {
+    res.status(404).json({ error: 'Шаблон не найден' });
+  }
+});
+
+// Данные для печати этикеток: позиции с ценами и штрихкодами
+router.post('/labels/print-data', async (req, res) => {
+  const { productIds, priceTypeId } = (req.body || {}) as { productIds?: string[]; priceTypeId?: string };
+  if (!Array.isArray(productIds) || productIds.length === 0) {
+    return res.status(400).json({ error: 'Не выбраны позиции для печати' });
+  }
+  if (productIds.length > 500) return res.status(400).json({ error: 'Не более 500 позиций за раз' });
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds.slice(0, 500) } },
+    include: { images: { orderBy: { sortOrder: 'asc' }, take: 1 } },
+  });
+  // Вид цен: явно выбранный, иначе розничный, иначе первый фиксированный
+  let pt = priceTypeId ? await prisma.priceType.findUnique({ where: { id: priceTypeId } }) : null;
+  if (!pt) pt = await prisma.priceType.findFirst({ where: { isRetail: true } });
+  if (!pt) pt = await prisma.priceType.findFirst({ where: { kind: 'fixed' } });
+  const items = await Promise.all(products.map(async (p) => ({
+    id: p.id,
+    name: p.name,
+    article: p.article,
+    barcode: p.barcode,
+    unit: p.unit,
+    sku: p.sku,
+    price: pt ? await getProductPrice(p.id, pt.id) : null,
+    priceTypeName: pt?.name || null,
+    imageUrl: p.images[0]?.url || null,
+  })));
+  res.json({ items, priceType: pt ? { id: pt.id, name: pt.name } : null });
+});
+
+// Штрихкод для этикетки: SVG через bwip-js (без сохранения файлов)
+router.get('/labels/barcode', async (req, res) => {
+  const text = String(req.query.text || '').trim().slice(0, 64);
+  if (!text) return res.status(400).json({ error: 'Пустой штрихкод' });
+  let format = String(req.query.format || 'code128');
+  if (format === 'ean13') {
+    // EAN-13 требует 12 цифр (13-я — контрольная). Не подходит — отдаём code128
+    if (!/^\d{12}$/.test(text)) format = 'code128';
+  }
+  try {
+    const svg = await bwipToSVG({
+      bcid: format === 'ean13' ? 'ean13' : 'code128',
+      text,
+      scale: 2,
+      height: 10,
+      includetext: true,
+      textxalign: 'center',
+    });
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(svg);
+  } catch (e: any) {
+    res.status(400).json({ error: `Не удалось построить штрихкод: ${e?.message || e}` });
+  }
+});
+
+export default router;
