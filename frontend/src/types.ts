@@ -478,3 +478,38 @@ export interface CdekShipment {
   createdAt: string;
   updatedAt: string;
 }
+
+// Этикетки/ценники: блок макета шаблона (координаты в миллиметрах)
+export type LabelBlockType = 'name' | 'article' | 'barcode' | 'price' | 'text' | 'logo' | 'image';
+export interface LabelBlock {
+  id: string;
+  type: LabelBlockType;
+  x: number; y: number; w: number; h: number;
+  fontSize?: number;
+  align?: 'left' | 'center' | 'right';
+  bold?: boolean;
+  html?: string; // только для type: 'text' (WYSIWYG)
+}
+export interface LabelTemplate {
+  id: string;
+  name: string;
+  widthMm: number;
+  heightMm: number;
+  gapMm: number;
+  layout: LabelBlock[];
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+// Позиция для печати этикетки (ответ /api/labels/print-data)
+export interface LabelPrintItem {
+  id: string;
+  name: string;
+  article?: string | null;
+  barcode?: string | null;
+  unit: string;
+  sku?: string | null;
+  price: number | null;
+  priceTypeName?: string | null;
+  imageUrl?: string | null;
+}
