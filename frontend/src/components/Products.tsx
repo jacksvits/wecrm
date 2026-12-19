@@ -318,7 +318,13 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     const p = products.find(x =>
       String(x.article || '').toLowerCase() === article.toLowerCase() ||
       String(x.sku || '').toLowerCase() === article.toLowerCase());
-    if (p) { setProductModal(p); return; }
+    if (p) {
+      // Открываем карточку товара как у покупателя на витрине (просмотр: фото, цены, корзина/резерв)
+      setTab('vitrine');
+      if (p.article) { try { localStorage.setItem('wecrm_open_product', p.article); } catch { /* ignore */ } }
+      setTimeout(() => window.dispatchEvent(new CustomEvent('wecrm:open-product')), 120);
+      return;
+    }
     if (/^https?:\/\//i.test(raw)) { window.open(raw, '_blank'); return; }
     alert(`Товар с артикулом «${article}» не найден в каталоге`);
   };
