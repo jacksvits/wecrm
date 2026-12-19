@@ -119,6 +119,9 @@ labelPrintRoutes.post('/print-data', async (req, res) => {
   let pt = priceTypeId ? await prisma.priceType.findUnique({ where: { id: priceTypeId } }) : null;
   if (!pt) pt = await prisma.priceType.findFirst({ where: { isRetail: true } });
   if (!pt) pt = await prisma.priceType.findFirst({ where: { kind: 'fixed' } });
+  // Публичная ссылка на карточку товара витрины — для QR-кода на этикетке
+  const host = req.get('host') || 'welans.cc';
+  const proto = req.protocol === 'https' ? 'https' : 'https';
   const items = await Promise.all(products.map(async (p) => ({
     id: p.id,
     name: p.name,
@@ -126,6 +129,7 @@ labelPrintRoutes.post('/print-data', async (req, res) => {
     barcode: p.barcode,
     unit: p.unit,
     sku: p.sku,
+    productUrl: p.article ? `${proto}://${host}/shop?p=${encodeURIComponent(p.article)}` : null,
     price: pt ? await getProductPrice(p.id, pt.id) : null,
     priceTypeName: pt?.name || null,
     imageUrl: p.images[0]?.url || null,
@@ -134,7 +138,8 @@ labelPrintRoutes.post('/print-data', async (req, res) => {
 });
 
 labelPrintRoutes.get('/barcode', async (req, res) => {
-  const text = String(req.query.text || '').trim().slice(0, 64);
+  const isQr = req.query.format === 'qrcode';
+  const text = String(req.query.text || '').trim().slice(0, isQr ? 500 : 64);
   if (!text) return res.status(400).json({ error: 'Пустой штрихкод' });
   let format = String(req.query.format || 'code128');
   if (format === 'ean13') {
@@ -142,14 +147,16 @@ labelPrintRoutes.get('/barcode', async (req, res) => {
     if (!/^\d{12}$/.test(text)) format = 'code128';
   }
   try {
-    const svg = await bwipToSVG({
-      bcid: format === 'ean13' ? 'ean13' : 'code128',
-      text,
-      scale: 2,
-      height: 10,
-      includetext: true,
-      textxalign: 'center',
-    });
+    const svg = isQr
+      ? await bwipToSVG({ bcid: 'qrcode', text, eclevel: 'M', scale: 4 })
+      : await bwipToSVG({
+          bcid: format === 'ean13' ? 'ean13' : 'code128',
+          text,
+          scale: 2,
+          height: 10,
+          includetext: true,
+          textxalign: 'center',
+        });
     res.setHeader('Content-Type', 'image/svg+xml');
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.send(svg);
