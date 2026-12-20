@@ -75,15 +75,40 @@ jobs:
             echo "DNS mode.welans.click НЕ РАЗРЕШАЕТСЯ в публичном DNS — добавь A-запись -> 89.23.5.137 (серое облако в Cloudflare) и перезапусти этот workflow"
             exit 0
           fi
-          if [ ! -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem ]; then
+          # Диагностика: что на 80 порту и какие сертификаты уже есть
+          echo "=== listeners :80 ==="
+          s ss -tlnp | grep -E ':80\s' || true
+          echo "=== letsencrypt live ==="
+          s ls /etc/letsencrypt/live/ 2>/dev/null || true
+          echo "=== acme.sh certs ==="
+          ls ~/.acme.sh/ 2>/dev/null | grep -i welans || true
+          echo "=== ssl_certificate в существующих сайтах welans.click ==="
+          s grep -rh 'ssl_certificate ' /etc/nginx/sites-enabled/ 2>/dev/null | sort -u || true
+          # Выбор сертификата
+          CERT_DIR=""
+          if [ -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem ]; then
+            CERT_DIR=/etc/letsencrypt/live/mode.welans.click
+            echo "используем существующий certbot-сертификат mode.welans.click"
+          elif [ -f /etc/letsencrypt/live/welans.click/fullchain.pem ]; then
+            CERT_DIR=/etc/letsencrypt/live/welans.click
+            echo "используем существующий сертификат welans.click"
+          else
+            WILD=$(s bash -c 'ls -d /etc/letsencrypt/live/*welans*click* ~/.acme.sh/*welans*click* 2>/dev/null' | head -1 || true)
+            if [ -n "$WILD" ]; then echo "найден каталог сертификата: $WILD"; ls "$WILD"; fi
             s certbot certonly --webroot -w /var/www/certbot -d mode.welans.click --keep || true
+            [ -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem ] && CERT_DIR=/etc/letsencrypt/live/mode.welans.click
           fi
-          s tee /etc/nginx/sites-available/mode.welans.click >/dev/null <<'NGX'
+          if [ -z "$CERT_DIR" ]; then
+            echo "СЕРТИФИКАТ НЕ ПОЛУЧЕН — смотри диагностику выше; вероятно публичный :80 не ведёт в haproxy (HTTP-01 невозможен), нужен DNS-01"
+            exit 1
+          fi
+          # site-конфиг через временный файл (heredoc НЕ через sudo tee — иначе stdin съедается паролем)
+          cat > /tmp/mode.welans.click.ngx <<'NGX'
           server {
               listen 127.0.0.1:10443 ssl proxy_protocol;
               server_name mode.welans.click;
-              ssl_certificate     /etc/letsencrypt/live/mode.welans.click/fullchain.pem;
-              ssl_certificate_key /etc/letsencrypt/live/mode.welans.click/privkey.pem;
+              ssl_certificate     CERT_FULLCHAIN;
+              ssl_certificate_key CERT_PRIVKEY;
               client_max_body_size 1m;
               location / {
                   proxy_pass http://rutube_dl;
@@ -94,6 +119,10 @@ jobs:
               }
           }
           NGX
+          sed -i "s|CERT_FULLCHAIN|$CERT_DIR/fullchain.pem|; s|CERT_PRIVKEY|$CERT_DIR/privkey.pem|" /tmp/mode.welans.click.ngx
+          cat /tmp/mode.welans.click.ngx
+          s cp /tmp/mode.welans.click.ngx /etc/nginx/sites-available/mode.welans.click
+          rm -f /tmp/mode.welans.click.ngx
           s ln -sf /etc/nginx/sites-available/mode.welans.click /etc/nginx/sites-enabled/
           s nginx -t
           s systemctl reload nginx
