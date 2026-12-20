@@ -36,6 +36,33 @@ jobs:
           curl -s localhost:4100/api/services
           echo
           REMOTE
+      - name: Diagnose 443 routing
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" "SUDO_PASS='$SSHPASS' bash -s" <<'REMOTE'
+          set -euo pipefail
+          s() { printf '%s\n' "$SUDO_PASS" | sudo -S "$@"; }
+          HAP_CONTAINER=$(docker ps --format '{{.Names}}' | grep -i haproxy | head -1)
+          echo "=== HAProxy container: $HAP_CONTAINER ==="
+          echo "--- конфиг внутри контейнера ---"
+          docker exec "$HAP_CONTAINER" grep -n "welans.click" /usr/local/etc/haproxy/haproxy.cfg || echo "ACL ОТСУТСТВУЮТ в контейнере!"
+          echo "--- процессы haproxy ---"
+          s ss -tlnp | grep -E ':443\s' || true
+          ps aux | grep -v grep | grep haproxy || true
+          echo "--- кто отвечает на SNI mode.welans.click ---"
+          curl -vk --resolve mode.welans.click:443:127.0.0.1 https://mode.welans.click/api/health 2>&1 | grep -E "subject:|issuer:|HTTP/|error" || true
+          echo "--- сертификат, который отдаётся ---"
+          echo | openssl s_client -connect 127.0.0.1:443 -servername mode.welans.click 2>/dev/null | openssl x509 -noout -subject -issuer -ext subjectAltName 2>/dev/null || true
+          echo "--- прямо к nginx:10443 (bypass haproxy) ---"
+          curl -sk --resolve mode.welans.click:10443:127.0.0.1 https://mode.welans.click:10443/api/health || echo "nginx 10443 НЕ ОТВЕЧАЕТ"
+          echo "--- runtime: какой cfg-файл у процесса ---"
+          HAP_PID=$(s pgrep -a haproxy | head -1 || true)
+          echo "$HAP_PID"
+          s ls -l /proc/$(pgrep haproxy | head -1)/cwd 2>/dev/null || true
+          echo "=== DIAG END ==="
+          REMOTE
+
       - name: Route *.welans.click in HAProxy
         run: |
           set -euo pipefail
