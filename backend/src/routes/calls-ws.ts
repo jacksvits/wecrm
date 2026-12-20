@@ -57,7 +57,11 @@ export function setupCallsWs(server: http.Server) {
       }
       if (msg?.type === 'signal' && typeof msg.callId === 'string' && msg.data) {
         const peerId = getCallPeer(msg.callId, userId);
-        if (!peerId) return;
+        if (!peerId) {
+          console.log(`[CallsWS] signal ${msg.data?.type ?? '?'} call=${msg.callId} from=${userId} — PEER NOT FOUND`);
+          return;
+        }
+        console.log(`[CallsWS] signal ${msg.data?.type ?? '?'} call=${msg.callId} ${userId} -> ${peerId}`);
         sendCallEvent(peerId, { type: 'signal', callId: msg.callId, data: msg.data });
       }
       // Сигналинг видеоконференции: ретрансляция SDP/ICE конкретному участнику.
