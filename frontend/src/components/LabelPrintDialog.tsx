@@ -58,7 +58,7 @@ export function LabelPrintDialog({ productIds, onClose }: { productIds: string[]
 
   const doPrint = () => {
     if (!tpl || !items || items.length === 0) return;
-    const html = printDocumentHtml(tpl, items, copies, ctx);
+    const html = printDocumentHtml(tpl, items, copies, ctx, tpl.orientation ?? 'auto');
     const win = window.open('', '_blank', 'width=420,height=640');
     if (!win) { alert('Разрешите всплывающие окна для печати'); return; }
     win.document.write(html);
