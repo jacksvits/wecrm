@@ -66,3 +66,59 @@ export function playTaskSound(enabled?: boolean, customUrl?: string | null) {
 
 // Обратная совместимость: раньше все звуки шли через одну функцию
 export const playNotificationSound = playMessageSound;
+
+// ---------------------------------------------------------------------------
+// Сигналы сканера (QR/штрихкод). WebAudio-бипы — без аудио-файлов.
+// primeAudio() вызывать из клика, открывающего сканер: autoplay-политика
+// разрешает звук только после пользовательского жеста.
+let scanCtx: AudioContext | null = null;
+
+function ensureScanCtx(): AudioContext | null {
+  try {
+    if (!scanCtx) {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return null;
+      scanCtx = new AC();
+    }
+    if (scanCtx.state === 'suspended') void scanCtx.resume();
+    return scanCtx;
+  } catch {
+    return null;
+  }
+}
+
+/** Создать/разбудить аудио-контекст — из обработчика клика «Сканер» */
+export function primeAudio(): void {
+  ensureScanCtx();
+}
+
+function tone(ac: AudioContext, freq: number, start: number, dur: number, vol = 0.18, type: OscillatorType = 'sine') {
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(vol, start + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  osc.connect(gain).connect(ac.destination);
+  osc.start(start);
+  osc.stop(start + dur + 0.05);
+}
+
+/** Успешное сканирование: короткий восходящий «бип» */
+export function playScanSuccess(): void {
+  const ac = ensureScanCtx();
+  if (!ac) return;
+  const t = ac.currentTime;
+  tone(ac, 1568, t, 0.12);
+  tone(ac, 2093, t + 0.07, 0.14);
+}
+
+/** Ошибка / товар не найден: низкий двойной сигнал */
+export function playScanError(): void {
+  const ac = ensureScanCtx();
+  if (!ac) return;
+  const t = ac.currentTime;
+  tone(ac, 392, t, 0.16, 0.2, 'square');
+  tone(ac, 311, t + 0.16, 0.22, 0.2, 'square');
+}
