@@ -9,6 +9,7 @@ import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSelle
 import { useBrandProductDefaultImage } from '../lib/branding';
 import { LabelPrintDialog } from './LabelPrintDialog';
 import { QrScanner } from './QrScanner';
+import { primeAudio } from '../lib/sound';
 import OzonOrdersPanel from './OzonOrdersPanel';
 
 const quillModules = {
@@ -863,7 +864,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: 18 }}>Каталог</h2>
         {(user as any)?.stockAccess && (
-          <button onClick={() => setScannerOpen(true)} title="Сканер товаров"
+          <button onClick={() => { primeAudio(); setScannerOpen(true); }} title="Сканер товаров"
             style={{ position: 'relative', marginLeft: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer' }}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
