@@ -187,7 +187,7 @@ jobs:
           s systemctl reload nginx
           curl -fsSk --resolve mode.welans.click:443:127.0.0.1 https://mode.welans.click/api/health
           echo
-          curl -fsSk --resolve mode.welans.click:443:127.0.0.1 https://mode.welans.click/save_video | head -c 200
+          curl -fsSk --resolve mode.welans.click:443:127.0.0.1 https://mode.welans.click/save_video -o /tmp/page.html && echo "history-block: $(grep -c 'История скачиваний' /tmp/page.html)" && echo "api-history: $(grep -c '/api/history' /tmp/page.html)" && grep -o 'value=\"[0-9a-f]\\{48\\}\"' /tmp/page.html | head -1 && grep -o 'setInterval(loadHist,10000)' /tmp/page.html
           echo
           echo "=== DEPLOY RUTUBE-DL OK ==="
           REMOTE
