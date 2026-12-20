@@ -15,7 +15,7 @@ import { promisify } from 'util';
 const execFileAsync = promisify(execFile);
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
-import { getSharedTelegramClient, registerSharedTelegramClient, disconnectSharedTelegramClient } from '../lib/telegram-listener.js';
+import { getSharedTelegramClient, registerSharedTelegramClient, disconnectSharedTelegramClient, getLiveUserStatus } from '../lib/telegram-listener.js';
 
 const router = Router();
 
@@ -258,11 +258,26 @@ router.get('/dialogs', authMiddleware, roleGate, async (req: AuthRequest, res) =
         date: toTs(last.date),
         readOutboxMaxId: d.readOutboxMaxId ?? 0,
         photoUrl: entity.photo ? `/api/telegram-client/dialog-photo/${d.id?.toString()}` : null,
+        status: getLiveUserStatus(String(req.user!.id), d.id?.toString() || '') || statusOf(entity),
       });
     }
     res.json(items);
   } catch (err: any) { handleErr(res, err); }
 });
+
+/** Статус пользователя Telegram из entity диалога (online / lastSeen / приблизительный) */
+function statusOf(entity: any): any {
+  const s = entity?.status;
+  if (!s) return null;
+  switch (s.className) {
+    case 'UserStatusOnline': return { online: true, until: toTs(s.expires) };
+    case 'UserStatusOffline': return { online: false, lastSeen: toTs(s.was) };
+    case 'UserStatusRecently': return { online: false, approx: 'recently' };
+    case 'UserStatusLastWeek': return { online: false, approx: 'week' };
+    case 'UserStatusLastMonth': return { online: false, approx: 'month' };
+    default: return null;
+  }
+}
 
 function toTs(v: any): number | null {
   if (!v) return null;
