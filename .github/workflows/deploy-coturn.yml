@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           s() { printf '%s\n' "$SUDO_PASS" | sudo -S "$@"; }
           mkdir -p /home/crm/coturn
-          echo "IyBjb3R1cm4g0LTQu9GPIFdlTEFOUyBDUk0gKNCy0LjQtNC10L7Qt9Cy0L7QvdC60LgpCmxpc3RlbmluZy1wb3J0PTM0NzgKdGxzLWxpc3RlbmluZy1wb3J0PTUzNDkKcmVhbG09d2VsYW5zLmNjCnNlcnZlci1uYW1lPXR1cm4ud2VsYW5zLmNjCmx0LWNyZWQtbWVjaAp1c2VyPXR1cm51c2VyOjE1YzExYzc3YjI2Y2FmNzI3YWQ2ODRkMTI3MDUzMWQ2CmZpbmdlcnByaW50CmxvZy1maWxlPXN0ZG91dAptaW4tcG9ydD00OTE1MgptYXgtcG9ydD02NTUzNQpuby1tdWx0aWNhc3QtcGVlcnMK" | base64 -d > /home/crm/coturn/turnserver.conf
+          echo "IyBjb3R1cm4g0LTQu9GPIFdlTEFOUyBDUk0gKNCy0LjQtNC10L7Qt9Cy0L7QvdC60LgpCmxpc3RlbmluZy1wb3J0PTM0NzgKdGxzLWxpc3RlbmluZy1wb3J0PTUzNDkKcmVhbG09d2VsYW5zLmNjCnNlcnZlci1uYW1lPXR1cm4ud2VsYW5zLmNjCmxpc3RlbmluZy1pcD0wLjAuMC4wCmV4dGVybmFsLWlwPTg5LjIzLjUuMTM3Cmx0LWNyZWQtbWVjaAp1c2VyPXR1cm51c2VyOjE1YzExYzc3YjI2Y2FmNzI3YWQ2ODRkMTI3MDUzMWQ2CmZpbmdlcnByaW50CmxvZy1maWxlPXN0ZG91dAptaW4tcG9ydD00OTE1MgptYXgtcG9ydD02NTUzNQpuby1tdWx0aWNhc3QtcGVlcnMK" | base64 -d > /home/crm/coturn/turnserver.conf
           chmod 600 /home/crm/coturn/turnserver.conf
           # файрвол
           if s ufw status | grep -q "Status: active"; then
