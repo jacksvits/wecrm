@@ -1,0 +1,35 @@
+name: Calls debug logs
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Collect calls-related logs
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" "SUDO_PASS='$SSHPASS' bash -s" <<'REMOTE'
+          set -euo pipefail
+          s() { printf '%s\n' "$SUDO_PASS" | sudo -S "$@"; }
+          CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'backend' | grep -v staging | head -1)
+          echo "container: $CONTAINER"
+          echo "=== [CallsWS] подключения за 3 часа ==="
+          docker logs "$CONTAINER" --since 3h 2>&1 | grep -c "CallsWS. Client connected" || echo 0
+          echo "=== [CallsWS] ошибки ==="
+          docker logs "$CONTAINER" --since 3h 2>&1 | grep -iE "callsws|calls ws" | grep -viE "connected" | tail -10
+          echo "=== [Calls] REST: создания/ошибки за 3 часа ==="
+          docker logs "$CONTAINER" --since 3h 2>&1 | grep -E "\[Calls\]|POST /api/calls|/api/calls" | tail -15
+          echo "=== push/ws доставка incoming call ==="
+          docker logs "$CONTAINER" --since 3h 2>&1 | grep -iE "incoming|ringing|call_" | tail -10
+          echo "=== nginx access: /api/calls за сегодня ==="
+          s grep -h "api/calls" /var/log/nginx/access.log 2>/dev/null | tail -10 || echo "(нет access.log или пусто)"
+          echo "=== LOGS END ==="
+          REMOTE
