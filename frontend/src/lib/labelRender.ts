@@ -74,14 +74,23 @@ export function labelHtml(tpl: LabelTemplate, item: LabelPrintItem, ctx: LabelRe
   return `<div class="label" style="position:relative;width:${tpl.widthMm}mm;height:${tpl.heightMm}mm;overflow:hidden;background:#fff;">${blocks}</div>`;
 }
 
+/** Ориентация листа при печати: auto — как в шаблоне, иначе бо́льшая сторона по нужной оси */
+export type LabelOrientation = 'auto' | 'landscape' | 'portrait';
+
 /** Полный HTML-документ для печати: каждая этикетка — отдельная страница */
-export function printDocumentHtml(tpl: LabelTemplate, items: LabelPrintItem[], copies: number, ctx: LabelRenderCtx): string {
+export function printDocumentHtml(tpl: LabelTemplate, items: LabelPrintItem[], copies: number, ctx: LabelRenderCtx, orientation: LabelOrientation = 'auto'): string {
   const pages: string[] = [];
   for (const item of items) {
     for (let c = 0; c < copies; c++) pages.push(labelHtml(tpl, item, ctx));
   }
+  // при выбранной ориентации бо́льшая сторона этикетки идёт по нужной оси листа,
+  // чтобы диалог печати браузера сразу предлагал альбомную/книжную ориентацию
+  const w = Number(tpl.widthMm) || 0;
+  const h = Number(tpl.heightMm) || 0;
+  const pw = orientation === 'landscape' ? Math.max(w, h) : orientation === 'portrait' ? Math.min(w, h) : w;
+  const ph = orientation === 'landscape' ? Math.min(w, h) : orientation === 'portrait' ? Math.max(w, h) : h;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Этикетки</title><style>
-@page { size: ${tpl.widthMm}mm ${tpl.heightMm}mm; margin: 0; }
+@page { size: ${pw}mm ${ph}mm; margin: 0; }
 html,body { margin:0; padding:0; }
 .label { page-break-after: always; }
 .label:last-child { page-break-after: auto; }
