@@ -135,6 +135,7 @@ jobs:
           s test -f "$FULL" && s test -f "$PRIV"
           # site-конфиг через временный файл (heredoc НЕ через sudo tee — иначе stdin съедается паролем)
           cat > /tmp/mode.welans.click.ngx <<'NGX'
+          upstream rutube_dl { server 127.0.0.1:4100; }
           server {
               listen 127.0.0.1:10443 ssl proxy_protocol;
               server_name mode.welans.click;
