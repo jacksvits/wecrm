@@ -52,6 +52,7 @@ const ALL_WIDGETS: WidgetDef[] = [
   { id: "widget-deals", size: "medium", label: "Активные сделки", tab: "Основное" },
   { id: "widget-history", size: "medium", label: "История", tab: "Основное" },
   { id: "widget-push-status", size: "medium", label: "Push-уведомления пользователей", tab: "Основное" },
+  { id: "widget-weagent-devices", size: "medium", label: "Устройства WeAgent", tab: "Основное" },
   // === Вкладка: Рекламная статистика ===
   { id: "ad-social", size: "medium", label: "Подписчики и охват", tab: "Рекламная статистика" },
   { id: "ad-expenses", size: "medium", label: "Расходы на рекламу и трафик сайта", tab: "Рекламная статистика" },
@@ -325,6 +326,8 @@ export function Director() {
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [pushStatusUsers, setPushStatusUsers] = useState<any[]>([]);
+  // Устройства клиентов, подключённые через WeAgent (виджет директора)
+  const [weagentDevices, setWeagentDevices] = useState<any[]>([]);
   const [billingSubs, setBillingSubs] = useState<any[]>([]);
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
   const [editSubForm, setEditSubForm] = useState<{ price: string; period: string; status: string; comment: string }>({ price: '', period: 'month', status: 'new', comment: '' });
@@ -390,6 +393,14 @@ export function Director() {
     return () => clearInterval(interval);
   }, []);
 
+  // Виджет «Устройства WeAgent»: фоновое обновление списка устройств
+  useEffect(() => {
+    const interval = setInterval(() => {
+      api.get("/api/client-devices").then((d: any) => setWeagentDevices(Array.isArray(d) ? d : [])).catch(() => {});
+    }, 60000);
+    return () => clearInterval(interval);
+  }, []);
+
   // Автоматическое обновление данных Псковлайн после ежедневного парсера в 10:00
   useEffect(() => {
     let dailyTimeout: number | undefined;
@@ -409,12 +420,13 @@ export function Director() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [s, a, t, d, psu] = await Promise.all([
+      const [s, a, t, d, psu, cd] = await Promise.all([
         api.dashboard.stats(),
         api.dashboard.activities(),
         api.tasks.list("status=open&status=in_progress&sort=dueDate:asc"),
         api.deals.list("stage=lead&stage=negotiation&stage=proposal"),
         api.get("/api/users/push-status").catch(() => null),
+        api.get("/api/client-devices").catch(() => null),
       ]);
       setStats(s);
       setActivities(a.slice(0, 10));
@@ -424,6 +436,7 @@ export function Director() {
       );
       setActiveDeals(d.slice(0, 5));
       setPushStatusUsers(psu || []);
+      setWeagentDevices(Array.isArray(cd) ? cd : []);
       api.get("/api/subscriptions/billing").then((b: any) => setBillingSubs(Array.isArray(b) ? b : [])).catch(() => {});
       api.emailFilters.logs().then((l) => setEmailFilterLogs(l || [])).catch(() => {});
       api.beget.account().then(setBegetAccount).catch(() => {});
@@ -776,6 +789,52 @@ export function Director() {
             </div>
           </>
         );
+      case "widget-weagent-devices": {
+        const sortedDevices = [...weagentDevices].sort((a, b) => Number(b.isOnline) - Number(a.isOnline));
+        const onlineCount = weagentDevices.filter((d) => d.isOnline).length;
+        return (
+          <>
+            <div style={{ fontSize: 15, fontWeight: 500, marginBottom: 12 }}>
+              Устройства WeAgent ({weagentDevices.length}){weagentDevices.length > 0 && (
+                <span style={{ fontSize: 12, fontWeight: 400, color: "var(--text-muted)", marginLeft: 8 }}>{onlineCount} онлайн</span>
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflow: "auto" }}>
+              {sortedDevices.length === 0 ? (
+                <div style={{ color: "var(--text-muted)", fontSize: 13 }}>Нет подключённых устройств</div>
+              ) : (
+                sortedDevices.map((d) => (
+                  <div
+                    key={d.id}
+                    style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", borderRadius: 10, background: "var(--bg-input)" }}
+                  >
+                    <div style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--bg-hover)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "var(--text-muted)" }}>
+                      <i className="fa-solid fa-desktop" />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 500 }}>{d.hostname}</div>
+                      <div style={{ fontSize: 11, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {[d.contact?.name, d.username, d.osCaption].filter(Boolean).join(" · ")}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                      <div style={{ width: 8, height: 8, borderRadius: "50%", background: d.isOnline ? "#10b981" : "#ef4444" }} />
+                      <span style={{ fontSize: 12, color: d.isOnline ? "#10b981" : "#ef4444" }}>
+                        {d.isOnline ? "Вкл" : "Выкл"}
+                      </span>
+                      {!d.isOnline && d.lastSeenAt && (
+                        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                          {new Date(d.lastSeenAt).toLocaleString("ru-RU")}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        );
+      }
       case "widget-push-status":
         return (
           <>
