@@ -15,6 +15,9 @@ type LabelBlock = {
 
 const BLOCK_TYPES = new Set(['name', 'article', 'barcode', 'price', 'text', 'logo', 'image', 'qrcode']);
 
+// Допустимые значения ориентации листа при печати
+const ORIENTATIONS = new Set(['auto', 'landscape', 'portrait']);
+
 // Нормализация и валидация макета: обрезаем размеры, отсекаем лишние поля
 function normalizeLayout(input: unknown): LabelBlock[] {
   if (!Array.isArray(input)) return [];
@@ -52,13 +55,15 @@ labelTemplateRoutes.get('/', async (_req, res) => {
 });
 
 labelTemplateRoutes.post('/', async (req, res) => {
-  const { name, widthMm, heightMm, gapMm, layout, isDefault } = req.body || {};
+  const { name, widthMm, heightMm, gapMm, orientation, layout, isDefault } = req.body || {};
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'Укажите название шаблона' });
   const data = {
     name: String(name).trim().slice(0, 120),
     widthMm: Number(widthMm) > 0 ? Number(widthMm) : 58,
     heightMm: Number(heightMm) > 0 ? Number(heightMm) : 40,
     gapMm: Number(gapMm) >= 0 ? Number(gapMm) : 2,
+    // ориентация листа при печати: auto | landscape | portrait
+    orientation: ORIENTATIONS.has(orientation) ? orientation : 'auto',
     layout: normalizeLayout(layout),
     isDefault: isDefault === true,
   };
@@ -71,8 +76,9 @@ labelTemplateRoutes.put('/:id', async (req, res) => {
   const { id } = req.params;
   const exist = await prisma.labelTemplate.findUnique({ where: { id } });
   if (!exist) return res.status(404).json({ error: 'Шаблон не найден' });
-  const { name, widthMm, heightMm, gapMm, layout, isDefault } = req.body || {};
+  const { name, widthMm, heightMm, gapMm, orientation, layout, isDefault } = req.body || {};
   const data: Record<string, unknown> = {};
+  if (orientation !== undefined && ORIENTATIONS.has(orientation)) data.orientation = orientation;
   if (name !== undefined) {
     if (!String(name).trim()) return res.status(400).json({ error: 'Укажите название шаблона' });
     data.name = String(name).trim().slice(0, 120);
