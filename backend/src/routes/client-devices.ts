@@ -28,7 +28,15 @@ function withOnline(d: any) {
 router.get('/', async (req: AuthRequest, res) => {
   try {
     const contactId = req.query.contactId as string | undefined;
-    if (!contactId) return res.status(400).json({ error: 'Необходим contactId' });
+    // Без contactId — сводный список всех устройств для виджета директора (только manager/admin)
+    if (!contactId) {
+      if (!isManagerOrAdmin(req)) return res.status(403).json({ error: 'Недостаточно прав' });
+      const devices = await (prisma as any).clientDevice.findMany({
+        orderBy: { lastSeenAt: 'desc' },
+        include: { contact: { select: { id: true, name: true } } },
+      });
+      return res.json(devices.map(withOnline));
+    }
 
     // Для организации показываем устройства всех её сотрудников
     const contact = await (prisma as any).contact.findUnique({
