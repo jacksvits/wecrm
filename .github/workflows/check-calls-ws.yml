@@ -1,0 +1,42 @@
+name: Check calls WS
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Probe /api/calls/ws through the whole front chain
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          H1='Connection: Upgrade'; H2='Upgrade: websocket'
+          H3='Sec-WebSocket-Version: 13'; H4='Sec-WebSocket-Key: x3JJHMbDL1EzLkh9GBhXDw=='
+          for url in "https://welans.cc/api/calls/ws" "https://crm.welans.cc/api/calls/ws" "https://crm.welans.org/api/calls/ws"; do
+            echo "--- $url (ожидаем 401 без токена, НЕ 404/426/502/000) ---"
+            curl -sk -o /dev/null -w "HTTP %{http_code}\n" -H "$H1" -H "$H2" -H "$H3" -H "$H4" --max-time 15 "$url" || echo "CURL_ERR $?"
+          done
+          echo "=== напрямую в backend-контейнер (bypass nginx) ==="
+          for port in 3000 4000; do
+            echo "--- localhost:$port ---"
+            curl -s -o /dev/null -w "HTTP %{http_code}\n" -H "$H1" -H "$H2" -H "$H3" -H "$H4" --max-time 10 "http://127.0.0.1:$port/api/calls/ws" || echo "CURL_ERR $?"
+          done
+          echo "=== контейнеры бэкенда ==="
+          docker ps --format '{{.Names}}\t{{.Status}}\t{{.Ports}}' | grep -i backend
+          echo "=== логи: Calls WS mounted / upgrade ==="
+          for c in $(docker ps --format '{{.Names}}' | grep -E 'backend' | head -2); do
+            echo "--- $c ---"
+            docker logs "$c" --since 24h 2>&1 | grep -iE "calls ws|mounted|upgrade" | tail -5 || true
+          done
+          echo "=== nginx error.log по websocket ==="
+          sudo tail -30 /var/log/nginx/error.log 2>/dev/null | grep -iE "upgrade|websocket|426|400" | tail -8 || echo "(нет записей)"
+          echo "=== CHECK END ==="
+          REMOTE
