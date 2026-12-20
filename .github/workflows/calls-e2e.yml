@@ -16,8 +16,6 @@ jobs:
         run: |
           set -euo pipefail
           SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
-          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
-          set -euo pipefail
           cat > /tmp/calls-e2e.cjs <<'SCRIPT'
           const jwt = require('jsonwebtoken');
           const WebSocket = require('ws');
@@ -59,7 +57,10 @@ jobs:
           })().catch(e => { console.log('FATAL', e.message); process.exit(1); });
           setTimeout(() => { console.log('TIMEOUT'); process.exit(3); }, 20000);
           SCRIPT
-          CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'backend' | grep -v staging | head -1)
+          sshpass -e scp "${SSH_OPTS[@]}" /tmp/calls-e2e.cjs "$SSH_USER@$SSH_HOST:/tmp/calls-e2e.cjs"
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          CONTAINER=$(docker ps --format '{{.Names}} {{.Status}}' | grep -E 'backend' | grep -v staging | head -1 | awk '{print $1}')
           echo "container: $CONTAINER"
           docker cp /tmp/calls-e2e.cjs "$CONTAINER":/app/calls-e2e.cjs
           docker exec -w /app "$CONTAINER" node calls-e2e.cjs || echo "TEST_EXIT=$?"
