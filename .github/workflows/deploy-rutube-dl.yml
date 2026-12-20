@@ -69,8 +69,10 @@ jobs:
           set -euo pipefail
           s() { printf '%s\n' "$SUDO_PASS" | sudo -S "$@"; }
           echo 'upstream rutube_dl { server 127.0.0.1:4100; }' | s tee /etc/nginx/conf.d/rutube-dl-upstream.conf >/dev/null
-          if ! getent hosts mode.welans.click >/dev/null; then
-            echo "DNS mode.welans.click НЕ РАЗРЕШАЕТСЯ — добавь A-запись -> 89.23.5.137 (серое облако в Cloudflare) и перезапусти этот workflow"
+          DNS_ANS=$(curl -sf -m 10 -H 'accept: application/dns-json' 'https://1.1.1.1/dns-query?name=mode.welans.click&type=A' || true)
+          echo "public DNS: $DNS_ANS"
+          if ! printf '%s' "$DNS_ANS" | grep -q '89.23.5.137'; then
+            echo "DNS mode.welans.click НЕ РАЗРЕШАЕТСЯ в публичном DNS — добавь A-запись -> 89.23.5.137 (серое облако в Cloudflare) и перезапусти этот workflow"
             exit 0
           fi
           if [ ! -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem ]; then
