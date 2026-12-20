@@ -13,6 +13,7 @@ jobs:
       SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
       SSH_USER: ${{ secrets.WECRM_SSH_USER }}
       SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+      FRP_TOKEN: ${{ secrets.FRP_TOKEN }}
     steps:
       - name: Install frpc on production via Docker
         run: |
