@@ -11,6 +11,37 @@ const clients = new Map<string, any>();
 const inflight = new Map<string, Promise<any>>();
 const pushAttached = new WeakSet<object>();
 
+/** Живой кэш статусов «в сети» собеседников (UpdateUserStatus), актуален 10 минут */
+const userStatusCache = new Map<string, Map<string, { online: boolean; until: number | null; lastSeen: number | null; approx?: string; at: number }>>();
+
+function toTsLocal(v: any): number | null {
+  if (!v) return null;
+  if (v instanceof Date) return Math.floor(v.getTime() / 1000);
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n > 1e12 ? Math.floor(n / 1000) : n;
+}
+
+function statusFromUpdate(s: any) {
+  switch (s?.className) {
+    case 'UserStatusOnline': return { online: true, until: toTsLocal(s.expires), lastSeen: null };
+    case 'UserStatusOffline': return { online: false, until: null, lastSeen: toTsLocal(s.was) };
+    case 'UserStatusRecently': return { online: false, until: null, lastSeen: null, approx: 'recently' };
+    case 'UserStatusLastWeek': return { online: false, until: null, lastSeen: null, approx: 'week' };
+    case 'UserStatusLastMonth': return { online: false, until: null, lastSeen: null, approx: 'month' };
+    default: return null;
+  }
+}
+
+/** Статус из живого кэша; null если нет данных или кэш устарел */
+export function getLiveUserStatus(userId: string, entityId: string) {
+  const e = userStatusCache.get(userId)?.get(entityId);
+  if (!e || Date.now() - e.at > 10 * 60_000) return null;
+  const { at, ...rest } = e;
+  return rest;
+}
+
+
 async function loadGram(): Promise<any> {
   const mod = await import('teleproto');
   const sess = await import('teleproto/sessions');
@@ -35,7 +66,17 @@ function attachPushHandler(client: any, userId: string) {
   client.addEventHandler(async (event: any) => {
     try {
       const upd = event?.update || event;
-      if (!upd || upd.className !== 'UpdateNewMessage') return;
+      if (!upd) return;
+      if (upd.className === 'UpdateUserStatus') {
+        const st = statusFromUpdate(upd.status);
+        const uid = upd.userId?.toString?.() || upd.userId?.value?.toString?.();
+        if (!st || !uid) return;
+        let cacheMap = userStatusCache.get(userId);
+        if (!cacheMap) { cacheMap = new Map(); userStatusCache.set(userId, cacheMap); }
+        cacheMap.set(uid, { ...st, at: Date.now() });
+        return;
+      }
+      if (upd.className !== 'UpdateNewMessage') return;
       const m = upd.message;
       if (!m || m.out || m.service) return;
       let name = 'Telegram';
