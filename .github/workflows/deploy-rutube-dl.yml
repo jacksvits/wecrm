@@ -101,12 +101,32 @@ jobs:
           CERT_DIR=$(grep '^PICK=' /tmp/certdiag.txt | cut -d= -f2- | head -1 || true)
           rm -f /tmp/certpick.sh /tmp/certdiag.txt
           if [ -z "$CERT_DIR" ]; then
-            echo "готового wildcard нет — пробуем certbot webroot"
+            echo "готового wildcard нет — выпускаем через HTTP-01 с временным self-signed"
+            # временный блок: отдаём ACME-челлендж из webroot, остальное 404
+            s mkdir -p /etc/nginx/ssl
+            if ! s test -f /etc/nginx/ssl/mode-selfsigned.crt; then
+              s openssl req -x509 -nodes -newkey rsa:2048 -days 7 -subj "/CN=mode.welans.click" -keyout /etc/nginx/ssl/mode-selfsigned.key -out /etc/nginx/ssl/mode-selfsigned.crt
+            fi
+            cat > /tmp/mode.acme.ngx <<'NGX'
+          server {
+              listen 127.0.0.1:10443 ssl proxy_protocol;
+              server_name mode.welans.click;
+              ssl_certificate     /etc/nginx/ssl/mode-selfsigned.crt;
+              ssl_certificate_key /etc/nginx/ssl/mode-selfsigned.key;
+              location /.well-known/acme-challenge/ { root /var/www/certbot; }
+              location / { return 404; }
+          }
+          NGX
+            s cp /tmp/mode.acme.ngx /etc/nginx/sites-available/mode.welans.click
+            rm -f /tmp/mode.acme.ngx
+            s ln -sf /etc/nginx/sites-available/mode.welans.click /etc/nginx/sites-enabled/
+            s nginx -t
+            s systemctl reload nginx
             s certbot certonly --webroot -w /var/www/certbot -d mode.welans.click --keep || true
             s test -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem && CERT_DIR=/etc/letsencrypt/live/mode.welans.click || true
           fi
           if [ -z "$CERT_DIR" ]; then
-            echo "СЕРТИФИКАТ НЕ ПОЛУЧЕН: HTTP-01 недоступен (публичный :80 не ведёт в haproxy). Варианты: (а) DNS-01 wildcard (нужен API-токен DNS), (б) проброс внешнего :80 на 192.168.8.145:80"
+            echo "СЕРТИФИКАТ НЕ ПОЛУЧЕН — смотри лог certbot выше"
             exit 1
           fi
           echo "CERT_DIR=$CERT_DIR"
