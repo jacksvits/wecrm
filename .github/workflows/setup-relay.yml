@@ -1,0 +1,53 @@
+# Установка/обновление frpc-релея с прод-сервера на VPS (Fornex NL).
+# Секрет FRP_TOKEN — токен frps на VPS; значение НЕ хранится в репозитории.
+name: Setup Relay
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup-frpc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Install frpc on production via Docker
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass openssh-client
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          mkdir -p /home/crm/frp
+          cat > /home/crm/frp/frpc.toml <<EOF
+          serverAddr = "217.177.73.225"
+          serverPort = 7000
+          auth.method = "token"
+          auth.token = "$FRP_TOKEN"
+
+          [[proxies]]
+          name = "ssh"
+          type = "tcp"
+          localIP = "127.0.0.1"
+          localPort = 22
+          remotePort = 45391
+
+          [[proxies]]
+          name = "web"
+          type = "tcp"
+          localIP = "127.0.0.1"
+          localPort = 443
+          remotePort = 7443
+          EOF
+          chmod 600 /home/crm/frp/frpc.toml
+          docker rm -f frpc >/dev/null 2>&1 || true
+          docker run -d --name frpc --net=host --restart=always             -v /home/crm/frp/frpc.toml:/etc/frp/frpc.toml:ro             snowdreamtech/frpc:latest
+          sleep 8
+          docker ps --filter name=frpc --format '{{.Names}} {{.Status}}'
+          docker logs frpc 2>&1 | grep -E 'start proxy success|login to server success|error' | tail -5
+          echo '=== frpc install done ==='
+          REMOTE
