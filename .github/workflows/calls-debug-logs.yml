@@ -21,18 +21,16 @@ jobs:
           s() { printf '%s\n' "$SUDO_PASS" | sudo -S "$@"; }
           CONTAINER=$(docker ps --format '{{.Names}}' | grep -E 'backend' | grep -v staging | head -1)
           echo "container: $CONTAINER"
-          echo "=== [CallsWS] подключения за 3 часа ==="
-          docker logs "$CONTAINER" --since 3h 2>&1 | grep -c "CallsWS. Client connected" || echo 0
-          echo "=== [CallsWS] ошибки ==="
-          docker logs "$CONTAINER" --since 3h 2>&1 | grep -iE "callsws|calls ws" | grep -viE "connected" | tail -10 || true
-          echo "=== [Calls] REST: создания/ошибки за 3 часа ==="
-          docker logs "$CONTAINER" --since 3h 2>&1 | grep -E "\[Calls\]|POST /api/calls|/api/calls" | tail -15 || true
-          echo "=== push/ws доставка incoming call ==="
-          docker logs "$CONTAINER" --since 3h 2>&1 | grep -iE "incoming|ringing|call_" | tail -10 || true
-          echo "=== nginx access: /api/calls за сегодня ==="
-          (s grep -h "api/calls" /var/log/nginx/access.log 2>/dev/null | tail -10) || echo "(нет access.log или пусто)"
           echo "=== код в контейнере содержит логирование? ==="
-docker exec "$CONTAINER" grep -c "Calls. created" /app/src/routes/calls.ts 2>/dev/null || echo "calls.ts БЕЗ логирования (образ старый!)"
-docker exec "$CONTAINER" grep -c "PEER NOT FOUND" /app/src/routes/calls-ws.ts 2>/dev/null || echo "calls-ws.ts БЕЗ логирования (образ старый!)"
-echo "=== LOGS END ==="
+          docker exec "$CONTAINER" grep -c "Calls. created" /app/src/routes/calls.ts || echo "calls.ts БЕЗ логирования"
+          docker exec "$CONTAINER" grep -c "PEER NOT FOUND" /app/src/routes/calls-ws.ts || echo "calls-ws.ts БЕЗ логирования"
+          echo "=== [CallsWS] signal-ретрансляции за 40 мин ==="
+          docker logs "$CONTAINER" --since 40m 2>&1 | grep "CallsWS. signal" || echo "(нет сигналов за 40 мин)"
+          echo "=== [Calls] created/accept за 40 мин ==="
+          docker logs "$CONTAINER" --since 40m 2>&1 | grep -E "\[Calls\]" || echo "(нет [Calls] событий)"
+          echo "=== [CallsWS] connect/disconnect за 40 мин ==="
+          docker logs "$CONTAINER" --since 40m 2>&1 | grep "CallsWS. Client" || echo "(нет подключений)"
+          echo "=== nginx access: /api/calls ==="
+          (s grep -h "api/calls" /var/log/nginx/access.log 2>/dev/null | tail -8) || echo "(нет access.log)"
+          echo "=== LOGS END ==="
           REMOTE
