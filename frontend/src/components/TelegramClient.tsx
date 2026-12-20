@@ -42,7 +42,7 @@ async function api(path: string, options?: RequestInit) {
 }
 
 interface TgUser { phone: string; firstName: string; lastName: string; username: string; }
-interface Dialog { id: string; name: string; username: string | null; unread: number; lastMessage: string; date: number | null; photoUrl: string | null; readOutboxMaxId: number; }
+interface Dialog { id: string; name: string; username: string | null; unread: number; lastMessage: string; date: number | null; photoUrl: string | null; readOutboxMaxId: number; status?: { online: boolean; until?: number | null; lastSeen?: number | null; approx?: string } | null; }
 interface TgMessage { id: number; text: string; out: boolean; date: number | null; mediaType: string | null; mediaUrl: string | null; fileName?: string | null; fileSize?: number | null; mime?: string | null; }
 
 const formatTime = (ts?: number | null) => {
@@ -347,8 +347,16 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
               style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', cursor: 'pointer', background: active?.id === d.id ? 'var(--bg-hover)' : 'transparent', borderBottom: '1px solid var(--border-color)' }}>
               <Avatar name={d.name} photoUrl={d.photoUrl} />
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                  <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                    {!!d.status?.online && <span title="В сети" style={{ width: 8, height: 8, borderRadius: '50%', background: '#4caf50', flexShrink: 0 }} />}
+                    <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
+                    {!!d.status && !d.status.online && !!(d.status.lastSeen || d.status.approx) && (
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>
+                        {d.status.lastSeen ? `был(а) ${formatTime(d.status.lastSeen)}` : d.status.approx === 'week' ? 'на неделе' : d.status.approx === 'month' ? 'на месяце' : 'недавно'}
+                      </div>
+                    )}
+                  </div>
                   <div style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>{formatTime(d.date)}</div>
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.lastMessage}</div>
