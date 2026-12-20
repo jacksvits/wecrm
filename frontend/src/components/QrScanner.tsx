@@ -5,6 +5,7 @@
 // Распознавание в браузере через jsqr; после каждого скана — пауза 1,5 с против двойного считывания.
 import React, { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
+import { playScanSuccess, playScanError } from '../lib/sound';
 
 export interface ScannedItem { product: any; qty: number; }
 
@@ -41,6 +42,7 @@ export function QrScanner({
     if (mode === 'single') {
       doneRef.current = true;
       try { navigator.vibrate && navigator.vibrate(120); } catch { /* ignore */ }
+      playScanSuccess();
       onSingle(findProduct(raw), raw);
       return;
     }
@@ -48,11 +50,12 @@ export function QrScanner({
     const p = findProduct(raw);
     if (!p) {
       if (/^https?:\/\//i.test(raw)) { window.open(raw, '_blank'); cooldownRef.current = now; }
-      else notify('Товар не найден');
+      else { notify('Товар не найден'); playScanError(); }
       return;
     }
     cooldownRef.current = now;
     try { navigator.vibrate && navigator.vibrate(60); } catch { /* ignore */ }
+    playScanSuccess();
     setItems(prev => {
       const ex = prev.find(i => i.product.id === p.id);
       return ex
