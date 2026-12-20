@@ -6,7 +6,7 @@ import ReactQuill from './LazyQuill';
 import { api } from '../api/client';
 import { LabelTemplate, LabelBlock, LabelBlockType, LabelPrintItem } from '../types';
 import { getBranding } from '../lib/branding';
-import { labelHtml, LabelRenderCtx } from '../lib/labelRender';
+import { labelHtml, printDocumentHtml, LabelRenderCtx } from '../lib/labelRender';
 
 const btnGhost: React.CSSProperties = { padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 13 };
 const btnPrimary: React.CSSProperties = { padding: '8px 16px', borderRadius: 12, border: 'none', background: '#1a1a1a', color: '#fff', fontSize: 14, fontWeight: 500, cursor: 'pointer' };
@@ -151,6 +151,18 @@ export function LabelTemplates() {
     patchDraft({ layout: draft.layout.filter(b => b.id !== id) });
   };
 
+  // Тестовая печать: один образец из предпросмотра с выбранной ориентацией
+  const testPrint = () => {
+    if (!draft) return;
+    const html = printDocumentHtml(draft, [SAMPLE], 1, ctx, draft.orientation ?? 'auto');
+    const win = window.open('', '_blank', 'width=640,height=800');
+    if (!win) { alert('Разрешите всплывающие окна для тестовой печати'); return; }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    win.onload = () => { win.focus(); win.print(); };
+  };
+
   const ctx: LabelRenderCtx = useMemo(() => ({
     barcodes: { [SAMPLE.barcode!]: barcodeSvg, [`qr:${SAMPLE.productUrl}`]: qrSvg },
     logoUrl: getBranding().logoUrl,
@@ -204,11 +216,21 @@ export function LabelTemplates() {
                   onChange={e => patchDraft({ [f]: Number(e.target.value) || 0 })} />
               </label>
             ))}
+            <label style={{ width: 150, paddingTop: 14 }}>
+              <span style={labelStyle}>Ориентация</span>
+              <select style={inputStyle} value={draft.orientation ?? 'auto'}
+                onChange={e => patchDraft({ orientation: e.target.value as LabelTemplate['orientation'] })}>
+                <option value="auto">Как в шаблоне</option>
+                <option value="landscape">Альбомная</option>
+                <option value="portrait">Книжная</option>
+              </select>
+            </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-primary)', paddingTop: 14 }}>
               <input type="checkbox" checked={draft.isDefault} onChange={e => patchDraft({ isDefault: e.target.checked })} />
               По умолчанию
             </label>
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, paddingTop: 14 }}>
+              <button style={btnGhost} onClick={testPrint}>Тестовая печать</button>
               <button style={btnGhost} onClick={remove}>Удалить</button>
               <button style={{ ...btnPrimary, opacity: dirty ? 1 : 0.6 }} onClick={save}>{dirty ? 'Сохранить' : 'Сохранено'}</button>
             </div>
