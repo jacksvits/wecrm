@@ -768,7 +768,8 @@ export function Director() {
         return (
           <>
             <div style={{ fontSize: 15, fontWeight: 500, marginBottom: 12 }}>История</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {/* maxHeight + scroll — как у «Журнала срабатываний фильтров почты», чтобы высота совпадала */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflow: "auto" }}>
               {activities.map((a) => (
                 <div key={a.id} style={{ display: "flex", gap: 10, padding: "8px 0", borderBottom: "1px solid #f0f0f0" }}>
                   <div style={{ width: 28, height: 28, borderRadius: "50%", background: "var(--bg-hover)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 500, color: "var(--text-secondary)", flexShrink: 0 }}>
