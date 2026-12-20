@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq sshpass openssh-client
           SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
-          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" bash -s <<REMOTE
           set -euo pipefail
           mkdir -p /home/crm/frp
           cat > /home/crm/frp/frpc.toml <<EOF
