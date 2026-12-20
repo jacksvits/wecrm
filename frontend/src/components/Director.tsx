@@ -231,6 +231,9 @@ function SortableWidget({
         cursor: "grab",
         position: "relative",
         gridColumn: isCommand ? undefined : `span ${span(widget.size)}`,
+        // minWidth: 0 — иначе min-content длинных строк (например, в «Истории»)
+        // раздувает 1fr-колонку и виджеты в одной строке становятся разной ширины
+        minWidth: 0,
         minHeight: isCommand ? commandMinHeight(widget) : widget.size === "small" ? 100 : widget.size === "medium" ? 220 : 280,
         ...dndStyle,
       }}
