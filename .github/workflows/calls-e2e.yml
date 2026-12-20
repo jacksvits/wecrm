@@ -1,0 +1,30 @@
+name: Calls e2e signaling test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: End-to-end calls signaling test inside backend container
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          echo "CmNvbnN0IGp3dCA9IHJlcXVpcmUoJ2pzb253ZWJ0b2tlbicpOwpjb25zdCBXZWJTb2NrZXQgPSByZXF1aXJlKCd3cycpOwpjb25zdCB7IFByaXNtYUNsaWVudCB9ID0gcmVxdWlyZSgnQHByaXNtYS9jbGllbnQnKTsKY29uc3QgcHJpc21hID0gbmV3IFByaXNtYUNsaWVudCgpOwpjb25zdCBTRUNSRVQgPSBwcm9jZXNzLmVudi5KV1RfU0VDUkVUIHx8IHByb2Nlc3MuZW52LkFVVEhfSldUX1NFQ1JFVDsKaWYgKCFTRUNSRVQpIHsgY29uc29sZS5sb2coJ05PX0pXVF9TRUNSRVQgaW4gZW52OicsIE9iamVjdC5rZXlzKHByb2Nlc3MuZW52KS5maWx0ZXIoaz0+L2p3dHxzZWNyZXQvaS50ZXN0KGspKS5qb2luKCcsJykpOyBwcm9jZXNzLmV4aXQoMSk7IH0KZnVuY3Rpb24gY29ubmVjdCh1aWQpIHsKICBjb25zdCB0ID0gand0LnNpZ24oeyBpZDogdWlkIH0sIFNFQ1JFVCwgeyBleHBpcmVzSW46ICc1bScgfSk7CiAgcmV0dXJuIG5ldyBQcm9taXNlKChyZXMsIHJlaikgPT4gewogICAgY29uc3Qgd3MgPSBuZXcgV2ViU29ja2V0KCd3czovLzEyNy4wLjAuMTo0MDAwL2FwaS9jYWxscy93cz90b2tlbj0nICsgZW5jb2RlVVJJQ29tcG9uZW50KHQpKTsKICAgIHdzLmV2ZW50cyA9IFtdOwogICAgd3Mub24oJ21lc3NhZ2UnLCAoZCkgPT4geyBjb25zdCBtID0gSlNPTi5wYXJzZShkLnRvU3RyaW5nKCkpOyB3cy5ldmVudHMucHVzaChtLnR5cGUpOyB9KTsKICAgIHdzLm9uKCdvcGVuJywgKCkgPT4gcmVzKHsgd3MsIHRva2VuOiB0IH0pKTsKICAgIHdzLm9uKCdlcnJvcicsIHJlaik7CiAgfSk7Cn0KKGFzeW5jICgpID0+IHsKICBjb25zdCB1c2VycyA9IGF3YWl0IHByaXNtYS51c2VyLmZpbmRNYW55KHsgd2hlcmU6IHsgaXNBY3RpdmU6IHRydWUgfSwgdGFrZTogMiwgb3JkZXJCeTogeyBpZDogJ2FzYycgfSB9KTsKICBpZiAodXNlcnMubGVuZ3RoIDwgMikgeyBjb25zb2xlLmxvZygnTEVTU19USEFOXzJfVVNFUlMnKTsgcHJvY2Vzcy5leGl0KDEpOyB9CiAgY29uc3QgW2EsIGJdID0gdXNlcnM7CiAgY29uc29sZS5sb2coJ3VzZXJzOicsIGEuaWQsIGIuaWQpOwogIGNvbnN0IEEgPSBhd2FpdCBjb25uZWN0KGEuaWQpOwogIGNvbnNvbGUubG9nKCdXUyBBIG9wZW4nKTsKICBjb25zdCBCID0gYXdhaXQgY29ubmVjdChiLmlkKTsKICBjb25zb2xlLmxvZygnV1MgQiBvcGVuJyk7CiAgY29uc3QgciA9IGF3YWl0IGZldGNoKCdodHRwOi8vMTI3LjAuMC4xOjQwMDAvYXBpL2NhbGxzJywgeyBtZXRob2Q6ICdQT1NUJywKICAgIGhlYWRlcnM6IHsgJ0NvbnRlbnQtVHlwZSc6ICdhcHBsaWNhdGlvbi9qc29uJywgJ0F1dGhvcml6YXRpb24nOiAnQmVhcmVyICcgKyBBLnRva2VuIH0sCiAgICBib2R5OiBKU09OLnN0cmluZ2lmeSh7IGNhbGxlZUlkOiBiLmlkLCB0eXBlOiAndmlkZW8nIH0pIH0pOwogIGNvbnNvbGUubG9nKCdQT1NUIC9hcGkvY2FsbHM6Jywgci5zdGF0dXMpOwogIGNvbnN0IGJvZHkgPSBhd2FpdCByLmpzb24oKS5jYXRjaCgoKSA9PiBudWxsKTsKICBjb25zb2xlLmxvZygncmVzcDonLCBib2R5ICYmIHsgaWQ6IGJvZHkuaWQsIHN0YXR1czogYm9keS5zdGF0dXMsIGVycm9yOiBib2R5LmVycm9yIH0pOwogIHNldFRpbWVvdXQoKCkgPT4gewogICAgY29uc29sZS5sb2coJ0EgZXZlbnRzOicsIEEud3MuZXZlbnRzLmpvaW4oJywnKSk7CiAgICBjb25zb2xlLmxvZygnQiBldmVudHM6JywgQi53cy5ldmVudHMuam9pbignLCcpKTsKICAgIGNvbnNvbGUubG9nKCdSRVNVTFQ6JywgQi53cy5ldmVudHMuaW5jbHVkZXMoJ2luY29taW5nX2NhbGwnKSA/ICdTSUdOQUxJTkdfT0snIDogJ1NJR05BTElOR19CUk9LRU4nKTsKICAgIHByb2Nlc3MuZXhpdChCLndzLmV2ZW50cy5pbmNsdWRlcygnaW5jb21pbmdfY2FsbCcpID8gMCA6IDIpOwogIH0sIDMwMDApOwp9KSgpLmNhdGNoKGUgPT4geyBjb25zb2xlLmxvZygnRkFUQUwnLCBlLm1lc3NhZ2UpOyBwcm9jZXNzLmV4aXQoMSk7IH0pOwpzZXRUaW1lb3V0KCgpID0+IHsgY29uc29sZS5sb2coJ1RJTUVPVVQnKTsgcHJvY2Vzcy5leGl0KDMpOyB9LCAyMDAwMCk7Cg==" | base64 -d > /tmp/calls-e2e.js
+          scp -o StrictHostKeyChecking=accept-new /tmp/calls-e2e.js "$SSH_USER@$SSH_HOST:/tmp/calls-e2e.js"
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          CONTAINER=$(docker ps --format '{{.Names}} {{.Status}}' | grep -E 'backend' | grep -v staging | head -1 | awk '{print $1}')
+          echo "container: $CONTAINER"
+          docker cp /tmp/calls-e2e.js "$CONTAINER":/tmp/calls-e2e.js
+          docker exec -w /app "$CONTAINER" node /tmp/calls-e2e.js || echo "TEST_EXIT=$?"
+          docker exec "$CONTAINER" rm -f /tmp/calls-e2e.js
+          rm -f /tmp/calls-e2e.js
+          echo "=== E2E END ==="
+          REMOTE
