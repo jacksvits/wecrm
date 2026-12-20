@@ -139,8 +139,8 @@ jobs:
           server {
               listen 127.0.0.1:10443 ssl proxy_protocol;
               server_name mode.welans.click;
-              ssl_certificate     $FULL;
-              ssl_certificate_key $PRIV;
+              ssl_certificate     __FULLCHAIN__;
+              ssl_certificate_key __PRIVKEY__;
               client_max_body_size 1m;
               location / {
                   proxy_pass http://rutube_dl;
@@ -151,7 +151,7 @@ jobs:
               }
           }
           NGX
-          sed -i "s|CERT_FULLCHAIN|$CERT_DIR/fullchain.pem|; s|CERT_PRIVKEY|$CERT_DIR/privkey.pem|" /tmp/mode.welans.click.ngx
+          sed -i "s|__FULLCHAIN__|$CERT_DIR/fullchain.pem|; s|__PRIVKEY__|$CERT_DIR/privkey.pem|" /tmp/mode.welans.click.ngx
           cat /tmp/mode.welans.click.ngx
           s cp /tmp/mode.welans.click.ngx /etc/nginx/sites-available/mode.welans.click
           rm -f /tmp/mode.welans.click.ngx
