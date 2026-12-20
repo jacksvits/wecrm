@@ -490,12 +490,16 @@ export interface LabelBlock {
   bold?: boolean;
   html?: string; // только для type: 'text' (WYSIWYG)
 }
+export type LabelOrientation = 'auto' | 'landscape' | 'portrait';
+
 export interface LabelTemplate {
   id: string;
   name: string;
   widthMm: number;
   heightMm: number;
   gapMm: number;
+  /** Ориентация листа при печати: auto | landscape | portrait */
+  orientation?: LabelOrientation;
   layout: LabelBlock[];
   isDefault: boolean;
   createdAt: string;
