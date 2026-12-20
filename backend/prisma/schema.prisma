@@ -3069,6 +3069,8 @@ model LabelTemplate {
   widthMm   Float    @default(58) @map("width_mm")
   heightMm  Float    @default(40) @map("height_mm")
   gapMm     Float    @default(2)  @map("gap_mm")
+  /// Ориентация листа при печати: auto | landscape | portrait
+  orientation String @default("auto") @map("orientation")
   layout    Json
   isDefault Boolean  @default(false) @map("is_default")
   createdAt DateTime @default(now()) @map("created_at")
