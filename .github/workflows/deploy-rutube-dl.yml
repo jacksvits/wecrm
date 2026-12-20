@@ -96,8 +96,9 @@ jobs:
             [ -f "$d/fullchain.cer" ] && echo "PICK=$d" && exit 0
           done
           EOS
-          CERT_DIR=$(s bash /tmp/certpick.sh | tee /tmp/certdiag.txt | grep '^PICK=' | cut -d= -f2- | head -1)
+          s bash /tmp/certpick.sh > /tmp/certdiag.txt 2>&1 || true
           cat /tmp/certdiag.txt
+          CERT_DIR=$(grep '^PICK=' /tmp/certdiag.txt | cut -d= -f2- | head -1 || true)
           rm -f /tmp/certpick.sh /tmp/certdiag.txt
           if [ -z "$CERT_DIR" ]; then
             echo "готового wildcard нет — пробуем certbot webroot"
