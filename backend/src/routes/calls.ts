@@ -92,6 +92,7 @@ router.post('/', async (req: AuthRequest, res) => {
       data: { callerId, calleeId: data.calleeId, type: data.type, status: 'ringing' },
       include: { caller: userBrief, callee: userBrief },
     });
+    console.log(`[Calls] created ${call.id} ${callerId} -> ${data.calleeId} (${data.type})`);
     openCallRoom(call.id, callerId, data.calleeId);
 
     // Входящий вызов: сразу по WebSocket (приложение открыто)…
