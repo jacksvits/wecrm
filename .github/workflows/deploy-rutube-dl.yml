@@ -1,0 +1,104 @@
+name: Deploy rutube-dl
+# Развёртывание сервиса скачивания Rutube (mode.welans.click) на сервере WeCRM.
+# SSH извне закрыт, поэтому деплой идёт с раннера GitHub -> сервер (секреты WECRM_SSH_*).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Upload and unpack rutube-dl project
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" "mkdir -p /home/crm/rutube-dl"
+          echo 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 | base64 -d | sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" "tar -xz -C /home/crm/rutube-dl"
+          echo "Project uploaded"
+      - name: Build and start container
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/rutube-dl
+          if [ ! -s .env ]; then echo "API_KEY=$(openssl rand -hex 24)" > .env; fi
+          echo "=== API KEY (сохрани!) ==="
+          cat .env
+          echo "========================="
+          docker compose up -d --build
+          sleep 8
+          docker exec rutube-dl curl -s localhost:8000/api/health
+          echo
+          curl -s localhost:4100/api/services
+          echo
+          REMOTE
+      - name: Route *.welans.click in HAProxy
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          HAP_CONTAINER=$(docker ps --format '{{.Names}}' | grep -i haproxy | head -1)
+          HAPROXY_CFG=$(docker inspect "$HAP_CONTAINER" --format '{{range .Mounts}}{{.Source}} {{end}}' | tr ' ' '\n' | grep -E 'haproxy.*cfg$' | head -1)
+          [ -n "$HAPROXY_CFG" ] || HAPROXY_CFG=$(sudo find /home /etc -maxdepth 5 -name haproxy.cfg 2>/dev/null | head -1)
+          echo "haproxy cfg: $HAPROXY_CFG"
+          grep -n "welans.click" "$HAPROXY_CFG" || true
+          if ! grep -q 'end \.welans\.click' "$HAPROXY_CFG"; then
+            sudo cp "$HAPROXY_CFG" "${HAPROXY_CFG}.bak-rutube-dl"
+            sudo sed -i 's|acl is_crm req_ssl_sni -i www.welans.click|acl is_crm req_ssl_sni -i www.welans.click\n    acl is_crm req_ssl_sni -m end .welans.click|' "$HAPROXY_CFG"
+            sudo sed -i 's|acl is_crm hdr(host) -i www.welans.click|acl is_crm hdr(host) -i www.welans.click\n    acl is_crm hdr(host) -m end .welans.click|' "$HAPROXY_CFG"
+            echo "ACLs added"
+          else
+            echo "ACLs already present"
+          fi
+          grep -n "welans.click" "$HAPROXY_CFG"
+          docker exec "$HAP_CONTAINER" haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+          sudo systemctl reload haproxy 2>/dev/null || docker restart "$HAP_CONTAINER"
+          echo "HAProxy reloaded"
+          REMOTE
+      - name: Nginx upstream + certificate + site
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          echo 'upstream rutube_dl { server 127.0.0.1:4100; }' | sudo tee /etc/nginx/conf.d/rutube-dl-upstream.conf >/dev/null
+          if ! getent hosts mode.welans.click >/dev/null; then
+            echo "DNS mode.welans.click НЕ РАЗРЕШАЕТСЯ — добавь A-запись -> 89.23.5.137 (серое облако в Cloudflare) и перезапусти этот workflow"
+            exit 0
+          fi
+          if [ ! -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem ]; then
+            sudo certbot certonly --webroot -w /var/www/certbot -d mode.welans.click --keep || true
+          fi
+          sudo tee /etc/nginx/sites-available/mode.welans.click >/dev/null <<'NGX'
+          server {
+              listen 127.0.0.1:10443 ssl proxy_protocol;
+              server_name mode.welans.click;
+              ssl_certificate     /etc/letsencrypt/live/mode.welans.click/fullchain.pem;
+              ssl_certificate_key /etc/letsencrypt/live/mode.welans.click/privkey.pem;
+              client_max_body_size 1m;
+              location / {
+                  proxy_pass http://rutube_dl;
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_read_timeout 3600s;
+                  proxy_buffering off;
+              }
+          }
+          NGX
+          sudo ln -sf /etc/nginx/sites-available/mode.welans.click /etc/nginx/sites-enabled/
+          sudo nginx -t
+          sudo systemctl reload nginx
+          curl -fsSk --resolve mode.welans.click:443:127.0.0.1 https://mode.welans.click/api/health
+          echo
+          curl -fsSk --resolve mode.welans.click:443:127.0.0.1 https://mode.welans.click/save_video | head -c 200
+          echo
+          echo "=== DEPLOY RUTUBE-DL OK ==="
+          REMOTE
