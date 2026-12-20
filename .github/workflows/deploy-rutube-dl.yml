@@ -75,40 +75,58 @@ jobs:
             echo "DNS mode.welans.click НЕ РАЗРЕШАЕТСЯ в публичном DNS — добавь A-запись -> 89.23.5.137 (серое облако в Cloudflare) и перезапусти этот workflow"
             exit 0
           fi
-          # Диагностика: что на 80 порту и какие сертификаты уже есть
-          echo "=== listeners :80 ==="
-          s ss -tlnp | grep -E ':80\s' || true
-          echo "=== letsencrypt live ==="
-          s ls /etc/letsencrypt/live/ 2>/dev/null || true
-          echo "=== acme.sh certs ==="
-          ls ~/.acme.sh/ 2>/dev/null | grep -i welans || true
-          echo "=== ssl_certificate в существующих сайтах welans.click ==="
-          s grep -rh 'ssl_certificate ' /etc/nginx/sites-enabled/ 2>/dev/null | sort -u || true
-          # Выбор сертификата
-          CERT_DIR=""
-          if [ -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem ]; then
-            CERT_DIR=/etc/letsencrypt/live/mode.welans.click
-            echo "используем существующий certbot-сертификат mode.welans.click"
-          elif [ -f /etc/letsencrypt/live/welans.click/fullchain.pem ]; then
-            CERT_DIR=/etc/letsencrypt/live/welans.click
-            echo "используем существующий сертификат welans.click"
-          else
-            WILD=$(s bash -c 'ls -d /etc/letsencrypt/live/*welans*click* ~/.acme.sh/*welans*click* 2>/dev/null' | head -1 || true)
-            if [ -n "$WILD" ]; then echo "найден каталог сертификата: $WILD"; ls "$WILD"; fi
+          # Диагностика и выбор сертификата — целиком под sudo (каталоги только root)
+          CERT_DIR=$(s bash -c '\''
+            set -e
+            echo "=== listeners :80 ==="
+            ss -tlnp | grep -E ":80\\s" || true
+            echo "=== SAN сертификата welans.click ==="
+            if [ -f /etc/letsencrypt/live/welans.click/fullchain.pem ]; then
+              openssl x509 -in /etc/letsencrypt/live/welans.click/fullchain.pem -noout -ext subjectAltName 2>/dev/null || true
+            fi
+            echo "=== все каталоги сертификатов ==="
+            ls /etc/letsencrypt/live/ 2>/dev/null || true
+            for d in /home/*/.acme.sh/*welans*; do
+              [ -d "$d" ] && echo "acme.sh: $d" && ls "$d" 2>/dev/null | head -5
+            done
+            # 1) готовый сертификат именно mode.welans.click
+            if [ -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem ]; then
+              echo "PICK=/etc/letsencrypt/live/mode.welans.click" && exit 0
+            fi
+            # 2) wildcard *.welans.click внутри сертификата welans.click
+            if openssl x509 -in /etc/letsencrypt/live/welans.click/fullchain.pem -noout -ext subjectAltName 2>/dev/null | grep -q "\\*.welans.click"; then
+              echo "PICK=/etc/letsencrypt/live/welans.click" && exit 0
+            fi
+            # 3) wildcard из acme.sh для зоны welans.click
+            for d in /home/*/.acme.sh/*welans.click* /home/*/.acme.sh/*welans*click*; do
+              if [ -f "$d/fullchain.cer" ]; then
+                echo "PICK=$d" && exit 0
+              fi
+            done
+            exit 0
+          '\'' | tee /tmp/certdiag.txt | grep '^PICK=' | cut -d= -f2- | head -1')
+          cat /tmp/certdiag.txt
+          rm -f /tmp/certdiag.txt
+          if [ -z "$CERT_DIR" ]; then
+            echo "готового wildcard нет — пробуем certbot webroot"
             s certbot certonly --webroot -w /var/www/certbot -d mode.welans.click --keep || true
-            [ -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem ] && CERT_DIR=/etc/letsencrypt/live/mode.welans.click
+            s test -f /etc/letsencrypt/live/mode.welans.click/fullchain.pem && CERT_DIR=/etc/letsencrypt/live/mode.welans.click || true
           fi
           if [ -z "$CERT_DIR" ]; then
-            echo "СЕРТИФИКАТ НЕ ПОЛУЧЕН — смотри диагностику выше; вероятно публичный :80 не ведёт в haproxy (HTTP-01 невозможен), нужен DNS-01"
+            echo "СЕРТИФИКАТ НЕ ПОЛУЧЕН: HTTP-01 недоступен (публичный :80 не ведёт в haproxy). Варианты: (а) выпустить wildcard *.welans.click через DNS-01 (нужен API-токен DNS), (б) пробросить внешний :80 на 192.168.8.145:80"
             exit 1
           fi
+          echo "CERT_DIR=$CERT_DIR"
+          FULL=$CERT_DIR/fullchain.pem; PRIV=$CERT_DIR/privkey.pem
+          if [ ! -f "$PRIV" ]; then FULL=$CERT_DIR/fullchain.cer; PRIV=$CERT_DIR/welans.click.key; fi
+          s test -f "$FULL" && s test -f "$PRIV"
           # site-конфиг через временный файл (heredoc НЕ через sudo tee — иначе stdin съедается паролем)
           cat > /tmp/mode.welans.click.ngx <<'NGX'
           server {
               listen 127.0.0.1:10443 ssl proxy_protocol;
               server_name mode.welans.click;
-              ssl_certificate     CERT_FULLCHAIN;
-              ssl_certificate_key CERT_PRIVKEY;
+              ssl_certificate     $FULL;
+              ssl_certificate_key $PRIV;
               client_max_body_size 1m;
               location / {
                   proxy_pass http://rutube_dl;
