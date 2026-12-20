@@ -49,7 +49,15 @@ const CallContext = createContext<CallContextValue | null>(null);
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  // TURN добавим при необходимости (coturn) — пока STUN + host candidates
+  // Свой TURN (coturn на этом же сервере) — без него звонки не проходили за симметричными NAT
+  {
+    urls: [
+      'turn:turn.welans.cc:3478?transport=udp',
+      'turn:turn.welans.cc:3478?transport=tcp',
+    ],
+    username: 'turnuser',
+    credential: '15c11c77b26caf727ad684d1270531d6',
+  },
 ];
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
