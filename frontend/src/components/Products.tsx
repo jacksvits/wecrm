@@ -8,6 +8,7 @@ import { Vitrine } from './Vitrine';
 import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSellerItem, MostActiveItem, PriceHistory, InventoryItem, AnalogGroupInfo } from '../types';
 import { useBrandProductDefaultImage } from '../lib/branding';
 import { LabelPrintDialog } from './LabelPrintDialog';
+import StockDocuments from './StockDocuments';
 import { QrScanner } from './QrScanner';
 import { primeAudio } from '../lib/sound';
 import OzonOrdersPanel from './OzonOrdersPanel';
@@ -1380,7 +1381,12 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       )}
 
       {/* ===== Инвентаризация ===== */}
-      {effectiveTab === 'inventory' && <InventoryTab />}
+      {effectiveTab === 'inventory' && (
+        <>
+          <StockDocuments />
+          <InventoryTab />
+        </>
+      )}
       {effectiveTab === 'assembly' && (
         <AssemblyHistoryWidget
           asmRefreshKey={asmRefreshKey}
