@@ -66,6 +66,23 @@ async function applyDocumentMovements(tx: any, doc: any, sign: 1 | -1, userId: s
   }
 }
 
+// PATCH /api/stock-docs/:id — комментарий/дата документа
+router.patch('/:id', async (req, res) => {
+  try {
+    const { comment, date } = req.body || {};
+    const data: any = {};
+    if (comment !== undefined) data.comment = String(comment).slice(0, 500);
+    if (date) {
+      const d = new Date(String(date));
+      if (!Number.isNaN(d.getTime())) data.date = d;
+    }
+    const doc = await prisma.stockDocument.update({ where: { id: String(req.params.id) }, data });
+    res.json(doc);
+  } catch (e: any) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
 // POST /api/stock-docs/:id/status — смена статуса: «Принято» проводит (ставит на остатки),
 // «Ожидание»/«Отменено» с принятого документа снимает остатки обратно
 router.post('/:id/status', async (req: AuthRequest, res) => {
