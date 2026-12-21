@@ -102,6 +102,16 @@ export default function StockDocuments() {
   const [supplyOptions, setSupplyOptions] = useState<Record<number, ProductOption[]>>({});
   const [supplierOrg, setSupplierOrg] = useState('');
   const [supplyRequisites, setSupplyRequisites] = useState<any | null>(null);
+  const [docPreview, setDocPreview] = useState<{ url: string; title: string } | null>(null);
+  const openDocPdf = async (d: any) => {
+    try {
+      const blob = await api.stockDocs.pdfBlob(d.id);
+      setDocPreview({ url: URL.createObjectURL(blob), title: `${d.type === 'income' ? 'Счёт-фактура' : 'Акт списания'} №${d.number}` });
+    } catch (e: any) {
+      setError(e.message || 'Не удалось открыть документ');
+    }
+  };
+  const closeDocPdf = () => { if (docPreview) URL.revokeObjectURL(docPreview.url); setDocPreview(null); };
   const [supplyContact, setSupplyContact] = useState<any | null>(null);
   const [editingDoc, setEditingDoc] = useState<any | null>(null);
   const [editComment, setEditComment] = useState('');
@@ -369,9 +379,12 @@ export default function StockDocuments() {
                 <td style={tdStyle}><StatusChip status={d.status} /></td>
                 <td style={tdStyle}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <a href={api.stockDocs.pdfUrl(d.id)} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
+                    <span
+                      onClick={() => openDocPdf(d)}
+                      style={{ fontSize: 12, color: 'var(--accent, #1a73e8)', textDecoration: 'underline', cursor: 'pointer' }}
+                    >
                       {d.type === 'income' ? 'Счёт-фактура' : 'Акт списания'}
-                    </a>
+                    </span>
                     <button
                       title="Редактировать / статус"
                       style={{ ...btnGhost, padding: '2px 8px', fontSize: 12 }}
@@ -475,6 +488,20 @@ export default function StockDocuments() {
             </div>
           </div>
           {error && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
+        </Modal>
+      )}
+
+      {docPreview && (
+        <Modal width={920} onClose={closeDocPdf}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <b>{docPreview.title}</b>
+            <button style={btnGhost} onClick={closeDocPdf}>✕</button>
+          </div>
+          <iframe
+            src={docPreview.url}
+            title={docPreview.title}
+            style={{ width: '100%', height: '72vh', border: '1px solid var(--border-color)', borderRadius: 8, background: '#fff' }}
+          />
         </Modal>
       )}
 
