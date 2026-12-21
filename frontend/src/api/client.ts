@@ -442,6 +442,7 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     create: (body: any): Promise<any> => fetchApi('/api/stock-docs', { method: 'POST', body: JSON.stringify(body) }),
     pdfUrl: (id: string): string => `/api/stock-docs/${id}/pdf`,
     status: (id: string, status: string): Promise<any> => fetchApi(`/api/stock-docs/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
+    update: (id: string, body: any): Promise<any> => fetchApi(`/api/stock-docs/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     supplierNomenclature: {
       list: (): Promise<any[]> => fetchApi('/api/stock-docs/supplier-nomenclature'),
       update: (id: string, productId: string): Promise<any> => fetchApi(`/api/stock-docs/supplier-nomenclature/${id}`, { method: 'PUT', body: JSON.stringify({ productId }) }),
