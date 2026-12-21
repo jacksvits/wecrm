@@ -1727,6 +1727,7 @@ model Product {
   stocks       StockBalance[]
   prices       ProductPrice[]
   movements    StockMovement[]
+  stockDocLines    StockDocumentLine[]
   priceHistory PriceHistory[]
   images       ProductImage[]
 
@@ -1859,6 +1860,7 @@ model Warehouse {
 
   stocks    StockBalance[]
   movements StockMovement[]
+  stockDocuments StockDocument[]
 
   @@map("warehouses")
   reservations Reservation[]
@@ -1936,6 +1938,40 @@ model StockMovement {
   @@index([productId, date])
   @@index([warehouseId, date])
   @@map("stock_movements")
+}
+
+model StockDocument {
+  id          String   @id @default(cuid())
+  type        String   // income = оприходование | outcome = списание
+  number      Int
+  date        DateTime @default(now())
+  warehouseId String   @map("warehouse_id")
+  comment     String?
+  userId      String?  @map("user_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  warehouse Warehouse            @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  lines     StockDocumentLine[]
+
+  @@index([warehouseId])
+  @@index([date])
+  @@map("stock_documents")
+}
+
+model StockDocumentLine {
+  id         String   @id @default(cuid())
+  documentId String   @map("document_id")
+  productId  String   @map("product_id")
+  quantity   Float
+  price      Float?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  document StockDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  product  Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@index([productId])
+  @@map("stock_document_lines")
 }
 
 model DromBazaSettings {
