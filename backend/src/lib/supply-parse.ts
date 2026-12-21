@@ -88,97 +88,80 @@ export function parseSupplyXls(buffer: Buffer): SupplyRow[] {
 
 /* ================= PDF ================= */
 
-// Артикул поставщика: код с разделителями (CRT-HP-CF218A-GRFT, OEM W1360A(C4), GP_TK-1170)
-const ARTICLE_RE = /^[A-ZА-Я0-9][A-ZА-Я0-9_\-/().+]*$/;
+// Фрагмент артикула: латиница/цифры/разделители без пробелов и без кириллицы.
+// pdf-parse выдаёт таблицу потоком фрагментов («CRT-HP-CF», «218A-GRFT»), которые
+// склеиваем обратно в код. Строки таблицы в таком потоке идут последовательно.
+const ARTICLE_FRAG_RE = /^[A-Z0-9_\-/().+]{2,}$/;
+const ARTICLE_FINAL_RE = /^[A-Z0-9_\-/().+]{4,42}$/;
 const NUM_TOKEN_RE = /^\d{1,6}(?:[.,]\d{1,2})?$/;
-const SKIP_LINE_RE = /наименование|по\s*п\/п|сч[её]т-фактура|исправление|дата\s+отгрузки|подпись/i;
 const TOTALS_RE = /всего|итого|к оплате/i;
+const UUID_HEX_RE = /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i; // идентификаторы Диадок в подвале
 const UNIT_TOKENS = new Set(['шт', 'шт.', '796']);
 
+// Итоговая проверка кода: разделитель + латинская буква + цифра, без кириллицы.
+// Отсекает мусор: «ИНН/КПП9715...», «Р/с», UUID, ГТД «10131020/31», телефоны.
 function looksLikeArticle(t: string): boolean {
-  if (t.length < 3 || t.length > 42) return false;
-  if (!ARTICLE_RE.test(t)) return false;
-  if (!/[-_/()]/.test(t)) return false; // чисто числовые коды (796 и т.п.) — не артикулы
+  if (!ARTICLE_FINAL_RE.test(t)) return false;
+  if (!/[-_/()]/.test(t)) return false;
+  if (!/[A-Z]/.test(t)) return false;
+  if (/[А-Яа-я]/.test(t)) return false;
+  if (!/\d/.test(t)) return false;
   return true;
 }
 
-function collectNumbers(tokens: string[], fromIdx: number): number[] {
-  const nums: number[] = [];
-  for (let i = fromIdx; i < tokens.length; i++) {
-    let t = tokens[i];
-    // иногда в PDF число разбивается пробелом: «601 . 52» / «2 . 00»
-    if (t === '.' || t === ',') {
-      const prev = tokens[i - 1];
-      const next = tokens[i + 1];
-      if (prev && next && NUM_TOKEN_RE.test(prev) && /^\d{1,2}$/.test(next)) { nums[nums.length - 1] = toNum(`${prev}.${next}`)!; i++; continue; }
-      continue;
-    }
-    if (NUM_TOKEN_RE.test(t)) nums.push(toNum(t)!);
-  }
-  return nums;
-}
-
 /**
- * Извлекает строки из текстового слоя PDF.
- * Учитывает переносы наименований на следующую строку и итоговые блоки
- * (все суффиксные строки до «Всего к оплате» без маркера единицы
- * измерения присоединяются к наименованию последней строки).
+ * Извлекает строки из текстового слоя PDF (счёт, счёт-фактура, УПД, накладная).
+ * pdf-parse не сохраняет разметку таблиц, поэтому разбор ведём по потоку токенов:
+ * артикул → (№ п/п) → наименование → «796/шт» → количество → цена.
+ * Таблица заканчивается на «Всего / Итого / К оплате».
  */
 export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
   const data = await pdfParse(buffer);
-  const lines = String(data.text || '')
-    .replace(/\r/g, '')
-    .split('\n')
-    .map((l) => l.replace(/[ \t]+/g, ' ').trim())
-    .filter(Boolean);
-
+  const tokens = String(data.text || '').split(/\s+/).filter(Boolean);
   const rows: SupplyRow[] = [];
-  let totalsSeen = false;
 
-  for (const line of lines) {
-    if (SKIP_LINE_RE.test(line) && !looksLikeArticle(line.split(' ')[0] || '')) continue;
-    if (TOTALS_RE.test(line)) { totalsSeen = true; continue; }
-    if (totalsSeen) continue;
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (TOTALS_RE.test(t)) break; // «Всего к оплате» — конец таблицы
+    if (UUID_HEX_RE.test(t)) { i++; continue; }
 
-    const tokens = line.split(' ').filter(Boolean);
-
-    // Маркер единицы измерения (шт / код 796)
-    const unitIdx = tokens.findIndex((t) => UNIT_TOKENS.has(t.toLowerCase()));
-
-    // Артикул может состоять из нескольких токенов:
-    // «CRT-HP-CF 218A-GRFT» (пробел в коде) или «OEM W1360A(C4)» (бренд без разделителя)
-    let article = tokens[0] || '';
-    let aIdx = 1;
-    if (!looksLikeArticle(article) && tokens.length > 2 && /^[A-Z]{2,6}$/.test(article) && /[-_/()[\]0-9]/.test(tokens[1] || '')) {
-      article = article + tokens[1];
-      aIdx = 2;
-    }
-    while (aIdx < tokens.length && looksLikeArticle(tokens[aIdx]) && !NUM_TOKEN_RE.test(tokens[aIdx]) && /[0-9A-ZА-Я]/.test(tokens[aIdx])) {
-      article += tokens[aIdx];
-      aIdx++;
+    // Склейка фрагментов артикула («CRT-HP-CF» + «218A-GRFT»); каждый фрагмент
+    // обязан содержать латинскую букву — иначе это № п/п или число из суммы.
+    let article = '';
+    let j = i;
+    while (j < tokens.length && ARTICLE_FRAG_RE.test(tokens[j]) && /[A-Z]/.test(tokens[j]) && !UUID_HEX_RE.test(tokens[j])) {
+      article += tokens[j];
+      j++;
     }
 
-    // Начало строки: артикул + маркер единицы + минимум два числа (кол-во, цена)
-    if (looksLikeArticle(article) && unitIdx > aIdx) {
-      const nums = collectNumbers(tokens, unitIdx + 1);
-      if (nums.length >= 2) {
-        let nameStart = aIdx;
-        // следующий токен — порядковый номер строки
-        if (NUM_TOKEN_RE.test(tokens[nameStart] || '') && tokens.length > nameStart + 1) nameStart++;
-        const name = tokens.slice(nameStart, unitIdx).join(' ').replace(/^[—–-]\s*/, '').trim();
-        rows.push({ article, name, quantity: nums[0], price: nums[1] });
-        continue;
-      }
-    }
+    if (!looksLikeArticle(article)) { i++; continue; }
 
-    // Продолжение наименования предыдущей строки (перенос в PDF)
-    const last = rows[rows.length - 1];
-    const hasLetters = /[A-ZА-Яa-zа-я]{3,}/.test(line);
-    const trailingNums = collectNumbers(tokens, Math.max(0, tokens.length - 4));
-    const isContinuation = last && hasLetters && unitIdx < 0 && trailingNums.length < 2;
-    if (isContinuation) {
-      last.name = `${last.name} ${line}`.replace(/\s+/g, ' ').trim();
+    // Маркер единицы измерения в пределах ближайших токенов наименования
+    const limit = Math.min(j + 30, tokens.length);
+    let unitIdx = -1;
+    for (let k = j; k < limit; k++) {
+      if (UNIT_TOKENS.has(tokens[k].toLowerCase())) { unitIdx = k; break; }
     }
+    if (unitIdx < 0) { i++; continue; }
+
+    // Наименование: ≥3 букв и ≥1 кириллического символа (защита от ложных
+    // срабатываний на реквизитах до таблицы)
+    let nameStart = j;
+    if (/^\d+$/.test(tokens[nameStart] || '')) nameStart++; // № п/п отдельным токеном
+    let name = tokens.slice(nameStart, unitIdx).join(' ');
+    name = name.replace(/^\d+/, '').replace(/^[—–-]\s*/, '').replace(/\s+/g, ' ').trim();
+    if (name.replace(/[^A-ZА-Яa-zа-я]/g, '').length < 3 || !/[А-Яа-яЁё]/.test(name)) { i++; continue; }
+
+    // После «796» может идти «шт», затем строго два числа: количество и цена
+    let p = unitIdx + 1;
+    if (UNIT_TOKENS.has((tokens[p] || '').toLowerCase()) && !/^\d+$/.test(tokens[p] || '')) p++;
+    if (!NUM_TOKEN_RE.test(tokens[p] || '') || !NUM_TOKEN_RE.test(tokens[p + 1] || '')) { i++; continue; }
+
+    const quantity = toNum(tokens[p])!;
+    const price = toNum(tokens[p + 1])!;
+    rows.push({ article, name, quantity, price });
+    i = p + 2; // хвост строки (сумма, НДС, страна, ГТД) пропускается как мусор
   }
   return rows;
 }
