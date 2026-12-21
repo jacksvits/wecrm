@@ -441,6 +441,21 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     list: (): Promise<any[]> => fetchApi('/api/stock-docs'),
     create: (body: any): Promise<any> => fetchApi('/api/stock-docs', { method: 'POST', body: JSON.stringify(body) }),
     pdfUrl: (id: string): string => `/api/stock-docs/${id}/pdf`,
+    // Загрузка файла поступления (XLSX/PDF): FormData, без JSON Content-Type
+    parseSupply: async (file: File): Promise<any> => {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/stock-docs/supply-parse', {
+        method: 'POST',
+        headers: { ...(localStorage.getItem('token') ? { 'X-Auth-Token': localStorage.getItem('token')! } : {}) },
+        body: fd,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      return res.json();
+    },
   },
   products: {
     list: (params?: string | { q?: string; categoryId?: string; noCategory?: boolean; kind?: string; division?: 'sale' | 'production' }): Promise<Product[]> => {
