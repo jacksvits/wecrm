@@ -11,7 +11,7 @@ const MAX_API_BASE = 'https://platform-api2.max.ru';
 
 const settingsSchema = z.object({
   isActive: z.boolean().default(false),
-  apiToken: z.string().min(1),
+  apiToken: z.string().min(1).optional(), // необязателен: при редактировании токен не пересылается (hasToken)
   chatId: z.string().optional(),
   botUsername: z.string().optional(),
   webhookUrl: z.string().optional(),
@@ -44,6 +44,10 @@ router.post('/settings', authMiddleware, async (req: AuthRequest, res) => {
   try {
     const data = settingsSchema.parse(req.body);
     const existing = await prisma.maxSettings.findFirst();
+
+    if (!existing && !data.apiToken) {
+      return res.status(400).json({ error: 'Укажите API Token при первом сохранении' });
+    }
 
     let settings;
     if (existing) {
