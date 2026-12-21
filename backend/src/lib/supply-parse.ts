@@ -18,7 +18,9 @@ export interface MatchedSupplyRow extends SupplyRow {
   match: 'auto' | 'none';
 }
 
-export const normCodeKey = (s: string) => s.trim().replace(/\s+/g, '').toUpperCase();
+// Сопоставление артикулов: поставщики часто смешивают латиницу и кириллицу-look-alike
+const CYR_TO_LAT: Record<string, string> = { А: 'A', В: 'B', С: 'C', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', Т: 'T', У: 'Y', Х: 'X' };
+export const normCodeKey = (s: string) => s.trim().replace(/\s+/g, '').toUpperCase().split('').map((ch) => CYR_TO_LAT[ch] || ch).join('');
 export const normNameKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
 // «12 593», «12593,50», «12 590 руб.» и т.п. → число
@@ -96,7 +98,7 @@ const ARTICLE_FRAG_RE = /^[A-Z0-9_\-/().+]{2,}$/;
 const ARTICLE_FINAL_RE = /^[A-Z0-9_\-/().+]{4,42}$/;
 const NUM_TOKEN_RE = /^\d{1,6}(?:[.,]\d{1,2})?$/;
 const NUM_GLUE_RE = /^\d+(?:[.,]\d+)?$/;
-const UNIT_GLUE_RE = /^(?:796)?(?:шт\.?)?(\d+(?:[.,]\d+)?)(\d+(?:[.,]\d+)?)?/;
+const UNIT_GLUE_RE = /^(?:796)?(?:шт\.?)?(\d+(?:[.,]\d{1,2})?)(\d+(?:[.,]\d{1,2})?)?/;
 const TOTALS_RE = /всего|итого|к оплате/i;
 const UUID_HEX_RE = /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i; // идентификаторы Диадок в подвале
 const UNIT_TOKENS = new Set(['шт', 'шт.', '796']);
@@ -107,11 +109,13 @@ const TAIL_SKIP_ANY_RE = /%|китай|декларац|прослежив|GMT/i
 // Итоговая проверка кода: разделитель + латинская буква + цифра, без кириллицы.
 // Отсекает мусор: «ИНН/КПП9715...», «Р/с», UUID, ГТД «10131020/31», телефоны.
 function looksLikeArticle(t: string): boolean {
-  if (!ARTICLE_FINAL_RE.test(t)) return false;
+  if (!/^[A-Z0-9_\-/().+А-Яа-яЁё]{4,42}$/.test(t)) return false;
   if (!/[-_/()]/.test(t)) return false;
   if (!/[A-Z]/.test(t)) return false;
-  if (/[А-Яа-я]/.test(t)) return false;
   if (!/\d/.test(t)) return false;
+  // кириллица допустима только в смешанных кодах вида «OEMW1360A(С4)»;
+  // «ИНН/КПП9715…» латиницы не содержат — отсекаются
+  if (/[А-Яа-яЁё]/.test(t) && !(/[A-Z]/.test(t) && /\d/.test(t))) return false;
   return true;
 }
 
@@ -128,13 +132,18 @@ export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
   let i = 0;
   while (i < tokens.length) {
     const t = tokens[i];
-    if (TOTALS_RE.test(t)) break; // «Всего к оплате» — конец таблицы
+    if (TOTALS_RE.test(t) && rows.length > 0) break; // «Всего к оплате» после таблицы (в заголовках тоже есть «– всего»)
     if (UUID_HEX_RE.test(t)) { i++; continue; }
 
     // Склейка фрагментов артикула («CRT-HP-CF» + «218A-GRFT»)
     let article = '';
     let j = i;
     while (j < tokens.length && ARTICLE_FRAG_RE.test(tokens[j]) && /[A-Z]/.test(tokens[j]) && !UUID_HEX_RE.test(tokens[j])) {
+      article += tokens[j];
+      j++;
+    }
+    // Бренд-префикс без цифр: «OEM» + «W1360A(С4)», «GP_TK-» + «1170»
+    if (article && !/\d/.test(article) && j < tokens.length && /^(?=.*\d)[A-Z0-9_\-/().+А-Яа-яЁё]{2,}$/.test(tokens[j])) {
       article += tokens[j];
       j++;
     }
@@ -148,35 +157,37 @@ export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
     for (let k = j; k < limit; k++) {
       const tk = tokens[k];
       if (UUID_HEX_RE.test(tk)) continue;
-      if (/^(?:796|шт\.?)\d/i.test(tk)) { unitIdx = k; glued = tk.match(UNIT_GLUE_RE); break; }
-      if (/^(?:796|шт\.?)$/i.test(tk) || UNIT_TOKENS.has(tk.toLowerCase())) { unitIdx = k; break; }
+      if (/^796/i.test(tk) || /^шт/i.test(tk)) { // «796», «шт» или склейка «796шт2.00…»
+        const g = tk.match(UNIT_GLUE_RE);
+        if (g && g[1]) { unitIdx = k; glued = g; break; }
+        if (UNIT_TOKENS.has(tk.toLowerCase())) { unitIdx = k; break; }
+        continue;
+      }
+      if (UNIT_TOKENS.has(tk.toLowerCase())) { unitIdx = k; break; }
     }
-    if (unitIdx < 0 || (glued && !glued[1])) { i++; continue; }
+    if (unitIdx < 0) { i++; continue; }
 
     // Наименование: ≥3 букв и ≥1 кириллического символа
     let nameStart = j;
     if (/^\d+$/.test(tokens[nameStart] || '')) nameStart++; // № п/п отдельным токеном
+    const firstNameTok = tokens[nameStart] || '';
+    if (!(/^\d+[A-Za-zА-Яа-яЁё]/.test(firstNameTok) || /^[A-Za-zА-Яа-яЁё(«]/.test(firstNameTok))) { i++; continue; }
     let name = tokens.slice(nameStart, unitIdx).join(' ');
     name = name.replace(/^\d+/, '').replace(/^[—–-]\s*/, '').replace(/\s+/g, ' ').trim();
     if (name.replace(/[^A-ZА-Яa-zа-я]/g, '').length < 3 || !/[А-Яа-яЁё]/.test(name)) { i++; continue; }
 
-    // Количество и цена: из склеенного токена, либо из следующих двух чисел
-    let quantity: number | null = null;
-    let price: number | null = null;
+    // Количество и цена. Деньги в счетах — ровно 2 знака после запятой,
+    // поэтому склейки вида «1.001588.741588.74» разбираются как 1.00 / 1588.74 / 1588.74.
+    // Разорванные pdf-parse'ом числа сначала склеиваем обратно.
+    let run = tokens[unitIdx].replace(/^(?:796)?(?:шт\.?)?/i, '');
     let after = unitIdx + 1;
-    if (glued) {
-      quantity = toNum(glued[1]);
-      price = glued[2] ? toNum(glued[2]) : null;
-      if (price == null && NUM_GLUE_RE.test(tokens[after] || '')) { price = toNum(tokens[after]); after++; }
-    } else {
-      let p = unitIdx + 1;
-      if (UNIT_TOKENS.has((tokens[p] || '').toLowerCase())) p++; // «796» + «шт»
-      if (NUM_TOKEN_RE.test(tokens[p] || '') && NUM_TOKEN_RE.test(tokens[p + 1] || '')) {
-        quantity = toNum(tokens[p]);
-        price = toNum(tokens[p + 1]);
-        after = p + 2;
-      }
+    while (after < tokens.length && NUM_GLUE_RE.test(tokens[after]) && (run.match(/\d+(?:[.,]\d{2})?/g) || []).length < 3) {
+      run += tokens[after];
+      after++;
     }
+    const nums = (run.match(/\d+(?:[.,]\d{2})?/g) || []).map((s) => toNum(s)!);
+    const quantity = nums.length > 0 ? nums[0] : null;
+    const price = nums.length > 1 ? nums[1] : null;
     if (quantity == null || price == null) { i++; continue; }
 
     const row: SupplyRow = { article, name, quantity, price };
@@ -187,9 +198,11 @@ export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
     let m = after;
     while (m < tokens.length) {
       const tk = tokens[m];
-      if (TOTALS_RE.test(tk)) break;
-      if (UUID_HEX_RE.test(tk) || TAIL_SKIP_RE.test(tk) || TAIL_SKIP_ANY_RE.test(tk) || NUM_TOKEN_RE.test(tk) || tk.length < 2) { m++; continue; }
+      if (TOTALS_RE.test(tk) && rows.length > 0) break;
+      if (UUID_HEX_RE.test(tk) || TAIL_SKIP_RE.test(tk) || TAIL_SKIP_ANY_RE.test(tk) || NUM_TOKEN_RE.test(tk) || /\d[A-Za-zА-Яа-яЁё]/.test(tk) || tk.length < 2) { m++; continue; }
       if (isArticleStart(tk)) break; // начало следующей строки
+      // бренд перед кодом: «OEM» + «W1360A(С4)» — тоже начало строки
+      if (ARTICLE_FRAG_RE.test(tk) && /[A-Z]/.test(tk) && !/\d|[-_/()]/.test(tk) && /\d|[-_/()]/.test(tokens[m + 1] || '')) break;
       if (/[A-Za-zА-Яа-я]/.test(tk)) row.name = `${row.name} ${tk}`.replace(/\s+/g, ' ').trim();
       m++;
     }
