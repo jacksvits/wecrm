@@ -105,8 +105,8 @@ export function parseSupplyXls(buffer: Buffer): SupplyRow[] {
     // Закупочная цена с НДС: колонка «Сумма с НДС» / количество, иначе пересчёт
     let priceWithVat: number | null = null;
     const withVatSum = cols.withVat >= 0 ? toNum(r[cols.withVat]) : null;
-    if (withVatSum != null && qty > 0) priceWithVat = Math.round((withVatSum / qty) * 100) / 100;
-    else if (price != null && vatRate != null) priceWithVat = Math.round(price * (1 + vatRate / 100) * 100) / 100;
+    if (withVatSum != null && qty > 0) priceWithVat = withVatSum / qty;
+    else if (price != null && vatRate != null) priceWithVat = price * (1 + vatRate / 100);
     rows.push({ article, name, quantity: qty, price, vatRate, priceWithVat });
   }
   return rows;
@@ -205,8 +205,11 @@ export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
     // Разорванные pdf-parse'ом числа сначала склеиваем обратно.
     let run = tokens[unitIdx].replace(/^(?:796)?(?:шт\.?)?/i, '');
     let after = unitIdx + 1;
-    while (after < tokens.length && NUM_GLUE_RE.test(tokens[after]) && (run.match(/\d+(?:[.,]\d{2})?/g) || []).length < 3) {
-      run += tokens[after];
+    while (after < tokens.length && (run.match(/\d+(?:[.,]\d{2})?/g) || []).length < 3) {
+      // pdf-parse рвёт длинные числа: «1.001» + «588.741588.74Без» — берём числовое начало токена
+      const lead = (tokens[after].match(/^[\d.,]+/) || [])[0];
+      if (!lead || !/\d/.test(lead)) break;
+      run += lead;
       after++;
     }
     const nums = (run.match(/\d+(?:[.,]\d{2})?/g) || []).map((s) => toNum(s)!);
@@ -223,17 +226,23 @@ export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
       const vm = tk.match(/(\d{1,2})%/);
       if (!vm) continue;
       vatRate = Number(vm[1]);
-      const tail = tk.slice(tk.indexOf('%') + 1);
-      const merged = tail + (NUM_GLUE_RE.test(tokens[k + 1] || '') ? tokens[k + 1] : '');
+      let merged = tk.slice(tk.indexOf('%') + 1);
+      let k2 = k + 1;
+      while ((merged.match(/\d+(?:[.,]\d{2})?/g) || []).length < 3 && k2 < Math.min(k + 3, tokens.length)) {
+        const lead = (tokens[k2].match(/^[\d.,]+/) || [])[0];
+        if (!lead || !/\d/.test(lead)) break;
+        merged += lead;
+        k2++;
+      }
       const vatNums = (merged.match(/\d+(?:[.,]\d{2})?/g) || []).map((s) => toNum(s)!);
       if (vatNums.length >= 2 && quantity > 0) {
         // vatNums[0] — сумма налога, vatNums[1] — стоимость с налогом
-        priceWithVat = Math.round((vatNums[1] / quantity) * 100) / 100;
+        priceWithVat = vatNums[1] / quantity; // без округления: итог документа = сумма строк с точностью до копейки
       }
       break;
     }
     if (priceWithVat == null && price != null && vatRate != null) {
-      priceWithVat = Math.round(price * (1 + vatRate / 100) * 100) / 100;
+      priceWithVat = price * (1 + vatRate / 100);
     }
 
     const row: SupplyRow = { article, name, quantity, price, vatRate, priceWithVat };
