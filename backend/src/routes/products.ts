@@ -770,6 +770,52 @@ router.get('/meta/movements', async (req, res) => {
 });
 
 /**
+ * GET /api/products/meta/stock-value
+ * Оценка остатка склада: закупочная сумма (последняя цена прихода по каждому товару × остаток)
+ * и розничная сумма (остаток × розничная цена, isRetail).
+ */
+router.get('/meta/stock-value', async (req, res) => {
+  try {
+    const retailType = await prisma.priceType.findFirst({ where: { isRetail: true, isActive: true, division: 'sale' } });
+    const products = await prisma.product.findMany({
+      where: { stocks: { some: { quantity: { gt: 0 } } } },
+      include: {
+        stocks: { select: { quantity: true } },
+        prices: retailType ? { where: { priceTypeId: retailType.id }, select: { price: true } } : false,
+      },
+    });
+    // последняя цена прихода по каждому товару (движения отсортированы от новых к старым)
+    const incomeMoves = await prisma.stockMovement.findMany({
+      where: { type: 'income', price: { not: null } },
+      orderBy: { date: 'desc' },
+      select: { productId: true, price: true },
+      take: 5000,
+    });
+    const lastBuyPrice = new Map<string, number>();
+    for (const m of incomeMoves) {
+      if (!lastBuyPrice.has(m.productId) && m.price) lastBuyPrice.set(m.productId, Number(m.price));
+    }
+    let buySum = 0, retailSum = 0, inPos = 0, inUnits = 0, outPos = 0;
+    for (const p of await prisma.product.findMany({ select: { id: true, stocks: { select: { quantity: true } } } })) {
+      const q = p.stocks.reduce((s: number, b: any) => s + b.quantity, 0);
+      if (q > 0) { inPos++; inUnits += q; } else outPos++;
+    }
+    for (const p of products) {
+      const q = p.stocks.reduce((s: number, b: any) => s + b.quantity, 0);
+      if (q <= 0) continue;
+      const bp = lastBuyPrice.get(p.id);
+      if (bp) buySum += q * bp;
+      const rp = (p.prices as any)?.[0]?.price;
+      if (rp) retailSum += q * Number(rp);
+    }
+    res.json({ buySum, retailSum, hasRetail: !!retailType, inPos, inUnits, outPos });
+  } catch (err: any) {
+    console.error('[products:stock-value]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * GET /api/products/meta/stats/top?limit=5|10|25|50&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
  * Виджеты «Самые продаваемые» и «Самые активные».
  * Продаваемые = расходные движения склада + заказы OZON (последние 90 дней, кэш 10 минут),
