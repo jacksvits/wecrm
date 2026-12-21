@@ -9,7 +9,12 @@ export interface SupplyRow {
   article: string;
   name: string;
   quantity: number;
+  /** цена без НДС (колонка «Цена» документа) */
   price: number | null;
+  /** ставка НДС, % (извлечена из документа; null — без НДС / не указана) */
+  vatRate: number | null;
+  /** закупочная цена с НДС (сумма с налогом / количество) */
+  priceWithVat: number | null;
 }
 
 export interface MatchedSupplyRow extends SupplyRow {
@@ -39,9 +44,12 @@ const HEADER_KEYWORDS: Record<keyof ColMap, RegExp> = {
   name: /наименование|название|номенклатура|^\s*товар|работ,\s*услуг/i,
   qty: /количество|кол-во|объ[её]м/i,
   price: /цена|тариф/i,
+  // «с ндс» проверяем раньше «ндс»: «Сумма с НДС» не должна попасть в ставку
+  withVat: /с\s*ндс|всего|итог/i,
+  vat: /ндс|ставка/i,
 };
 
-interface ColMap { article: number; name: number; qty: number; price: number }
+interface ColMap { article: number; name: number; qty: number; price: number; vat: number; withVat: number }
 
 export function parseSupplyXls(buffer: Buffer): SupplyRow[] {
   const wb = XLSX.read(buffer, { type: 'buffer' });
@@ -83,7 +91,23 @@ export function parseSupplyXls(buffer: Buffer): SupplyRow[] {
     if (!name && !article) continue;
     if (/итого|всего|к оплате/i.test(name) && !qty) continue; // итоговые строки
     if (qty == null) continue;
-    rows.push({ article, name, quantity: qty, price });
+    // НДС: ставка из колонки «НДС %» (22%, «22», 0.22) или из названия
+    let vatRate: number | null = null;
+    const vatRaw = cols.vat >= 0 ? String(r[cols.vat] ?? '').trim() : '';
+    if (vatRaw) {
+      const vm = vatRaw.match(/(\d{1,2})/);
+      if (vm) vatRate = Number(vm[1]);
+    }
+    if (vatRate == null && /ндс/i.test(name)) {
+      const nm = name.match(/ндс\s*(\d{1,2})\s*%/i);
+      if (nm) vatRate = Number(nm[1]);
+    }
+    // Закупочная цена с НДС: колонка «Сумма с НДС» / количество, иначе пересчёт
+    let priceWithVat: number | null = null;
+    const withVatSum = cols.withVat >= 0 ? toNum(r[cols.withVat]) : null;
+    if (withVatSum != null && qty > 0) priceWithVat = Math.round((withVatSum / qty) * 100) / 100;
+    else if (price != null && vatRate != null) priceWithVat = Math.round(price * (1 + vatRate / 100) * 100) / 100;
+    rows.push({ article, name, quantity: qty, price, vatRate, priceWithVat });
   }
   return rows;
 }
@@ -190,7 +214,29 @@ export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
     const price = nums.length > 1 ? nums[1] : null;
     if (quantity == null || price == null) { i++; continue; }
 
-    const row: SupplyRow = { article, name, quantity, price };
+    // НДС из хвоста строки: «акциза22%132.33733.85156Китай…» — ставка, сумма
+    // налога и стоимость с налогом (токены после чисел qty/price, ≤4 штук)
+    let vatRate: number | null = null;
+    let priceWithVat: number | null = null;
+    for (let k = after; k < Math.min(after + 4, tokens.length); k++) {
+      const tk = tokens[k];
+      const vm = tk.match(/(\d{1,2})%/);
+      if (!vm) continue;
+      vatRate = Number(vm[1]);
+      const tail = tk.slice(tk.indexOf('%') + 1);
+      const merged = tail + (NUM_GLUE_RE.test(tokens[k + 1] || '') ? tokens[k + 1] : '');
+      const vatNums = (merged.match(/\d+(?:[.,]\d{2})?/g) || []).map((s) => toNum(s)!);
+      if (vatNums.length >= 2 && quantity > 0) {
+        // vatNums[0] — сумма налога, vatNums[1] — стоимость с налогом
+        priceWithVat = Math.round((vatNums[1] / quantity) * 100) / 100;
+      }
+      break;
+    }
+    if (priceWithVat == null && price != null && vatRate != null) {
+      priceWithVat = Math.round(price * (1 + vatRate / 100) * 100) / 100;
+    }
+
+    const row: SupplyRow = { article, name, quantity, price, vatRate, priceWithVat };
     rows.push(row);
 
     // Хвост наименования: pdf-parse переносит часть названия за подвал страницы
