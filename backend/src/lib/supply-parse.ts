@@ -28,6 +28,10 @@ const CYR_TO_LAT: Record<string, string> = { А: 'A', В: 'B', С: 'C', Е: 'E',
 export const normCodeKey = (s: string) => s.trim().replace(/\s+/g, '').toUpperCase().split('').map((ch) => CYR_TO_LAT[ch] || ch).join('');
 export const normNameKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
+// Обратная кириллицизация look-alike латиницы из кривых PDF ('AOC6ep6aHK' → 'АОСбербанк')
+const LAT_TO_CYR: Record<string, string> = { A: 'А', B: 'В', C: 'С', E: 'Е', H: 'Н', K: 'К', M: 'М', O: 'О', P: 'Р', T: 'Т', X: 'Х', Y: 'У', a: 'а', c: 'с', e: 'е', k: 'к', o: 'о', p: 'р', x: 'х', '6': 'б' };
+const latToCyr = (s: string) => s.split('').map((ch) => LAT_TO_CYR[ch] || ch).join('');
+
 // «12 593», «12593,50», «12 590 руб.» и т.п. → число
 function toNum(v: unknown): number | null {
   if (v == null || v === '') return null;
@@ -88,14 +92,65 @@ export function parseSupplyXls(buffer: Buffer): SupplyParseResult {
   }
 
   // Поставщик из шапки файла: «Поставщик: ООО …» / «Продавец: …»
+  // (название может быть в той же ячейке после двоеточия или в следующей непустой)
   let supplierOrg: string | null = null;
   for (let i = 0; i < Math.min(raw.length, 40); i++) {
     const cells = (raw[i] || []).map((c) => String(c ?? '').trim());
-    for (const cell of cells) {
+    for (let idx = 0; idx < cells.length; idx++) {
+      const cell = cells[idx];
       const m = cell.match(/(?:поставщик|продавец)\s*[:.]\s*(.+)/i);
       if (m && m[1].trim().length >= 3) { supplierOrg = m[1].trim(); break; }
+      if (/^\s*(?:поставщик|продавец)\s*[:.]?\s*$/i.test(cell)) {
+        const next = cells.slice(idx + 1).find((x) => x.length >= 3);
+        if (next) { supplierOrg = next; break; }
+      }
     }
     if (supplierOrg) break;
+  }
+
+  // Реквизиты поставщика: ИНН/КПП/ОГРН/адрес из строки «Поставщик», банк — из блока реквизитов
+  let supplierRequisites: SupplierRequisites | null = null;
+  if (supplierOrg) {
+    const inn = supplierOrg.match(/ИНН\s*(\d{10,12})/i)?.[1] || null;
+    const kpp = supplierOrg.match(/КПП\s*(\d{9})/i)?.[1] || null;
+    const ogrn = supplierOrg.match(/ОГРН\s*(\d{13})/i)?.[1] || null;
+    let name = supplierOrg.split(/,\s*ИНН/i)[0].trim() || supplierOrg;
+    if (/^["«].*["»]$/.test(name)) name = name.slice(1, -1); // снимаем только парные кавычки
+    const addrM = supplierOrg.match(/КПП\s*\d{9},\s*(.+?)(?:,\s*тел\.?|$)/i);
+    let bik: string | null = null;
+    let account: string | null = null;
+    let corrAccount: string | null = null;
+    let bankName: string | null = null;
+    const accounts: { value: string; row: number }[] = [];
+    for (let i = 0; i < Math.min(raw.length, 45); i++) {
+      const cells = (raw[i] || []).map((c) => String(c ?? '').trim()).filter((x) => x);
+      for (let idx = 0; idx < cells.length; idx++) {
+        const c = cells[idx];
+        if (/^бик[.:]?$/i.test(c)) {
+          const v = cells.slice(idx + 1).find((x) => /^\d{9}$/.test(x));
+          if (v) bik = v;
+        }
+        if (/^сч\.?\s*№?$|^сч[её]т$/i.test(c)) {
+          const v = cells.slice(idx + 1).find((x) => /^\d{20}$/.test(x));
+          if (v) accounts.push({ value: v, row: i });
+        }
+        // название банка — ячейка со словом «банк», но не подпись («Банк получателя»)
+        if (/банк/i.test(c) && !/получателя|плательщика|реквизит/i.test(c) && c.replace(/банк/gi, '').trim().length >= 2) {
+          if (!bankName) bankName = c;
+        }
+      }
+    }
+    for (const a of accounts) {
+      if (a.value.startsWith('30101')) { if (!corrAccount) corrAccount = a.value; }
+      else if (!account) account = a.value;
+    }
+    if (!corrAccount && accounts.length >= 2) corrAccount = accounts[0].value;
+    if (!account && accounts.length >= 2) account = accounts[1].value;
+    supplierRequisites = {
+      name, inn, kpp, ogrn,
+      bik, account, corrAccount, bankName,
+      legalAddress: addrM ? addrM[1].trim() : null,
+    };
   }
 
   const rows: SupplyRow[] = [];
@@ -127,7 +182,7 @@ export function parseSupplyXls(buffer: Buffer): SupplyParseResult {
     else if (price != null && vatRate != null) priceWithVat = price * (1 + vatRate / 100);
     rows.push({ article, name, quantity: qty, price, vatRate, priceWithVat });
   }
-  return { rows, supplierOrg };
+  return { rows, supplierOrg, supplierRequisites };
 }
 
 /* ================= PDF ================= */
@@ -166,9 +221,25 @@ function isArticleStart(t: string): boolean {
   return ARTICLE_FRAG_RE.test(t) && /[A-Z]/.test(t) && /[-_/()]|\d/.test(t);
 }
 
+// Реквизиты поставщика/продавца из документа (для карточки организации)
+export interface SupplierRequisites {
+  name: string | null;
+  inn: string | null;
+  kpp: string | null;
+  ogrn: string | null;
+  bik: string | null;
+  /** расчётный счёт */
+  account: string | null;
+  /** корреспондентский счёт */
+  corrAccount: string | null;
+  bankName: string | null;
+  legalAddress: string | null;
+}
+
 export interface SupplyParseResult {
   rows: SupplyRow[];
   supplierOrg: string | null;
+  supplierRequisites: SupplierRequisites | null;
 }
 
 // «ПродавецООО "КЛОТИС ТРЕЙД"» → ООО "КЛОТИС ТРЕЙД" (реквизит (2) счёта-фактуры/УПД)
@@ -184,14 +255,48 @@ function extractSellerFromTokens(tokens: string[]): string | null {
     if (/^[А-ЯЁA-Z0-9"«».,-]+$/i.test(t)) parts.push(t);
     else break;
   }
-  const name = parts.join(' ').replace(/[",]+$/g, '').replace(/^[",]+/g, '').trim();
+  let name = parts.join(' ').replace(/[",]+$/g, '').replace(/^[",]+/g, '').trim();
+  if (((name.match(/"/g) || []).length % 2) === 1) name += '"'; // сохраняем парные кавычки
   return name.length >= 3 ? name : null;
+}
+
+// Реквизиты продавца из потока токенов УПД/счёт-фактуры:
+// «ИНН/КПП 9715264583/771501001», «Р/с40702810338000146617.□АОСбербанк.БИК044525225.К/с30101810400000000225»
+function extractRequisitesFromTokens(tokens: string[]): SupplierRequisites | null {
+  const text = tokens.join(' ');
+  const innKpp = text.match(/(\d{10,12})\s*\/\s*(\d{9})/);
+  const inn = innKpp ? innKpp[1] : (text.match(/ИНН\s*[/.]?\s*(\d{10,12})/i)?.[1] || null);
+  const kpp = innKpp ? innKpp[2] : (text.match(/КПП\s*[/.]?\s*(\d{9})/i)?.[1] || null);
+  const ogrn = text.match(/ОГРН\s*(\d{13})/i)?.[1] || null;
+  const bik = text.match(/(?:БИК|6HK|BИK|БNK|6ИK)\s*[.:]?\s*(\d{9})/i)?.[1] || null;
+  const account = text.match(/[РP]\s*\/\s*[сc]\s*[.:]?\s*(\d{20})/i)?.[1] || null;
+  const corrAccount = text.match(/[КK]\s*\/\s*[сc]\s*[.:]?\s*(\d{20})/i)?.[1] || null;
+  const bankRaw = text.match(/[РP]\s*\/\s*[сc]\s*[.:]?\s*\d{20}[,\.\s□•]*([^.□\d]{2,40}?)[,\.\s]*(?:БИК|6HK|BИK|БNK)/i)?.[1];
+  const bankName = bankRaw ? latToCyr(bankRaw.replace(/\s+/g, ' ')).trim() : null;
+  // адрес продавца — токен вида «PoccnЯ,127254,MockBa,...» с индексом
+  // адрес продавца — последовательность токенов от «Адрес» до маркера «(2а)»
+  let legalAddress: string | null = null;
+  const addrIdx = tokens.findIndex((t) => /^Адрес/i.test(t));
+  if (addrIdx >= 0) {
+    const parts: string[] = [];
+    for (let k = addrIdx; k < Math.min(addrIdx + 30, tokens.length); k++) {
+      const t = tokens[k];
+      if (/^\(\d+[а-я]?\)$/.test(t)) break; // маркер реквизита «(2а)»
+      parts.push(t);
+    }
+    const joined = latToCyr(parts.join(' ')).replace(/[\uFF0C]/g, ',').replace(/^Адрес/, '').trim();
+    if (joined.length >= 8) legalAddress = joined;
+  }
+  const name = extractSellerFromTokens(tokens);
+  if (!inn && !kpp && !bik && !account && !name) return null;
+  return { name, inn, kpp, ogrn, bik, account, corrAccount, bankName, legalAddress };
 }
 
 export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyParseResult> {
   const data = await pdfParse(buffer);
   const tokens = String(data.text || '').split(/\s+/).filter(Boolean);
   const supplierOrg = extractSellerFromTokens(tokens);
+  const supplierRequisites = extractRequisitesFromTokens(tokens);
   const rows: SupplyRow[] = [];
 
   let i = 0;
@@ -305,7 +410,7 @@ export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyParseResult>
     i = Math.max(m, after);
     if (m < tokens.length && TOTALS_RE.test(tokens[m])) break; // таблица закончилась
   }
-  return { rows, supplierOrg };
+  return { rows, supplierOrg, supplierRequisites };
 }
 
 /* ================= Вход по имени файла ================= */
