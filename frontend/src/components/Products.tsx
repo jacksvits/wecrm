@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type DragEvent as ReactDragEvent } from 'react';
 import ReactQuill from './LazyQuill' ;
 import { format } from 'date-fns';
 import { api } from '../api/client';
@@ -723,6 +723,62 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const [mostActive, setMostActive] = useState<MostActiveItem[]>([]);
   const [topLimit, setTopLimit] = useState(10);
   const [activeLimit, setActiveLimit] = useState(10);
+
+  // ===== Порядок виджетов вкладки «Статистика» (drag&drop, запоминается в localStorage) =====
+  type StatsWidgetId = 'reserves' | 'stock' | 'value' | 'active' | 'sellers' | 'history';
+  const DEFAULT_STATS_ORDER: StatsWidgetId[] = ['reserves', 'stock', 'value', 'active', 'sellers', 'history'];
+  const [statsOrder, setStatsOrder] = useState<StatsWidgetId[]>(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('statsWidgetsOrder') || 'null');
+      if (Array.isArray(s) && s.length && s.every((x: string) => (DEFAULT_STATS_ORDER as string[]).includes(x))) return s as StatsWidgetId[];
+    } catch { /* ignore */ }
+    return DEFAULT_STATS_ORDER;
+  });
+  const [dragId, setDragId] = useState<StatsWidgetId | null>(null);
+  const moveStatsWidget = (target: StatsWidgetId) => {
+    if (!dragId || dragId === target) return;
+    setStatsOrder(prev => {
+      const next = prev.filter(x => x !== dragId);
+      next.splice(next.indexOf(target), 0, dragId);
+      try { localStorage.setItem('statsWidgetsOrder', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+  const statsWidgetOrder = (id: StatsWidgetId) => ({ order: statsOrder.indexOf(id) * 10 });
+  const statsDragProps = (id: StatsWidgetId) => ({
+    onDragOver: (e: ReactDragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; },
+    onDrop: () => moveStatsWidget(id),
+  });
+  const dragHandle = (id: StatsWidgetId) => (
+    <span
+      draggable
+      onDragStart={e => { e.dataTransfer.setData('text/plain', ''); e.dataTransfer.effectAllowed = 'move'; setDragId(id); }}
+      onDragEnd={() => setDragId(null)}
+      title='Перетащить для изменения порядка виджетов'
+      style={{ position: 'absolute', top: 10, right: 10, cursor: 'grab', color: 'var(--text-muted)', fontSize: 14, userSelect: 'none', zIndex: 2, lineHeight: 1 }}
+    >&#x2807;</span>
+  );
+  // Данные виджетов «Складской остаток» и «Цена склада»
+  const statsStockInfo = useMemo(() => {
+    let inPos = 0, inUnits = 0, outPos = 0;
+    for (const pr of products) {
+      const q = totalStock(pr);
+      if (q > 0) { inPos++; inUnits += q; } else outPos++;
+    }
+    return { inPos, inUnits, outPos };
+  }, [products]);
+  const statsValueInfo = useMemo(() => {
+    const buyId = visiblePriceTypes.find(t => /закуп/i.test(t.label || t.name))?.id;
+    const retailId = visiblePriceTypes.find(t => /рознич/i.test(t.label || t.name))?.id;
+    let buySum = 0, retailSum = 0;
+    for (const pr of products) {
+      const q = totalStock(pr);
+      if (q <= 0) continue;
+      if (buyId) buySum += q * (priceOf(pr, buyId) || 0);
+      if (retailId) retailSum += q * (priceOf(pr, retailId) || 0);
+    }
+    return { buySum, retailSum, hasBuy: !!buyId, hasRetail: !!retailId };
+  }, [products, visiblePriceTypes]);
   // периоды топов: независимые у каждого виджета, по умолчанию — текущая неделя
   type TopPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
   const [sellPeriod, setSellPeriod] = useState<TopPeriod>('week');
@@ -1404,9 +1460,46 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       {/* ===== Статистика ===== */}
       {effectiveTab === 'stats' && (
         <div className='mobile-grid-1' style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(520px, 1fr))', gap: 16, alignItems: 'start' }}>
+          {/* Виджет «Складской остаток»: сколько позиций в наличии / нет в наличии */}
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', position: 'relative', ...statsWidgetOrder('stock') }} {...statsDragProps('stock')}>
+            {dragHandle('stock')}
+            <div style={{ padding: '12px 12px 8px' }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Складской остаток</h3>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>по позициям каталога</div>
+            </div>
+            <div style={{ padding: '0 12px 12px', display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 14 }}>
+                <span style={{ color: 'var(--text-secondary)' }}>В наличии</span>
+                <b style={{ whiteSpace: 'nowrap' }}>{statsStockInfo.inPos} поз. · {fmtMoney(statsStockInfo.inUnits)} шт</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 14 }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Нет в наличии</span>
+                <b style={{ whiteSpace: 'nowrap' }}>{statsStockInfo.outPos} поз.</b>
+              </div>
+            </div>
+          </div>
+          {/* Виджет «Цена склада»: закупочная и розничная сумма остатка */}
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', position: 'relative', ...statsWidgetOrder('value') }} {...statsDragProps('value')}>
+            {dragHandle('value')}
+            <div style={{ padding: '12px 12px 8px' }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Цена склада</h3>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>оценка текущего остатка</div>
+            </div>
+            <div style={{ padding: '0 12px 12px', display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 14 }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Закупочная</span>
+                <b style={{ whiteSpace: 'nowrap' }}>{statsValueInfo.hasBuy ? `${fmtMoney(statsValueInfo.buySum)} ₽` : 'нет типа цен «Закупочная»'}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 14 }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Розничная</span>
+                <b style={{ whiteSpace: 'nowrap' }}>{statsValueInfo.hasRetail ? `${fmtMoney(statsValueInfo.retailSum)} ₽` : 'нет типа цен «Розничная»'}</b>
+              </div>
+            </div>
+          </div>
           {/* Виджет «Резервы по новым заказам» (перенесён из OZON Заказы) — на всю ширину сетки */}
           {ozonEnabled && (
-            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', gridColumn: '1 / -1' }}>
+            <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', gridColumn: '1 / -1', position: 'relative', ...statsWidgetOrder('reserves') }} {...statsDragProps('reserves')}>
+              {dragHandle('reserves')}
               <div style={{ padding: '12px 12px 8px' }}>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Резервы по новым заказам ({ozonReserves.reduce((sum, r) => sum + (r.quantity || 0), 0)} шт)</h3>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>неотгруженные заказы OZON за 7 дней</div>
@@ -1440,7 +1533,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           )}
 
           {/* Виджет «Самые активные»: позиции с самым частым изменением остатка */}
-          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', position: 'relative', ...statsWidgetOrder('active') }} {...statsDragProps('active')}>
+            {dragHandle('active')}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '12px 12px 8px', flexWrap: 'wrap' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Самые активные</h3>
@@ -1482,7 +1576,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
             </div>
           </div>
           {/* Виджет «Самые продаваемые»: расход склада + заказы OZON, выбор размера ТОПа */}
-          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden' }}>
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', position: 'relative', ...statsWidgetOrder('sellers') }} {...statsDragProps('sellers')}>
+            {dragHandle('sellers')}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', padding: '12px 12px 8px', flexWrap: 'wrap' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Самые продаваемые</h3>
@@ -1524,7 +1619,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
             </div>
           </div>
           {/* Виджет журнала: фильтры (склад + период) и постраничная пагинация (по 10 записей) */}
-          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', gridColumn: '1 / -1' }}>
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', gridColumn: '1 / -1', position: 'relative', ...statsWidgetOrder('history') }} {...statsDragProps('history')}>
+            {dragHandle('history')}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '12px 12px 8px' }}>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, marginRight: 8 }}>История движений</h3>
               <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>период:</span>
