@@ -437,6 +437,11 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     saveText: (tab: string, path: string, content: string, encoding?: string) => fetchApi("/api/files/text", { method: "PUT", body: JSON.stringify({ tabKey: tab, path, content, encoding }) }),
     upload: (tab: string, folderPath: string, formData: FormData) => fetch(`/api/files/upload?tab=${encodeURIComponent(tab)}&path=${encodeURIComponent(folderPath)}`, { method: "POST", headers: { "X-Auth-Token": getToken()! }, body: formData }).then(r => r.json()),
   },
+  stockDocs: {
+    list: (): Promise<any[]> => fetchApi('/api/stock-docs'),
+    create: (body: any): Promise<any> => fetchApi('/api/stock-docs', { method: 'POST', body: JSON.stringify(body) }),
+    pdfUrl: (id: string): string => `/api/stock-docs/${id}/pdf`,
+  },
   products: {
     list: (params?: string | { q?: string; categoryId?: string; noCategory?: boolean; kind?: string; division?: 'sale' | 'production' }): Promise<Product[]> => {
       const p = typeof params === 'string' ? { q: params } : (params ?? {});
