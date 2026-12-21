@@ -33,6 +33,23 @@ router.post('/supply-parse', supplyUpload.single('file'), async (req, res) => {
       return res.status(400).json({ error: 'Не удалось извлечь строки: поддерживаются XLSX и текстовые PDF (счёт, счёт-фактура, УПД, накладная)' });
     }
     const matched = await matchSupplyRows(rows, prisma, supplierOrg || '');
+    // текущая закупочная цена сопоставленных товаров (последний приход) — для колонки «Закупка в CRM»
+    const productIds = Array.from(new Set(matched.map((r: any) => r.productId).filter(Boolean)));
+    const lastPrices = new Map<string, number>();
+    if (productIds.length) {
+      const moves = await prisma.stockMovement.findMany({
+        where: { type: 'income', price: { not: null }, productId: { in: productIds } },
+        orderBy: { date: 'desc' },
+        select: { productId: true, price: true },
+        take: 5000,
+      });
+      for (const m of moves) {
+        if (!lastPrices.has(m.productId) && m.price != null) lastPrices.set(m.productId, Number(m.price));
+      }
+    }
+    for (const r of matched as any[]) {
+      r.currentPurchasePrice = r.productId ? (lastPrices.get(r.productId) ?? null) : null;
+    }
     // предпросмотр организации по ИНН (без изменений в БД)
     let supplierContact: { id: string; name: string; requisitesStatus: string | null } | null = null;
     if (supplierRequisites?.inn) {
