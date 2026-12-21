@@ -112,6 +112,19 @@ router.get('/', async (req, res) => {
 
 // Поиск контактов по списку email-адресов (привязка полей «От»/«Кому» писем к контактам CRM).
 // Возвращает карту: email (в нижнем регистре) → { id, name } первого совпавшего контакта.
+// Подтверждение реквизитов организации (снимает пометку «есть обновления»)
+router.post('/:id/confirm-requisites', async (req, res) => {
+  try {
+    const contact = await prisma.contact.update({
+      where: { id: String(req.params.id) },
+      data: { requisitesStatus: 'actual' },
+    });
+    res.json({ id: contact.id, requisitesStatus: contact.requisitesStatus });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.post('/by-emails', async (req, res) => {
   try {
     const raw = Array.isArray(req.body?.emails) ? req.body.emails : [];
