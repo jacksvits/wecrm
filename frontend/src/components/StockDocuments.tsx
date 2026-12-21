@@ -104,7 +104,7 @@ export default function StockDocuments() {
     setProductQuery((s) => ({ ...s, [idx]: q }));
     if (q.trim().length < 2) { setProductOptions((s) => ({ ...s, [idx]: [] })); return; }
     try {
-      const found: any[] = await api.products.list(`q=${encodeURIComponent(q)}`);
+      const found: any[] = await api.products.list({ q });
       setProductOptions((s) => ({ ...s, [idx]: found.slice(0, 8) }));
     } catch {
       setProductOptions((s) => ({ ...s, [idx]: [] }));
@@ -197,7 +197,7 @@ export default function StockDocuments() {
     setSupplySearch((s) => ({ ...s, [idx]: q }));
     if (q.trim().length < 2) { setSupplyOptions((s) => ({ ...s, [idx]: [] })); return; }
     try {
-      const found: any[] = await api.products.list(`q=${encodeURIComponent(q)}`);
+      const found: any[] = await api.products.list({ q });
       setSupplyOptions((s) => ({ ...s, [idx]: found.slice(0, 8) }));
     } catch {
       setSupplyOptions((s) => ({ ...s, [idx]: [] }));
