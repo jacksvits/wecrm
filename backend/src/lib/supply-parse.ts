@@ -284,19 +284,28 @@ export async function matchSupplyRows<T extends { article: string; name: string 
   });
   const byCode = new Map<string, { id: string; name: string }>();
   const byName = new Map<string, { id: string; name: string }>();
+  const allCodes: { key: string; rec: { id: string; name: string } }[] = [];
   for (const p of products) {
     const rec = { id: p.id, name: p.name };
     for (const code of [p.article, p.sku]) {
       const key = code ? normCodeKey(code) : '';
       if (key && !byCode.has(key)) byCode.set(key, rec);
+      if (key && key.length >= 5) allCodes.push({ key, rec });
     }
     const nKey = normNameKey(p.name);
     if (nKey && !byName.has(nKey)) byName.set(nKey, rec);
   }
   return rows.map((r) => {
-    const codeHit = r.article ? byCode.get(normCodeKey(r.article)) : undefined;
+    const rowKey = r.article ? normCodeKey(r.article) : '';
+    // 1) точное совпадение артикула/sku; 2) точное совпадение названия;
+    // 3) вхождение кода: «CRT-HP-CF218A-GRFT» ↔ sku «CF218A» (как у человека)
+    const codeHit = rowKey ? byCode.get(rowKey) : undefined;
     const nameHit = byName.get(normNameKey(r.name));
-    const hit = codeHit || nameHit;
+    let containsHit: { id: string; name: string } | undefined;
+    if (!codeHit && !nameHit && rowKey.length >= 5) {
+      containsHit = allCodes.find((c) => rowKey.includes(c.key) || c.key.includes(rowKey))?.rec;
+    }
+    const hit = codeHit || nameHit || containsHit;
     return { ...r, productId: hit?.id ?? null, productName: hit?.name ?? null, match: hit ? 'auto' : 'none' };
   });
 }
