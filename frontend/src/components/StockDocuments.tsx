@@ -1,5 +1,7 @@
-// Складские документы (оприходование / списание) на странице инвентаризации.
+// Складские документы (оприходование / списание / поступление по счёту)
+// на странице инвентаризации.
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api/client';
 
 interface StockDocLineDraft {
@@ -20,11 +22,39 @@ interface ProductOption {
   purchasePrice: number | null;
 }
 
-const inputStyle: React.CSSProperties = { padding: '6px 8px', border: '1px solid var(--border)', borderRadius: 4, fontSize: 13, width: '100%' };
-const thStyle: React.CSSProperties = { textAlign: 'left', padding: '6px 8px', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--border)' };
-const tdStyle: React.CSSProperties = { padding: '6px 8px', fontSize: 13, borderBottom: '1px solid var(--border)' };
-const btnStyle: React.CSSProperties = { padding: '6px 12px', borderRadius: 4, border: 'none', background: 'var(--accent)', color: '#fff', cursor: 'pointer', fontSize: 13 };
-const btnGhost: React.CSSProperties = { padding: '6px 12px', borderRadius: 4, border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer', fontSize: 13 };
+interface SupplyRow {
+  article: string;
+  name: string;
+  quantity: number;
+  price: number | null;
+  productId: string | null;
+  productName: string | null;
+  match: 'auto' | 'none';
+  isNew: boolean;
+}
+
+// Палитра — только существующие CSS-переменные проекта (см. index.css :root)
+const inputStyle: React.CSSProperties = { padding: '6px 8px', border: '1px solid var(--border-color)', borderRadius: 6, fontSize: 13, width: '100%', background: 'var(--bg-input)', color: 'var(--text-primary)' };
+const thStyle: React.CSSProperties = { textAlign: 'left', padding: '6px 8px', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' };
+const tdStyle: React.CSSProperties = { padding: '6px 8px', fontSize: 13, borderBottom: '1px solid var(--border-color)' };
+const btnStyle: React.CSSProperties = { padding: '6px 12px', borderRadius: 6, border: 'none', background: 'var(--accent-color)', color: '#fff', cursor: 'pointer', fontSize: 13 };
+const btnGhost: React.CSSProperties = { padding: '6px 12px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 13 };
+
+// Модалка по образцу FinanceDocumentModal: портал в body (иначе fixed ломается
+// внутри виджетов с CSS-transform), тёмная подложка, карточка var(--bg-card)
+const modalOverlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: 20 };
+const modalCard: React.CSSProperties = { background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 16, boxShadow: 'var(--shadow)', color: 'var(--text-primary)', padding: 16, maxHeight: '92vh', overflow: 'auto' };
+
+function Modal({ width, onClose, children }: { width: number; onClose: () => void; children: React.ReactNode }) {
+  return createPortal(
+    <div style={modalOverlay} onClick={onClose}>
+      <div style={{ ...modalCard, width, maxWidth: '96vw' }} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
+    </div>,
+    document.body
+  );
+}
 
 export default function StockDocuments() {
   const [docs, setDocs] = useState<any[]>([]);
@@ -41,6 +71,14 @@ export default function StockDocuments() {
   const [lines, setLines] = useState<StockDocLineDraft[]>([]);
   const [productQuery, setProductQuery] = useState<Record<number, string>>({});
   const [productOptions, setProductOptions] = useState<Record<number, ProductOption[]>>({});
+
+  // «Поступление по счёту»
+  const [supplyOpen, setSupplyOpen] = useState(false);
+  const [supplyRows, setSupplyRows] = useState<SupplyRow[]>([]);
+  const [supplyFileName, setSupplyFileName] = useState('');
+  const [supplyParsing, setSupplyParsing] = useState(false);
+  const [supplySearch, setSupplySearch] = useState<Record<number, string>>({});
+  const [supplyOptions, setSupplyOptions] = useState<Record<number, ProductOption[]>>({});
 
   const load = async () => {
     try {
@@ -129,20 +167,116 @@ export default function StockDocuments() {
     }
   };
 
+  /* ============ Поступление по счёту ============ */
+
+  const openSupply = () => {
+    setSupplyRows([]);
+    setSupplyFileName('');
+    setSupplySearch({});
+    setSupplyOptions({});
+    setError('');
+    setSupplyOpen(true);
+  };
+
+  const uploadSupply = async (file: File) => {
+    setError('');
+    setSupplyParsing(true);
+    try {
+      const res = await api.stockDocs.parseSupply(file);
+      setSupplyFileName(res.fileName || file.name);
+      setSupplyRows((res.rows || []).map((r: any) => ({ ...r, isNew: false })));
+      if (!(res.rows || []).length) setError('В файле не найдены строки с товарами');
+    } catch (e: any) {
+      setError(e?.message || 'Ошибка разбора файла');
+    } finally {
+      setSupplyParsing(false);
+    }
+  };
+
+  const searchSupplyProduct = async (idx: number, q: string) => {
+    setSupplySearch((s) => ({ ...s, [idx]: q }));
+    if (q.trim().length < 2) { setSupplyOptions((s) => ({ ...s, [idx]: [] })); return; }
+    try {
+      const found: any[] = await api.products.list(`q=${encodeURIComponent(q)}`);
+      setSupplyOptions((s) => ({ ...s, [idx]: found.slice(0, 8) }));
+    } catch {
+      setSupplyOptions((s) => ({ ...s, [idx]: [] }));
+    }
+  };
+
+  const pickSupplyProduct = (idx: number, p: ProductOption) => {
+    setSupplyRows((rs) => rs.map((r, i) => i === idx ? { ...r, productId: p.id, productName: p.name, match: 'auto', isNew: false } : r));
+    setSupplyOptions((s) => ({ ...s, [idx]: [] }));
+    setSupplySearch((s) => ({ ...s, [idx]: '' }));
+  };
+
+  const clearSupplyProduct = (idx: number) => {
+    setSupplyRows((rs) => rs.map((r, i) => i === idx ? { ...r, productId: null, productName: null, match: 'none', isNew: false } : r));
+    setSupplyOptions((s) => ({ ...s, [idx]: [] }));
+    setSupplySearch((s) => ({ ...s, [idx]: '' }));
+  };
+
+  const updateSupplyRow = (idx: number, patch: Partial<SupplyRow>) =>
+    setSupplyRows((rs) => rs.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+
+  const supplyTotal = useMemo(
+    () => supplyRows.reduce((acc, r) => acc + (Number(r.quantity) || 0) * (Number(r.price) || 0), 0),
+    [supplyRows]
+  );
+
+  const unmatchedCount = useMemo(() => supplyRows.filter((r) => !r.productId && !r.isNew).length, [supplyRows]);
+  const newCount = useMemo(() => supplyRows.filter((r) => r.isNew).length, [supplyRows]);
+
+  const submitSupply = async () => {
+    setError('');
+    if (!supplyRows.length) { setError('Нет строк для проведения'); return; }
+    if (!warehouseId) { setError('Выберите склад'); return; }
+    if (unmatchedCount > 0) { setError(`Сопоставьте товары или отметьте «новый» в ${unmatchedCount} строках`); return; }
+    try {
+      setSaving(true);
+      // Новые товары — создаём в каталоге (артикул поставщика сохраняем в sku)
+      const rows = [...supplyRows];
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i].isNew && !rows[i].productId) {
+          const created: any = await api.products.create({
+            name: rows[i].name || rows[i].article,
+            sku: rows[i].article || undefined,
+            unit: 'шт',
+          });
+          rows[i] = { ...rows[i], productId: created.id, productName: created.name };
+        }
+      }
+      await api.stockDocs.create({
+        type: 'income',
+        warehouseId,
+        date: docDate,
+        comment: `Поступление по счёту: ${supplyFileName}`,
+        lines: rows.map((r) => ({ productId: r.productId, quantity: Number(r.quantity), price: r.price == null ? null : Number(r.price) })),
+      });
+      setSupplyOpen(false);
+      await load();
+    } catch (e: any) {
+      setError(e?.message || 'Ошибка проведения поступления');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const fmtMoney = (n: number) => (Number(n) || 0).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fmtDate = (d: string) => { const dt = new Date(d); return Number.isNaN(dt.getTime()) ? d : dt.toLocaleDateString('ru-RU'); };
 
   return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 12, marginBottom: 12, background: 'var(--card-bg, transparent)' }}>
+    <div style={{ border: '1px solid var(--border-color)', borderRadius: 8, padding: 12, marginBottom: 12, background: 'var(--bg-card)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <b style={{ fontSize: 13 }}>Складские документы</b>
         <span style={{ flex: 1 }} />
         <button style={btnStyle} onClick={() => openModal('income')}>+ Оприходование</button>
         <button style={{ ...btnGhost, color: '#c62828' }} onClick={() => openModal('outcome')}>+ Списание</button>
+        <button style={{ ...btnGhost, color: 'var(--accent-color)' }} onClick={openSupply}>Поступление по счёту</button>
         <button style={btnGhost} onClick={load} disabled={loading}>{loading ? '…' : 'Обновить'}</button>
       </div>
 
-      {error && !modalOpen && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
+      {error && !modalOpen && !supplyOpen && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
 
       <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 10 }}>
         <thead>
@@ -177,99 +311,230 @@ export default function StockDocuments() {
       </table>
 
       {modalOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}
-             onClick={() => setModalOpen(false)}>
-          <div style={{ background: 'var(--bg)', borderRadius: 8, padding: 16, width: 860, maxWidth: '96vw', maxHeight: '92vh', overflow: 'auto' }}
-               onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <b>{type === 'income' ? 'Оприходование товара' : 'Списание товара'}</b>
-              <button style={btnGhost} onClick={() => setModalOpen(false)}>✕</button>
-            </div>
+        <Modal width={860} onClose={() => setModalOpen(false)}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <b>{type === 'income' ? 'Оприходование товара' : 'Списание товара'}</b>
+            <button style={btnGhost} onClick={() => setModalOpen(false)}>✕</button>
+          </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 10 }}>
-              <label style={{ fontSize: 12 }}>
-                Дата<br />
-                <input type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} />
-              </label>
-              <label style={{ fontSize: 12 }}>
-                Склад<br />
-                <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} style={{ ...inputStyle, marginTop: 4 }}>
-                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-                </select>
-              </label>
-              <label style={{ fontSize: 12 }}>
-                Комментарий (основание)<br />
-                <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="например: инвентаризация, брак, поступление от…" style={{ ...inputStyle, marginTop: 4 }} />
-              </label>
-            </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 10 }}>
+            <label style={{ fontSize: 12 }}>
+              Дата<br />
+              <input type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} />
+            </label>
+            <label style={{ fontSize: 12 }}>
+              Склад<br />
+              <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} style={{ ...inputStyle, marginTop: 4 }}>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </label>
+            <label style={{ fontSize: 12 }}>
+              Комментарий (основание)<br />
+              <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="например: инвентаризация, брак, поступление от…" style={{ ...inputStyle, marginTop: 4 }} />
+            </label>
+          </div>
 
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  <th style={{ ...thStyle, width: '38%' }}>Товар</th>
-                  <th style={{ ...thStyle, width: '12%' }}>Кол-во</th>
-                  <th style={{ ...thStyle, width: '16%' }}>Цена</th>
-                  <th style={{ ...thStyle, width: '14%' }}>Сумма</th>
-                  <th style={thStyle}></th>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr>
+                <th style={{ ...thStyle, width: '38%' }}>Товар</th>
+                <th style={{ ...thStyle, width: '12%' }}>Кол-во</th>
+                <th style={{ ...thStyle, width: '16%' }}>Цена</th>
+                <th style={{ ...thStyle, width: '14%' }}>Сумма</th>
+                <th style={thStyle}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, idx) => (
+                <tr key={idx}>
+                  <td style={tdStyle}>
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        value={productQuery[idx] ?? l.name}
+                        onChange={(e) => {
+                          updateLine(idx, { productId: '', name: e.target.value });
+                          searchProducts(idx, e.target.value);
+                        }}
+                        placeholder="Найти товар (название, артикул)…"
+                        style={inputStyle}
+                      />
+                      {(productOptions[idx] || []).length > 0 && (
+                        <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 6, zIndex: 10, maxHeight: 180, overflow: 'auto', boxShadow: 'var(--shadow)' }}>
+                          {productOptions[idx].map((p) => (
+                            <div key={p.id} onClick={() => pickProduct(idx, p)}
+                                 style={{ padding: '6px 8px', cursor: 'pointer', fontSize: 13 }}
+                                 onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                                 onMouseLeave={(e) => (e.currentTarget.style.background = '')}>
+                              {p.name}{p.article ? ` · ${p.article}` : ''}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                  <td style={tdStyle}>
+                    <input value={l.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} style={inputStyle} />
+                  </td>
+                  <td style={tdStyle}>
+                    <input value={l.price} onChange={(e) => updateLine(idx, { price: e.target.value })} style={inputStyle} placeholder="0.00" />
+                  </td>
+                  <td style={tdStyle}>{fmtMoney((parseFloat(l.quantity) || 0) * (parseFloat(l.price) || 0))}</td>
+                  <td style={tdStyle}>
+                    <button style={{ ...btnGhost, color: '#c62828' }} onClick={() => setLines((ls) => ls.filter((_, i) => i !== idx))}>✕</button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {lines.map((l, idx) => (
-                  <tr key={idx}>
-                    <td style={tdStyle}>
-                      <div style={{ position: 'relative' }}>
+              ))}
+            </tbody>
+          </table>
+
+          <div style={{ marginTop: 8 }}>
+            <button style={btnGhost} onClick={() => setLines((ls) => [...ls, { productId: '', name: '', article: '', unit: 'шт', quantity: '1', price: '' }])}>+ Добавить строку</button>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
+            <div style={{ fontSize: 14 }}>Итого: <b>{fmtMoney(total)} ₽</b></div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button style={btnGhost} onClick={() => setModalOpen(false)}>Отмена</button>
+              <button style={btnStyle} disabled={saving} onClick={submit}>{saving ? 'Проведение…' : 'Провести документ'}</button>
+            </div>
+          </div>
+          {error && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
+        </Modal>
+      )}
+
+      {supplyOpen && (
+        <Modal width={980} onClose={() => setSupplyOpen(false)}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <b>Поступление по счёту{supplyFileName ? `: ${supplyFileName}` : ''}</b>
+            <button style={btnGhost} onClick={() => setSupplyOpen(false)}>✕</button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 10 }}>
+            <label style={{ fontSize: 12 }}>
+              Дата<br />
+              <input type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} />
+            </label>
+            <label style={{ fontSize: 12 }}>
+              Склад поступления<br />
+              <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} style={{ ...inputStyle, marginTop: 4 }}>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            </label>
+            <label style={{ fontSize: 12 }}>
+              Файл счёта / счёт-фактуры / накладной (XLSX, PDF)<br />
+              <input
+                type="file"
+                accept=".xlsx,.xls,.pdf"
+                disabled={supplyParsing}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) uploadSupply(f);
+                  e.target.value = '';
+                }}
+                style={{ ...inputStyle, marginTop: 4, padding: 4 }}
+              />
+            </label>
+          </div>
+
+          {supplyParsing && <div style={{ fontSize: 13, color: 'var(--text-muted)', margin: '8px 0' }}>Разбор файла…</div>}
+
+          {supplyRows.length > 0 && (
+            <>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...thStyle, width: '26%' }}>Наименование из документа</th>
+                    <th style={{ ...thStyle, width: '14%' }}>Артикул</th>
+                    <th style={{ ...thStyle, width: '8%' }}>Кол-во</th>
+                    <th style={{ ...thStyle, width: '10%' }}>Цена</th>
+                    <th style={{ ...thStyle, width: '12%' }}>Сумма</th>
+                    <th style={thStyle}>Товар каталога</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {supplyRows.map((r, idx) => (
+                    <tr key={idx}>
+                      <td style={tdStyle}>{r.name}</td>
+                      <td style={tdStyle}>{r.article || ''}</td>
+                      <td style={tdStyle}>
+                        <input value={String(r.quantity)} onChange={(e) => updateSupplyRow(idx, { quantity: Number(e.target.value) || 0 })} style={inputStyle} />
+                      </td>
+                      <td style={tdStyle}>
                         <input
-                          value={productQuery[idx] ?? l.name}
-                          onChange={(e) => {
-                            updateLine(idx, { productId: '', name: e.target.value });
-                            searchProducts(idx, e.target.value);
-                          }}
-                          placeholder="Найти товар (название, артикул)…"
+                          value={r.price == null ? '' : String(r.price)}
+                          onChange={(e) => updateSupplyRow(idx, { price: e.target.value === '' ? null : Number(e.target.value) })}
                           style={inputStyle}
+                          placeholder="0.00"
                         />
-                        {(productOptions[idx] || []).length > 0 && (
-                          <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 4, zIndex: 10, maxHeight: 180, overflow: 'auto' }}>
-                            {productOptions[idx].map((p) => (
-                              <div key={p.id} onClick={() => pickProduct(idx, p)}
-                                   style={{ padding: '6px 8px', cursor: 'pointer', fontSize: 13 }}
-                                   onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--hover)')}
-                                   onMouseLeave={(e) => (e.currentTarget.style.background = '')}>
-                                {p.name}{p.article ? ` · ${p.article}` : ''}
+                      </td>
+                      <td style={tdStyle}>{fmtMoney((Number(r.quantity) || 0) * (Number(r.price) || 0))}</td>
+                      <td style={tdStyle}>
+                        {r.productId ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontSize: 12, color: '#2e7d32' }}>✓ {r.productName}</span>
+                            <button style={{ ...btnGhost, padding: '2px 8px', fontSize: 11 }} onClick={() => clearSupplyProduct(idx)}>сброс</button>
+                          </div>
+                        ) : (
+                          <div style={{ position: 'relative' }}>
+                            <input
+                              value={supplySearch[idx] ?? ''}
+                              onChange={(e) => searchSupplyProduct(idx, e.target.value)}
+                              placeholder="Найти товар в каталоге…"
+                              style={inputStyle}
+                            />
+                            {(supplyOptions[idx] || []).length > 0 && (
+                              <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 6, zIndex: 10, maxHeight: 180, overflow: 'auto', boxShadow: 'var(--shadow)' }}>
+                                {supplyOptions[idx].map((p) => (
+                                  <div key={p.id} onClick={() => pickSupplyProduct(idx, p)}
+                                       style={{ padding: '6px 8px', cursor: 'pointer', fontSize: 13 }}
+                                       onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                                       onMouseLeave={(e) => (e.currentTarget.style.background = '')}>
+                                    {p.name}{p.article ? ` · ${p.article}` : ''}
+                                  </div>
+                                ))}
                               </div>
-                            ))}
+                            )}
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, marginTop: 4, cursor: 'pointer', color: 'var(--text-muted)' }}>
+                              <input
+                                type="checkbox"
+                                checked={r.isNew}
+                                onChange={(e) => updateSupplyRow(idx, { isNew: e.target.checked })}
+                              />
+                              новый товар (создать в каталоге)
+                            </label>
                           </div>
                         )}
-                      </div>
-                    </td>
-                    <td style={tdStyle}>
-                      <input value={l.quantity} onChange={(e) => updateLine(idx, { quantity: e.target.value })} style={inputStyle} />
-                    </td>
-                    <td style={tdStyle}>
-                      <input value={l.price} onChange={(e) => updateLine(idx, { price: e.target.value })} style={inputStyle} placeholder="0.00" />
-                    </td>
-                    <td style={tdStyle}>{fmtMoney((parseFloat(l.quantity) || 0) * (parseFloat(l.price) || 0))}</td>
-                    <td style={tdStyle}>
-                      <button style={{ ...btnGhost, color: '#c62828' }} onClick={() => setLines((ls) => ls.filter((_, i) => i !== idx))}>✕</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
 
-            <div style={{ marginTop: 8 }}>
-              <button style={btnGhost} onClick={() => setLines((ls) => [...ls, { productId: '', name: '', article: '', unit: 'шт', quantity: '1', price: '' }])}>+ Добавить строку</button>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
-              <div style={{ fontSize: 14 }}>Итого: <b>{fmtMoney(total)} ₽</b></div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button style={btnGhost} onClick={() => setModalOpen(false)}>Отмена</button>
-                <button style={btnStyle} disabled={saving} onClick={submit}>{saving ? 'Проведение…' : 'Провести документ'}</button>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ fontSize: 13 }}>
+                  Итого: <b>{fmtMoney(supplyTotal)} ₽</b>
+                  <span style={{ color: 'var(--text-muted)', marginLeft: 12 }}>
+                    сопоставлено: {supplyRows.length - unmatchedCount - newCount}, новых: {newCount}, без совпадения: {unmatchedCount}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button style={btnGhost} onClick={() => setSupplyOpen(false)}>Отмена</button>
+                  <button style={btnStyle} disabled={saving || supplyParsing || unmatchedCount > 0} onClick={submitSupply}>
+                    {saving ? 'Проведение…' : 'Провести поступление'}
+                  </button>
+                </div>
               </div>
+            </>
+          )}
+
+          {!supplyParsing && !supplyRows.length && (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              Загрузите файл поставщика: строки (артикул, наименование, количество, цена) будут извлечены автоматически
+              и сопоставлены с каталогом. Несопоставленные позиции можно выбрать вручную или создать новым товаром.
             </div>
-            {error && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
-          </div>
-        </div>
+          )}
+          {error && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
+        </Modal>
       )}
     </div>
   );
