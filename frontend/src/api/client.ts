@@ -555,6 +555,10 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       if (params?.dateTo) qs.set('dateTo', params.dateTo);
       return fetchApi(`/api/products/meta/stats/top?${qs.toString()}`);
     },
+    // Виджет «Цена склада»: закупочная (последняя цена прихода × остаток) и розничная (остаток × цена isRetail)
+    stockValue: (): Promise<{ buySum: number; retailSum: number; hasRetail: boolean; inPos: number; inUnits: number; outPos: number }> => {
+      return fetchApi('/api/products/meta/stock-value');
+    },
     warehouses: {
       list: (division?: 'sale' | 'production'): Promise<Warehouse[]> => fetchApi(`/api/products/meta/warehouses${division ? `?division=${division}` : ''}`),
       create: (data: Partial<Warehouse>) => fetchApi('/api/products/meta/warehouses', { method: 'POST', body: JSON.stringify(data) }),
