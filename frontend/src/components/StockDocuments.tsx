@@ -26,7 +26,11 @@ interface SupplyRow {
   article: string;
   name: string;
   quantity: number;
+  /** цена без НДС из документа */
   price: number | null;
+  /** закупочная цена с НДС (null — НДС не извлечён) */
+  priceWithVat: number | null;
+  vatRate: number | null;
   productId: string | null;
   productName: string | null;
   match: 'auto' | 'none';
@@ -184,7 +188,8 @@ export default function StockDocuments() {
     try {
       const res = await api.stockDocs.parseSupply(file);
       setSupplyFileName(res.fileName || file.name);
-      setSupplyRows((res.rows || []).map((r: any) => ({ ...r, isNew: false })));
+      // Закупочная цена = цена с НДС (как в 1С); без НДС остаётся справочно в price
+      setSupplyRows((res.rows || []).map((r: any) => ({ ...r, price: r.priceWithVat != null ? r.priceWithVat : r.price, isNew: false })));
       if (!(res.rows || []).length) setError('В файле не найдены строки с товарами');
     } catch (e: any) {
       setError(e?.message || 'Ошибка разбора файла');
@@ -467,7 +472,10 @@ export default function StockDocuments() {
                           placeholder="0.00"
                         />
                       </td>
-                      <td style={tdStyle}>{fmtMoney((Number(r.quantity) || 0) * (Number(r.price) || 0))}</td>
+                      <td style={tdStyle}>
+                        {fmtMoney((Number(r.quantity) || 0) * (Number(r.price) || 0))}
+                        {r.vatRate != null && <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>в т.ч. НДС {r.vatRate}%</div>}
+                      </td>
                       <td style={tdStyle}>
                         {r.productId ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
