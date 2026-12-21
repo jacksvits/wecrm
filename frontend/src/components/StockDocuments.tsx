@@ -594,6 +594,7 @@ export default function StockDocuments() {
                     <th style={{ ...thStyle, width: '8%' }}>Кол-во</th>
                     <th style={{ ...thStyle, width: '10%' }}>Цена</th>
                     <th style={{ ...thStyle, width: '12%' }}>Сумма</th>
+                    <th style={{ ...thStyle, width: '11%' }} title="Текущая закупочная цена товара в CRM (последний приход); красным — расхождение с ценой в документе">Закупка в CRM</th>
                     <th style={thStyle}>Товар каталога</th>
                   </tr>
                 </thead>
@@ -616,6 +617,9 @@ export default function StockDocuments() {
                       <td style={tdStyle}>
                         {fmtMoney((Number(r.quantity) || 0) * (Number(r.price) || 0))}
                         {r.vatRate != null && <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>в т.ч. НДС {r.vatRate}%</div>}
+                      </td>
+                      <td style={{ ...tdStyle, fontWeight: 500, color: (r.currentPurchasePrice != null && r.price != null && Math.abs(Number(r.currentPurchasePrice) - Number(r.price)) > 0.011) ? '#c62828' : undefined }} title={r.currentPurchasePrice != null && r.price != null && Math.abs(Number(r.currentPurchasePrice) - Number(r.price)) > 0.011 ? `Цена в документе ${fmtMoney(Number(r.price))} ₽ ≠ закупка в CRM ${fmtMoney(Number(r.currentPurchasePrice))} ₽` : undefined}>
+                        {r.currentPurchasePrice != null ? fmtMoney(Number(r.currentPurchasePrice)) : '—'}
                       </td>
                       <td style={tdStyle}>
                         {r.productId ? (
