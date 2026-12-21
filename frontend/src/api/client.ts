@@ -441,6 +441,11 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     list: (): Promise<any[]> => fetchApi('/api/stock-docs'),
     create: (body: any): Promise<any> => fetchApi('/api/stock-docs', { method: 'POST', body: JSON.stringify(body) }),
     pdfUrl: (id: string): string => `/api/stock-docs/${id}/pdf`,
+    pdfBlob: async (id: string): Promise<Blob> => {
+      const res = await fetch(`/api/stock-docs/${id}/pdf`, { headers: { ...(getToken() ? { 'X-Auth-Token': getToken()! } : {}) } });
+      if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || `HTTP ${res.status}`); }
+      return res.blob();
+    },
     status: (id: string, status: string): Promise<any> => fetchApi(`/api/stock-docs/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
     update: (id: string, body: any): Promise<any> => fetchApi(`/api/stock-docs/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     supplierNomenclature: {
