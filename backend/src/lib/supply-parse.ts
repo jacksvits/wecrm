@@ -58,31 +58,40 @@ export function parseSupplyXls(buffer: Buffer): SupplyParseResult {
   const raw = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wsName], { header: 1, defval: '', raw: true });
   if (!raw.length) throw new Error('Лист пуст');
 
-  // Строка заголовков — первая с совпадениями по названию и количеству/цене
+  // Строка заголовков — ищем во всех листах книги, до 60 строк вглубь:
+  // в счетах/накладных сверху идёт шапка (банк-реквизиты, «Поставщик», «Покупатель»),
+  // таблица с заголовками начинается с ~10-й строки и ниже
   let cols: ColMap | null = null;
   let headerIdx = -1;
-  for (let i = 0; i < Math.min(raw.length, 10); i++) {
-    const row = (raw[i] || []).map((c) => String(c ?? ''));
-    const map: Record<string, number> = {};
-    let hits = 0;
-    row.forEach((cell, idx) => {
-      for (const [key, re] of Object.entries(HEADER_KEYWORDS)) {
-        if (map[key] === undefined && re.test(cell.trim())) { map[key] = idx; hits++; break; }
+  let sheetRaw: unknown[][] = raw;
+  for (const wsName of wb.SheetNames) {
+    const sheet = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wsName], { header: 1, defval: '', raw: true });
+    for (let i = 0; i < Math.min(sheet.length, 60); i++) {
+      const row = (sheet[i] || []).map((c) => String(c ?? ''));
+      const map: Record<string, number> = {};
+      let hits = 0;
+      row.forEach((cell, idx) => {
+        for (const [key, re] of Object.entries(HEADER_KEYWORDS)) {
+          if (map[key] === undefined && re.test(cell.trim())) { map[key] = idx; hits++; break; }
+        }
+      });
+      if (map.name !== undefined && (map.qty !== undefined || map.price !== undefined) && hits >= 2) {
+        cols = map as unknown as ColMap;
+        headerIdx = i;
+        sheetRaw = sheet;
+        break;
       }
-    });
-    if (map.name !== undefined && (map.qty !== undefined || map.price !== undefined) && hits >= 2) {
-      cols = map as unknown as ColMap;
-      headerIdx = i;
-      break;
     }
+    if (cols) break;
   }
+  raw = sheetRaw;
   if (!cols || headerIdx < 0) {
     throw new Error('Не распознаны заголовки: нужны столбцы «Наименование», «Количество», «Цена» (и «Артикул»)');
   }
 
   // Поставщик из шапки файла: «Поставщик: ООО …» / «Продавец: …»
   let supplierOrg: string | null = null;
-  for (let i = 0; i < Math.min(raw.length, 15); i++) {
+  for (let i = 0; i < Math.min(raw.length, 40); i++) {
     const cells = (raw[i] || []).map((c) => String(c ?? '').trim());
     for (const cell of cells) {
       const m = cell.match(/(?:поставщик|продавец)\s*[:.]\s*(.+)/i);
