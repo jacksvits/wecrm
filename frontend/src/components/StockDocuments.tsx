@@ -99,6 +99,8 @@ export default function StockDocuments() {
   const [supplySearch, setSupplySearch] = useState<Record<number, string>>({});
   const [supplyOptions, setSupplyOptions] = useState<Record<number, ProductOption[]>>({});
   const [supplierOrg, setSupplierOrg] = useState('');
+  const [supplyRequisites, setSupplyRequisites] = useState<any | null>(null);
+  const [supplyContact, setSupplyContact] = useState<any | null>(null);
   const [editingDoc, setEditingDoc] = useState<any | null>(null);
   const [editComment, setEditComment] = useState('');
   const [statusBusy, setStatusBusy] = useState(false);
@@ -208,6 +210,8 @@ export default function StockDocuments() {
       const res = await api.stockDocs.parseSupply(file);
       setSupplyFileName(res.fileName || file.name);
       setSupplierOrg(res.supplierOrg || '');
+      setSupplyRequisites(res.supplierRequisites || null);
+      setSupplyContact(res.supplierContact || null);
       // Закупочная цена = цена с НДС (как в 1С); без НДС остаётся справочно в price
       setSupplyRows((res.rows || []).map((r: any) => ({ ...r, price: r.priceWithVat != null ? r.priceWithVat : r.price, isNew: false })));
       if (!(res.rows || []).length) setError('В файле не найдены строки с товарами');
@@ -278,6 +282,7 @@ export default function StockDocuments() {
         comment: `Поступление по счёту: ${supplyFileName}`,
         status: 'waiting', // документ зафиксирован, остатки НЕ меняются до статуса «Принято»
         supplierOrg,
+        supplierRequisites: supplyRequisites,
         lines: rows.map((r) => ({
           productId: r.productId,
           quantity: Number(r.quantity),
@@ -556,6 +561,28 @@ export default function StockDocuments() {
           </div>
 
           {supplyParsing && <div style={{ fontSize: 13, color: 'var(--text-muted)', margin: '8px 0' }}>Разбор файла…</div>}
+
+          {supplyRequisites && (
+            <div style={{ border: '1px solid var(--border-color)', borderRadius: 10, padding: '10px 12px', margin: '8px 0', background: 'var(--bg-input)', fontSize: 13 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <b>{supplyRequisites.name || supplierOrg || 'Поставщик из документа'}</b>
+                {supplyContact
+                  ? (supplyContact.requisitesStatus === 'updated'
+                      ? <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#fdf3e3', color: '#b25e09' }}>Есть обновления в реквизитах организации</span>
+                      : <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#e9f5ea', color: '#2e7d32' }}>Реквизиты организации актуальны</span>)
+                  : <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#e3f2fd', color: '#1565c0' }}>Новая организация — будет создана автоматически</span>}
+              </div>
+              <div style={{ color: 'var(--text-secondary)', marginTop: 4, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                {supplyRequisites.inn && <span>ИНН {supplyRequisites.inn}</span>}
+                {supplyRequisites.kpp && <span>КПП {supplyRequisites.kpp}</span>}
+                {supplyRequisites.ogrn && <span>ОГРН {supplyRequisites.ogrn}</span>}
+                {supplyRequisites.bik && <span>БИК {supplyRequisites.bik}</span>}
+                {supplyRequisites.account && <span>р/с {supplyRequisites.account}</span>}
+                {supplyRequisites.corrAccount && <span>к/с {supplyRequisites.corrAccount}</span>}
+                {supplyRequisites.bankName && <span>{supplyRequisites.bankName}</span>}
+              </div>
+            </div>
+          )}
 
           {supplyRows.length > 0 && (
             <>
