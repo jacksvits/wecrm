@@ -51,7 +51,7 @@ const HEADER_KEYWORDS: Record<keyof ColMap, RegExp> = {
 
 interface ColMap { article: number; name: number; qty: number; price: number; vat: number; withVat: number }
 
-export function parseSupplyXls(buffer: Buffer): SupplyRow[] {
+export function parseSupplyXls(buffer: Buffer): SupplyParseResult {
   const wb = XLSX.read(buffer, { type: 'buffer' });
   const wsName = wb.SheetNames[0];
   if (!wsName) throw new Error('В файле нет листов');
@@ -78,6 +78,17 @@ export function parseSupplyXls(buffer: Buffer): SupplyRow[] {
   }
   if (!cols || headerIdx < 0) {
     throw new Error('Не распознаны заголовки: нужны столбцы «Наименование», «Количество», «Цена» (и «Артикул»)');
+  }
+
+  // Поставщик из шапки файла: «Поставщик: ООО …» / «Продавец: …»
+  let supplierOrg: string | null = null;
+  for (let i = 0; i < Math.min(raw.length, 15); i++) {
+    const cells = (raw[i] || []).map((c) => String(c ?? '').trim());
+    for (const cell of cells) {
+      const m = cell.match(/(?:поставщик|продавец)\s*[:.]\s*(.+)/i);
+      if (m && m[1].trim().length >= 3) { supplierOrg = m[1].trim(); break; }
+    }
+    if (supplierOrg) break;
   }
 
   const rows: SupplyRow[] = [];
@@ -109,7 +120,7 @@ export function parseSupplyXls(buffer: Buffer): SupplyRow[] {
     else if (price != null && vatRate != null) priceWithVat = price * (1 + vatRate / 100);
     rows.push({ article, name, quantity: qty, price, vatRate, priceWithVat });
   }
-  return rows;
+  return { rows, supplierOrg };
 }
 
 /* ================= PDF ================= */
@@ -148,9 +159,32 @@ function isArticleStart(t: string): boolean {
   return ARTICLE_FRAG_RE.test(t) && /[A-Z]/.test(t) && /[-_/()]|\d/.test(t);
 }
 
-export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
+export interface SupplyParseResult {
+  rows: SupplyRow[];
+  supplierOrg: string | null;
+}
+
+// «ПродавецООО "КЛОТИС ТРЕЙД"» → ООО "КЛОТИС ТРЕЙД" (реквизит (2) счёта-фактуры/УПД)
+function extractSellerFromTokens(tokens: string[]): string | null {
+  const idx = tokens.findIndex((t) => /продавец/i.test(t));
+  if (idx < 0) return null;
+  const parts: string[] = [];
+  const first = tokens[idx].replace(/^продавец/i, '');
+  if (first) parts.push(first);
+  for (let k = idx + 1; k < Math.min(idx + 8, tokens.length); k++) {
+    const t = tokens[k];
+    if (/^\(\d+[а-я]?\)$/.test(t)) break; // маркер реквизита «(2)»
+    if (/^[А-ЯЁA-Z0-9"«».,-]+$/i.test(t)) parts.push(t);
+    else break;
+  }
+  const name = parts.join(' ').replace(/[",]+$/g, '').replace(/^[",]+/g, '').trim();
+  return name.length >= 3 ? name : null;
+}
+
+export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyParseResult> {
   const data = await pdfParse(buffer);
   const tokens = String(data.text || '').split(/\s+/).filter(Boolean);
+  const supplierOrg = extractSellerFromTokens(tokens);
   const rows: SupplyRow[] = [];
 
   let i = 0;
@@ -262,14 +296,14 @@ export async function parseSupplyPdf(buffer: Buffer): Promise<SupplyRow[]> {
       m++;
     }
     i = Math.max(m, after);
-    if (m < tokens.length && TOTALS_RE.test(tokens[m])) return rows; // таблица закончилась
+    if (m < tokens.length && TOTALS_RE.test(tokens[m])) break; // таблица закончилась
   }
-  return rows;
+  return { rows, supplierOrg };
 }
 
 /* ================= Вход по имени файла ================= */
 
-export async function parseSupplyFile(buffer: Buffer, fileName: string): Promise<SupplyRow[]> {
+export async function parseSupplyFile(buffer: Buffer, fileName: string): Promise<SupplyParseResult> {
   const ext = (fileName.split('.').pop() || '').toLowerCase();
   if (['xlsx', 'xls'].includes(ext)) return parseSupplyXls(buffer);
   if (ext === 'pdf') return parseSupplyPdf(buffer);
@@ -285,7 +319,18 @@ export async function parseSupplyFile(buffer: Buffer, fileName: string): Promise
 export async function matchSupplyRows<T extends { article: string; name: string }>(
   rows: T[],
   prisma: any,
+  organization = '',
 ): Promise<(T & { productId: string | null; productName: string | null; match: 'auto' | 'none' })[]> {
+  // 0) запомненные сопоставления этого поставщика — приоритетнее прочих правил
+  const mappings = await prisma.supplierNomenclature.findMany({
+    where: { organization },
+    include: { product: { select: { id: true, name: true } } },
+  });
+  const bySupplierArticle = new Map<string, { id: string; name: string }>();
+  for (const m of mappings) {
+    const key = normCodeKey(m.article);
+    if (key && !bySupplierArticle.has(key)) bySupplierArticle.set(key, { id: m.product.id, name: m.product.name });
+  }
   const products = await prisma.product.findMany({
     where: { kind: 'product' },
     select: { id: true, name: true, article: true, sku: true },
@@ -308,13 +353,14 @@ export async function matchSupplyRows<T extends { article: string; name: string 
     const rowKey = r.article ? normCodeKey(r.article) : '';
     // 1) точное совпадение артикула/sku; 2) точное совпадение названия;
     // 3) вхождение кода: «CRT-HP-CF218A-GRFT» ↔ sku «CF218A» (как у человека)
+    const supplierHit = rowKey ? bySupplierArticle.get(rowKey) : undefined;
     const codeHit = rowKey ? byCode.get(rowKey) : undefined;
     const nameHit = byName.get(normNameKey(r.name));
     let containsHit: { id: string; name: string } | undefined;
     if (!codeHit && !nameHit && rowKey.length >= 5) {
       containsHit = allCodes.find((c) => rowKey.includes(c.key) || c.key.includes(rowKey))?.rec;
     }
-    const hit = codeHit || nameHit || containsHit;
+    const hit = supplierHit || codeHit || nameHit || containsHit;
     return { ...r, productId: hit?.id ?? null, productName: hit?.name ?? null, match: hit ? 'auto' : 'none' };
   });
 }
