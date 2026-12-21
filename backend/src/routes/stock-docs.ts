@@ -55,9 +55,18 @@ router.post('/supply-parse', supplyUpload.single('file'), async (req, res) => {
     if (supplierRequisites?.inn) {
       const org = await prisma.contact.findFirst({
         where: { kind: 'organization', inn: supplierRequisites.inn },
-        select: { id: true, name: true, requisitesStatus: true },
+        select: { id: true, name: true, requisitesStatus: true, kpp: true, ogrn: true, bik: true, account: true, corrAccount: true, bankName: true, legalAddress: true },
       });
-      if (org) supplierContact = org;
+      if (org) {
+        // статус для бейджа: сравниваем реквизиты документа с карточкой, а не только флаг
+        const REQ_FIELDS = ['kpp', 'ogrn', 'bik', 'account', 'corrAccount', 'bankName', 'legalAddress'] as const;
+        let differs = false;
+        for (const k of REQ_FIELDS) {
+          const v = (supplierRequisites as any)?.[k];
+          if (v && (org as any)[k] !== String(v)) differs = true;
+        }
+        supplierContact = { id: org.id, name: org.name, requisitesStatus: differs ? 'updated' : (org.requisitesStatus || 'actual') };
+      }
     }
     res.json({ rows: matched, fileName: originalName, supplierOrg, supplierRequisites, supplierContact });
   } catch (e: any) {
