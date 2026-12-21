@@ -53,9 +53,9 @@ interface ColMap { article: number; name: number; qty: number; price: number; va
 
 export function parseSupplyXls(buffer: Buffer): SupplyParseResult {
   const wb = XLSX.read(buffer, { type: 'buffer' });
-  const wsName = wb.SheetNames[0];
-  if (!wsName) throw new Error('В файле нет листов');
-  const raw = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wsName], { header: 1, defval: '', raw: true });
+  if (!wb.SheetNames.length) throw new Error('В файле нет листов');
+  // лист с таблицей определим по строке заголовков ниже; пока берём первый
+  let raw: unknown[][] = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });
   if (!raw.length) throw new Error('Лист пуст');
 
   // Строка заголовков — ищем во всех листах книги, до 60 строк вглубь:
@@ -63,7 +63,6 @@ export function parseSupplyXls(buffer: Buffer): SupplyParseResult {
   // таблица с заголовками начинается с ~10-й строки и ниже
   let cols: ColMap | null = null;
   let headerIdx = -1;
-  let sheetRaw: unknown[][] = raw;
   for (const wsName of wb.SheetNames) {
     const sheet = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wsName], { header: 1, defval: '', raw: true });
     for (let i = 0; i < Math.min(sheet.length, 60); i++) {
@@ -78,13 +77,12 @@ export function parseSupplyXls(buffer: Buffer): SupplyParseResult {
       if (map.name !== undefined && (map.qty !== undefined || map.price !== undefined) && hits >= 2) {
         cols = map as unknown as ColMap;
         headerIdx = i;
-        sheetRaw = sheet;
+        raw = sheet;
         break;
       }
     }
     if (cols) break;
   }
-  raw = sheetRaw;
   if (!cols || headerIdx < 0) {
     throw new Error('Не распознаны заголовки: нужны столбцы «Наименование», «Количество», «Цена» (и «Артикул»)');
   }
