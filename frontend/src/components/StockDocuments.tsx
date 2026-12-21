@@ -60,6 +60,21 @@ function Modal({ width, onClose, children }: { width: number; onClose: () => voi
   );
 }
 
+const STATUS_META: Record<string, { label: string; color: string; bg: string }> = {
+  waiting: { label: 'Ожидание', color: '#b25e09', bg: '#fdf3e3' },
+  accepted: { label: 'Принято', color: '#2e7d32', bg: '#e9f5ea' },
+  cancelled: { label: 'Отменено', color: '#777', bg: '#f0f0f0' },
+};
+
+function StatusChip({ status }: { status?: string }) {
+  const meta = STATUS_META[status || 'accepted'] || STATUS_META.accepted;
+  return (
+    <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 10, color: meta.color, background: meta.bg, whiteSpace: 'nowrap' }}>
+      {meta.label}
+    </span>
+  );
+}
+
 export default function StockDocuments() {
   const [docs, setDocs] = useState<any[]>([]);
   const [warehouses, setWarehouses] = useState<any[]>([]);
@@ -83,6 +98,10 @@ export default function StockDocuments() {
   const [supplyParsing, setSupplyParsing] = useState(false);
   const [supplySearch, setSupplySearch] = useState<Record<number, string>>({});
   const [supplyOptions, setSupplyOptions] = useState<Record<number, ProductOption[]>>({});
+  const [supplierOrg, setSupplierOrg] = useState('');
+  const [editingDoc, setEditingDoc] = useState<any | null>(null);
+  const [editComment, setEditComment] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
 
   const load = async () => {
     try {
@@ -188,6 +207,7 @@ export default function StockDocuments() {
     try {
       const res = await api.stockDocs.parseSupply(file);
       setSupplyFileName(res.fileName || file.name);
+      setSupplierOrg(res.supplierOrg || '');
       // Закупочная цена = цена с НДС (как в 1С); без НДС остаётся справочно в price
       setSupplyRows((res.rows || []).map((r: any) => ({ ...r, price: r.priceWithVat != null ? r.priceWithVat : r.price, isNew: false })));
       if (!(res.rows || []).length) setError('В файле не найдены строки с товарами');
@@ -256,7 +276,15 @@ export default function StockDocuments() {
         warehouseId,
         date: docDate,
         comment: `Поступление по счёту: ${supplyFileName}`,
-        lines: rows.map((r) => ({ productId: r.productId, quantity: Number(r.quantity), price: r.price == null ? null : Number(r.price) })),
+        status: 'waiting', // документ зафиксирован, остатки НЕ меняются до статуса «Принято»
+        supplierOrg,
+        lines: rows.map((r) => ({
+          productId: r.productId,
+          quantity: Number(r.quantity),
+          price: r.price == null ? null : Number(r.price),
+          supplierArticle: r.article,
+          supplierName: r.name,
+        })),
       });
       setSupplyOpen(false);
       await load();
@@ -264,6 +292,34 @@ export default function StockDocuments() {
       setError(e?.message || 'Ошибка проведения поступления');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const changeStatus = async (docId: string, status: string) => {
+    setError('');
+    setStatusBusy(true);
+    try {
+      await api.stockDocs.status(docId, status);
+      setEditingDoc(null);
+      await load();
+    } catch (e: any) {
+      setError(e?.message || 'Ошибка смены статуса');
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+
+  const saveComment = async () => {
+    if (!editingDoc) return;
+    setStatusBusy(true);
+    try {
+      await api.stockDocs.update(editingDoc.id, { comment: editComment });
+      setEditingDoc(null);
+      await load();
+    } catch (e: any) {
+      setError(e?.message || 'Ошибка сохранения');
+    } finally {
+      setStatusBusy(false);
     }
   };
 
@@ -288,7 +344,7 @@ export default function StockDocuments() {
           <tr>
             <th style={thStyle}>№</th><th style={thStyle}>Тип</th><th style={thStyle}>Дата</th>
             <th style={thStyle}>Склад</th><th style={thStyle}>Позиций</th><th style={thStyle}>Сумма</th>
-            <th style={thStyle}>Комментарий</th><th style={thStyle}>Печать</th>
+            <th style={thStyle}>Комментарий</th><th style={thStyle}>Статус</th><th style={thStyle}></th>
           </tr>
         </thead>
         <tbody>
@@ -303,15 +359,23 @@ export default function StockDocuments() {
                 <td style={tdStyle}>{(d.lines || []).length}</td>
                 <td style={tdStyle}>{fmtMoney(sum)} ₽</td>
                 <td style={{ ...tdStyle, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.comment || ''}</td>
+                <td style={tdStyle}><StatusChip status={d.status} /></td>
                 <td style={tdStyle}>
-                  <a href={api.stockDocs.pdfUrl(d.id)} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
-                    {d.type === 'income' ? 'Счёт-фактура' : 'Акт списания'}
-                  </a>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <a href={api.stockDocs.pdfUrl(d.id)} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
+                      {d.type === 'income' ? 'Счёт-фактура' : 'Акт списания'}
+                    </a>
+                    <button
+                      title="Редактировать / статус"
+                      style={{ ...btnGhost, padding: '2px 8px', fontSize: 12 }}
+                      onClick={() => { setEditingDoc(d); setEditComment(d.comment || ''); setError(''); }}
+                    >✎</button>
+                  </div>
                 </td>
               </tr>
             );
           })}
-          {!docs.length && <tr><td style={tdStyle} colSpan={8}>{loading ? 'Загрузка…' : 'Документов пока нет'}</td></tr>}
+          {!docs.length && <tr><td style={tdStyle} colSpan={9}>{loading ? 'Загрузка…' : 'Документов пока нет'}</td></tr>}
         </tbody>
       </table>
 
@@ -403,6 +467,56 @@ export default function StockDocuments() {
               <button style={btnStyle} disabled={saving} onClick={submit}>{saving ? 'Проведение…' : 'Провести документ'}</button>
             </div>
           </div>
+          {error && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
+        </Modal>
+      )}
+
+      {editingDoc && (
+        <Modal width={640} onClose={() => setEditingDoc(null)}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <b>Документ №{editingDoc.number} · {editingDoc.type === 'income' ? 'Оприходование' : 'Списание'}</b>
+            <button style={btnGhost} onClick={() => setEditingDoc(null)}>✕</button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <StatusChip status={editingDoc.status} />
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {editingDoc.status === 'waiting' ? 'документ зафиксирован, остатки не изменены' :
+               editingDoc.status === 'accepted' ? 'проведён: товар на остатках' : 'отменён'}
+            </span>
+          </div>
+          {editingDoc.status !== 'accepted' && (
+            <button style={{ ...btnStyle, marginBottom: 10 }} disabled={statusBusy} onClick={() => changeStatus(editingDoc.id, 'accepted')}>
+              ✓ Принять на склад
+            </button>
+          )}
+          {editingDoc.status === 'accepted' && (
+            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+              <button style={btnGhost} disabled={statusBusy} onClick={() => changeStatus(editingDoc.id, 'waiting')}>Вернуть в «Ожидание»</button>
+              <button style={{ ...btnGhost, color: '#c62828' }} disabled={statusBusy} onClick={() => changeStatus(editingDoc.id, 'cancelled')}>Отменить (сторно)</button>
+            </div>
+          )}
+          {editingDoc.status === 'cancelled' && (
+            <button style={btnGhost} disabled={statusBusy} onClick={() => changeStatus(editingDoc.id, 'waiting')}>Вернуть в «Ожидание»</button>
+          )}
+          <label style={{ fontSize: 12, display: 'block', marginBottom: 10 }}>
+            Комментарий<br />
+            <input value={editComment} onChange={(e) => setEditComment(e.target.value)} style={{ ...inputStyle, marginTop: 4 }} />
+          </label>
+          <button style={btnGhost} disabled={statusBusy || editComment === (editingDoc.comment || '')} onClick={saveComment}>Сохранить комментарий</button>
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 12 }}>
+            <thead>
+              <tr><th style={thStyle}>Товар</th><th style={thStyle}>Кол-во</th><th style={thStyle}>Цена</th></tr>
+            </thead>
+            <tbody>
+              {(editingDoc.lines || []).map((l: any) => (
+                <tr key={l.id}>
+                  <td style={tdStyle}>{l.product?.name || '—'}</td>
+                  <td style={tdStyle}>{l.quantity}</td>
+                  <td style={tdStyle}>{l.price != null ? fmtMoney(l.price) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           {error && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
         </Modal>
       )}
@@ -528,7 +642,7 @@ export default function StockDocuments() {
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button style={btnGhost} onClick={() => setSupplyOpen(false)}>Отмена</button>
                   <button style={btnStyle} disabled={saving || supplyParsing || unmatchedCount > 0} onClick={submitSupply}>
-                    {saving ? 'Проведение…' : 'Провести поступление'}
+                    {saving ? 'Сохранение…' : 'Зафиксировать документ'}
                   </button>
                 </div>
               </div>
