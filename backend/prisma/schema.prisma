@@ -212,6 +212,9 @@ model Contact {
   bik          String?
   corrAccount  String?
   bankName     String?
+  // Статус реквизитов: «updated» — из загруженного документа пришли новые/изменённые реквизиты,
+  // ждут подтверждения кнопкой «Подтвердить реквизиты»; «actual» — реквизиты актуальны
+  requisitesStatus String? @map("requisites_status")
 
   // Contact-specific fields
   position         String?
@@ -1953,6 +1956,8 @@ model StockDocument {
   // accepted = принято (движения применены) | cancelled = отменено
   status      String   @default("accepted") @map("status")
   supplierOrg String?  @map("supplier_org") // поставщик из загруженного счёта
+  // привязка к карточке организации (по ИНН из реквизитов документа)
+  supplierContactId String? @map("supplier_contact_id")
   createdAt   DateTime @default(now()) @map("created_at")
 
   warehouse Warehouse            @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
