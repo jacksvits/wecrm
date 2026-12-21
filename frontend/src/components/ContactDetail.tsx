@@ -43,6 +43,20 @@ export function ContactDetail() {
   const [installerBusy, setInstallerBusy] = useState(false);
   const [installerHint, setInstallerHint] = useState('');
   const [lookupBusy, setLookupBusy] = useState<'inn' | 'bik' | null>(null);
+  const [reqBusy, setReqBusy] = useState(false);
+  // Подтверждение реквизитов, присланных документом поступления (снимает пометку «есть обновления»)
+  const confirmRequisites = async () => {
+    if (!contact) return;
+    try {
+      setReqBusy(true);
+      const updated = await api.contacts.confirmRequisites(contact.id);
+      setContact((prev) => prev ? { ...prev, requisitesStatus: updated.requisitesStatus } : prev);
+    } catch (e: any) {
+      alert(e.message || 'Ошибка подтверждения реквизитов');
+    } finally {
+      setReqBusy(false);
+    }
+  };
 
   useEffect(() => {
     api.contactTypes.list().then(setContactTypes).catch(() => {});
@@ -224,6 +238,20 @@ export function ContactDetail() {
                   </button>
                 </div>
               )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '2px 0 6px' }}>
+                {contact.requisitesStatus === 'updated' ? (
+                  <>
+                    <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#fdf3e3', color: '#b25e09' }}>Есть обновления в реквизитах организации</span>
+                    {canEdit && (
+                      <button onClick={confirmRequisites} disabled={reqBusy} style={{ padding: '4px 12px', borderRadius: 8, background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--border-color)', cursor: reqBusy ? 'wait' : 'pointer', fontSize: 13 }}>
+                        {reqBusy ? 'Сохранение…' : 'Подтвердить реквизиты'}
+                      </button>
+                    )}
+                  </>
+                ) : contact.requisitesStatus === 'actual' ? (
+                  <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#e9f5ea', color: '#2e7d32' }}>Реквизиты организации актуальны</span>
+                ) : null}
+              </div>
               {([
                 ['inn', 'ИНН'],
                 ['kpp', 'КПП'],
