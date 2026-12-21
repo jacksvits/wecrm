@@ -9,6 +9,8 @@ import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { buildStockDocPdf } from '../lib/stock-doc-pdf.js';
 import { amountToWords, formatDate } from '../lib/pko.js';
 import { currentTenant, uploadsRoot } from '../lib/tenant.js';
+import multer from 'multer';
+import { parseSupplyFile, matchSupplyRows } from '../lib/supply-parse.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -17,6 +19,24 @@ const DOC_TYPE_TITLES: Record<string, string> = {
   income: 'Счёт-фактура',
   outcome: 'Акт списания',
 };
+
+// Загрузка файла поступления (счёт/счёт-фактура/УПД/накладная): разбор и сопоставление с каталогом
+const supplyUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+
+router.post('/supply-parse', supplyUpload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Файл не загружен' });
+    const rows = await parseSupplyFile(req.file.buffer, req.file.originalname);
+    if (!rows.length) {
+      return res.status(400).json({ error: 'Не удалось извлечь строки: поддерживаются XLSX и текстовые PDF (счёт, счёт-фактура, УПД, накладная)' });
+    }
+    const matched = await matchSupplyRows(rows, prisma);
+    res.json({ rows: matched, fileName: req.file.originalname });
+  } catch (e: any) {
+    console.error('[stock-docs:supply-parse]', e);
+    res.status(400).json({ error: e.message });
+  }
+});
 
 // Список складских документов
 router.get('/', async (req: AuthRequest, res) => {
