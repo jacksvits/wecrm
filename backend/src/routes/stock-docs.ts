@@ -28,12 +28,21 @@ router.post('/supply-parse', supplyUpload.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Файл не загружен' });
     // busboy отдаёт имя файла в latin1 — приводим к UTF-8 (кириллица в счетах)
     const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
-    const { rows, supplierOrg } = await parseSupplyFile(req.file.buffer, originalName);
+    const { rows, supplierOrg, supplierRequisites } = await parseSupplyFile(req.file.buffer, originalName);
     if (!rows.length) {
       return res.status(400).json({ error: 'Не удалось извлечь строки: поддерживаются XLSX и текстовые PDF (счёт, счёт-фактура, УПД, накладная)' });
     }
     const matched = await matchSupplyRows(rows, prisma, supplierOrg || '');
-    res.json({ rows: matched, fileName: originalName, supplierOrg });
+    // предпросмотр организации по ИНН (без изменений в БД)
+    let supplierContact: { id: string; name: string; requisitesStatus: string | null } | null = null;
+    if (supplierRequisites?.inn) {
+      const org = await prisma.contact.findFirst({
+        where: { kind: 'organization', inn: supplierRequisites.inn },
+        select: { id: true, name: true, requisitesStatus: true },
+      });
+      if (org) supplierContact = org;
+    }
+    res.json({ rows: matched, fileName: originalName, supplierOrg, supplierRequisites, supplierContact });
   } catch (e: any) {
     console.error('[stock-docs:supply-parse]', e);
     res.status(400).json({ error: e.message });
@@ -175,7 +184,7 @@ router.get('/', async (req: AuthRequest, res) => {
 router.post('/', async (req: AuthRequest, res) => {
   try {
     const user = req.user!;
-    const { type, warehouseId, comment, date, lines, status, supplierOrg } = req.body || {};
+    const { type, warehouseId, comment, date, lines, status, supplierOrg, supplierRequisites } = req.body || {};
     // waiting = документ зафиксирован, остатки НЕ меняются; accepted = проведён
     const docStatus = status === 'waiting' ? 'waiting' : 'accepted';
     if (!['income', 'outcome'].includes(type)) {
@@ -192,7 +201,55 @@ router.post('/', async (req: AuthRequest, res) => {
     const docDate = date ? new Date(String(date)) : new Date();
     if (Number.isNaN(docDate.getTime())) return res.status(400).json({ error: 'Некорректная дата' });
 
+
+    // Реквизиты поставщика из документа: создаём организацию (по ИНН) или обновляем реквизиты.
+    // Статус: «updated» — документ принёс новые/изменённые реквизиты (ждут кнопку «Подтвердить»),
+    // «actual» — карточка уже содержит те же данные (или только что создана по этому документу).
+    const reqFields = ['inn', 'kpp', 'ogrn', 'bik', 'account', 'corrAccount', 'bankName', 'legalAddress'] as const;
+    let supplierContactIdRef: { id: string | null } = { id: null };
+    if (supplierRequisites && typeof supplierRequisites === 'object' && (supplierRequisites.inn || supplierOrg)) {
+      const req: Record<string, string | null> = {};
+      for (const k of reqFields) {
+        const v = supplierRequisites[k];
+        req[k] = v ? String(v).slice(0, 300) : null;
+      }
+      const orgName = String(supplierRequisites.name || supplierOrg || 'Организация').slice(0, 300);
+      const existing = req.inn
+        ? await prisma.contact.findFirst({ where: { kind: 'organization', inn: req.inn } })
+        : null;
+      if (!existing) {
+        const created = await prisma.contact.create({
+          data: {
+            kind: 'organization',
+            name: orgName,
+            inn: req.inn, kpp: req.kpp, ogrn: req.ogrn,
+            bik: req.bik, account: req.account, corrAccount: req.corrAccount,
+            bankName: req.bankName, legalAddress: req.legalAddress,
+            requisitesStatus: 'actual',
+          },
+        });
+        supplierContactIdRef.id = created.id;
+      } else {
+        let changed = false;
+        const data: Record<string, string> = {};
+        for (const k of reqFields) {
+          const v = req[k];
+          if (v && (existing as any)[k] !== v) {
+            data[k] = v;
+            if ((existing as any)[k]) changed = true; // изменение заполненного поля = обновление
+          }
+        }
+        if (Object.keys(data).length) changed = true; // заполнение пустых тоже обновление
+        await prisma.contact.update({
+          where: { id: existing.id },
+          data: { ...data, requisitesStatus: changed ? 'updated' : 'actual' },
+        });
+        supplierContactIdRef.id = existing.id;
+      }
+    }
+
     const doc = await prisma.$transaction(async (tx) => {
+
       const created = await tx.stockDocument.create({
         data: {
           type,
