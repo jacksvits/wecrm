@@ -767,18 +767,15 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     }
     return { inPos, inUnits, outPos };
   }, [products]);
-  const statsValueInfo = useMemo(() => {
-    const buyId = visiblePriceTypes.find(t => /закуп/i.test(t.label || t.name))?.id;
-    const retailId = visiblePriceTypes.find(t => /рознич/i.test(t.label || t.name))?.id;
-    let buySum = 0, retailSum = 0;
-    for (const pr of products) {
-      const q = totalStock(pr);
-      if (q <= 0) continue;
-      if (buyId) buySum += q * (priceOf(pr, buyId) || 0);
-      if (retailId) retailSum += q * (priceOf(pr, retailId) || 0);
-    }
-    return { buySum, retailSum, hasBuy: !!buyId, hasRetail: !!retailId };
-  }, [products, visiblePriceTypes]);
+  const [stockValue, setStockValue] = useState<{ buySum: number; retailSum: number; hasRetail: boolean } | null>(null);
+  useEffect(() => {
+    if (effectiveTab !== 'stats') return;
+    let alive = true;
+    api.products.stockValue()
+      .then(v => { if (alive) setStockValue({ buySum: v.buySum, retailSum: v.retailSum, hasRetail: v.hasRetail }); })
+      .catch(() => { if (alive) setStockValue(null); });
+    return () => { alive = false; };
+  }, [effectiveTab]);
   // периоды топов: независимые у каждого виджета, по умолчанию — текущая неделя
   type TopPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
   const [sellPeriod, setSellPeriod] = useState<TopPeriod>('week');
@@ -1488,11 +1485,11 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
             <div style={{ padding: '0 12px 12px', display: 'grid', gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 14 }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Закупочная</span>
-                <b style={{ whiteSpace: 'nowrap' }}>{statsValueInfo.hasBuy ? `${fmtMoney(statsValueInfo.buySum)} ₽` : 'нет типа цен «Закупочная»'}</b>
+                <b style={{ whiteSpace: 'nowrap' }}>{stockValue ? `${fmtMoney(stockValue.buySum)} ₽` : '—'}</b>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 14 }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Розничная</span>
-                <b style={{ whiteSpace: 'nowrap' }}>{statsValueInfo.hasRetail ? `${fmtMoney(statsValueInfo.retailSum)} ₽` : 'нет типа цен «Розничная»'}</b>
+                <b style={{ whiteSpace: 'nowrap' }}>{!stockValue ? '—' : stockValue.hasRetail ? `${fmtMoney(stockValue.retailSum)} ₽` : 'не задан розничный вид цен'}</b>
               </div>
             </div>
           </div>
