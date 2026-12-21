@@ -46,11 +46,14 @@ async function applyDocumentMovements(tx: any, doc: any, sign: 1 | -1, userId: s
   const lines = await tx.stockDocumentLine.findMany({ where: { documentId: doc.id } });
   for (const l of lines) {
     const qty = l.quantity * sign;
+    // сторно пишем движением ОБРАТНОГО типа: приход->расход, расход->приход,
+    // иначе откат прихода выглядит в журнале как повторное оприходование
+    const movementType = sign > 0 ? doc.type : (doc.type === 'income' ? 'outcome' : 'income');
     await tx.stockMovement.create({
       data: {
         productId: l.productId,
         warehouseId: doc.warehouseId,
-        type: doc.type,
+        type: movementType,
         quantity: l.quantity,
         price: l.price,
         date: new Date(),
