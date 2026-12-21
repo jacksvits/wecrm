@@ -26,12 +26,14 @@ const supplyUpload = multer({ storage: multer.memoryStorage(), limits: { fileSiz
 router.post('/supply-parse', supplyUpload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'Файл не загружен' });
-    const rows = await parseSupplyFile(req.file.buffer, req.file.originalname);
+    // busboy отдаёт имя файла в latin1 — приводим к UTF-8 (кириллица в счетах)
+    const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+    const rows = await parseSupplyFile(req.file.buffer, originalName);
     if (!rows.length) {
       return res.status(400).json({ error: 'Не удалось извлечь строки: поддерживаются XLSX и текстовые PDF (счёт, счёт-фактура, УПД, накладная)' });
     }
     const matched = await matchSupplyRows(rows, prisma);
-    res.json({ rows: matched, fileName: req.file.originalname });
+    res.json({ rows: matched, fileName: originalName });
   } catch (e: any) {
     console.error('[stock-docs:supply-parse]', e);
     res.status(400).json({ error: e.message });
