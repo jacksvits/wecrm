@@ -27,7 +27,6 @@ router.get('/', async (req: AuthRequest, res) => {
       include: {
         lines: { include: { product: { select: { id: true, name: true, article: true, unit: true } } } },
         warehouse: { select: { id: true, name: true } },
-        user: { select: { id: true, firstName: true, lastName: true } },
       },
     });
     res.json(docs);
