@@ -12,6 +12,7 @@ import StockDocuments from './StockDocuments';
 import { QrScanner } from './QrScanner';
 import { primeAudio } from '../lib/sound';
 import OzonOrdersPanel from './OzonOrdersPanel';
+import SupplierNomenclature from './SupplierNomenclature';
 
 const quillModules = {
   toolbar: [
@@ -36,6 +37,7 @@ const STOCK_DIVISION_TABS = [
   { key: 'sale', label: 'Реализация' },
   { key: 'production', label: 'Производство' },
   { key: 'inventory', label: 'Инвентаризация' },
+  { key: 'suppliers', label: 'Номенклатура поставщика' },
   { key: 'stats', label: 'Статистика' },
 ];
 
@@ -1379,6 +1381,9 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           onClose={() => setReserveDetail(null)}
         />
       )}
+
+      {/* ===== Номенклатура поставщика ===== */}
+      {effectiveTab === 'suppliers' && <SupplierNomenclature />}
 
       {/* ===== Инвентаризация ===== */}
       {effectiveTab === 'inventory' && (
