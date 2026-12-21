@@ -33,6 +33,8 @@ interface SupplyRow {
   vatRate: number | null;
   productId: string | null;
   productName: string | null;
+  /** последняя закупочная цена товара в CRM (для сравнения с ценой из документа) */
+  currentPurchasePrice: number | null;
   match: 'auto' | 'none';
   isNew: boolean;
 }
@@ -569,7 +571,9 @@ export default function StockDocuments() {
                 {supplyContact
                   ? (supplyContact.requisitesStatus === 'updated'
                       ? <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#fdf3e3', color: '#b25e09' }}>Есть обновления в реквизитах организации</span>
-                      : <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#e9f5ea', color: '#2e7d32' }}>Реквизиты организации актуальны</span>)
+                      : supplyContact.requisitesStatus === 'actual'
+                        ? <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#e9f5ea', color: '#2e7d32' }}>Реквизиты организации актуальны</span>
+                        : <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#eceff1', color: '#546e7a' }}>Организация уже в контактах</span>)
                   : <span style={{ padding: '2px 10px', borderRadius: 20, fontSize: 12, background: '#e3f2fd', color: '#1565c0' }}>Новая организация — будет создана автоматически</span>}
               </div>
               <div style={{ color: 'var(--text-secondary)', marginTop: 4, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
