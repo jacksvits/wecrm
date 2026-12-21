@@ -441,6 +441,12 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     list: (): Promise<any[]> => fetchApi('/api/stock-docs'),
     create: (body: any): Promise<any> => fetchApi('/api/stock-docs', { method: 'POST', body: JSON.stringify(body) }),
     pdfUrl: (id: string): string => `/api/stock-docs/${id}/pdf`,
+    status: (id: string, status: string): Promise<any> => fetchApi(`/api/stock-docs/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
+    supplierNomenclature: {
+      list: (): Promise<any[]> => fetchApi('/api/stock-docs/supplier-nomenclature'),
+      update: (id: string, productId: string): Promise<any> => fetchApi(`/api/stock-docs/supplier-nomenclature/${id}`, { method: 'PUT', body: JSON.stringify({ productId }) }),
+      remove: (id: string): Promise<any> => fetchApi(`/api/stock-docs/supplier-nomenclature/${id}`, { method: 'DELETE' }),
+    },
     // Загрузка файла поступления (XLSX/PDF): FormData, без JSON Content-Type
     parseSupply: async (file: File): Promise<any> => {
       const fd = new FormData();
