@@ -107,6 +107,14 @@ interface InnLookupResult {
   management?: string;
 }
 
+// Человекочитаемая ошибка по HTTP-статусу ФНС
+function fnsStatusError(status: number): Error {
+  if (status === 405 || status === 503 || status === 502 || status >= 500) {
+    return new Error('Сервис ФНС временно недоступен (технические работы). Попробуйте позже');
+  }
+  return new Error(`Сервис ФНС ответил ${status}`);
+}
+
 // Запасной источник: официальный сервис ФНС egrul.nalog.ru.
 // Возвращает наименование, ОГРН и КПП; адрес в выдаче отсутствует.
 async function lookupInnEgrul(inn: string, signal: AbortSignal): Promise<InnLookupResult> {
@@ -116,13 +124,13 @@ async function lookupInnEgrul(inn: string, signal: AbortSignal): Promise<InnLook
     body: new URLSearchParams({ query: inn }).toString(),
     signal,
   });
-  if (!search.ok) throw new Error(`Сервис ФНС ответил ${search.status}`);
+  if (!search.ok) throw fnsStatusError(search.status);
   const searchJson: any = await search.json();
   const token = searchJson?.t;
   if (!token || searchJson?.captchaRequired) throw new Error('Организация с таким ИНН не найдена');
 
   const res = await fetch(`https://egrul.nalog.ru/search-result/${encodeURIComponent(token)}`, { signal });
-  if (!res.ok) throw new Error(`Сервис ФНС ответил ${res.status}`);
+  if (!res.ok) throw fnsStatusError(res.status);
   const resJson: any = await res.json();
   const row = resJson?.rows?.[0];
   if (!row) throw new Error('Организация с таким ИНН не найдена');
@@ -134,21 +142,32 @@ async function lookupInnEgrul(inn: string, signal: AbortSignal): Promise<InnLook
   };
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function lookupInnPb(inn: string, signal: AbortSignal): Promise<InnLookupResult> {
   // Шаг 1: поиск по ИНН → токен записи
   {
-    const search = await fetch('https://pb.nalog.ru/search-proc.json', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
-      body: new URLSearchParams({
-        query: inn,
-        region: '',
-        page: '1',
-        r: String(Math.random()),
-      }).toString(),
-      signal,
-    });
-    if (!search.ok) throw new Error(`Сервис ФНС ответил ${search.status}`);
+    // ФНС периодически отдаёт 500 на первый запрос — делаем до 3 попыток с паузой
+    let search: Response | null = null;
+    let lastStatus = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      search = await fetch('https://pb.nalog.ru/search-proc.json', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
+        body: new URLSearchParams({
+          query: inn,
+          region: '',
+          page: '1',
+          r: String(Math.random()),
+        }).toString(),
+        signal,
+      });
+      lastStatus = search.status;
+      if (search.ok) break;
+      if (search.status === 404) break; // точно не найдено — ретраи бессмысленны
+      await sleep(2000);
+    }
+    if (!search || !search.ok) throw fnsStatusError(lastStatus);
     const searchJson: any = await search.json();
     const token = searchJson?.t?.[0]?.c;
     if (!token) throw new Error('Организация с таким ИНН не найдена');
@@ -158,7 +177,7 @@ async function lookupInnPb(inn: string, signal: AbortSignal): Promise<InnLookupR
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
       signal,
     });
-    if (!card.ok) throw new Error(`Сервис ФНС ответил ${card.status}`);
+    if (!card.ok) throw fnsStatusError(card.status);
     const cardJson: any = await card.json();
     const row = cardJson?.rows?.[0];
     if (!row) throw new Error('Организация с таким ИНН не найдена');
