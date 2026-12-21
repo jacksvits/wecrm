@@ -28,14 +28,107 @@ router.post('/supply-parse', supplyUpload.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Файл не загружен' });
     // busboy отдаёт имя файла в latin1 — приводим к UTF-8 (кириллица в счетах)
     const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
-    const rows = await parseSupplyFile(req.file.buffer, originalName);
+    const { rows, supplierOrg } = await parseSupplyFile(req.file.buffer, originalName);
     if (!rows.length) {
       return res.status(400).json({ error: 'Не удалось извлечь строки: поддерживаются XLSX и текстовые PDF (счёт, счёт-фактура, УПД, накладная)' });
     }
-    const matched = await matchSupplyRows(rows, prisma);
-    res.json({ rows: matched, fileName: originalName });
+    const matched = await matchSupplyRows(rows, prisma, supplierOrg || '');
+    res.json({ rows: matched, fileName: originalName, supplierOrg });
   } catch (e: any) {
     console.error('[stock-docs:supply-parse]', e);
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// Применение/сторно движений документа (sign = +1 проведение, -1 сторно)
+async function applyDocumentMovements(tx: any, doc: any, sign: 1 | -1, userId: string) {
+  const title = DOC_TYPE_TITLES[doc.type] || 'Документ';
+  const lines = await tx.stockDocumentLine.findMany({ where: { documentId: doc.id } });
+  for (const l of lines) {
+    const qty = l.quantity * sign;
+    await tx.stockMovement.create({
+      data: {
+        productId: l.productId,
+        warehouseId: doc.warehouseId,
+        type: doc.type,
+        quantity: l.quantity,
+        price: l.price,
+        date: new Date(),
+        comment: `${sign < 0 ? 'Сторно: ' : ''}${title} №${doc.number}`,
+        userId,
+      },
+    });
+    await tx.stockBalance.upsert({
+      where: { productId_warehouseId: { productId: l.productId, warehouseId: doc.warehouseId } },
+      create: { productId: l.productId, warehouseId: doc.warehouseId, quantity: doc.type === 'income' ? qty : -qty },
+      update: { quantity: { [doc.type === 'income' ? (sign > 0 ? 'increment' : 'decrement') : (sign > 0 ? 'decrement' : 'increment')]: l.quantity } },
+    });
+  }
+}
+
+// POST /api/stock-docs/:id/status — смена статуса: «Принято» проводит (ставит на остатки),
+// «Ожидание»/«Отменено» с принятого документа снимает остатки обратно
+router.post('/:id/status', async (req: AuthRequest, res) => {
+  try {
+    const user = req.user!;
+    const newStatus = String((req.body || {}).status || '');
+    if (!['waiting', 'accepted', 'cancelled'].includes(newStatus)) {
+      return res.status(400).json({ error: 'Статус должен быть waiting, accepted или cancelled' });
+    }
+    const doc = await prisma.stockDocument.findUnique({ where: { id: String(req.params.id) } });
+    if (!doc) return res.status(404).json({ error: 'Документ не найден' });
+    if (doc.status === newStatus) return res.json(doc);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (newStatus === 'accepted' && doc.status !== 'accepted') {
+        await applyDocumentMovements(tx, doc, 1, user.id); // принято → товар на остатки
+      } else if (newStatus !== 'accepted' && doc.status === 'accepted') {
+        await applyDocumentMovements(tx, doc, -1, user.id); // сторно остатков
+      }
+      return tx.stockDocument.update({ where: { id: doc.id }, data: { status: newStatus } });
+    });
+    res.json(updated);
+  } catch (e: any) {
+    console.error('[stock-docs:status]', e?.message || e);
+    res.status(400).json({ error: e?.message || 'Ошибка смены статуса' });
+  }
+});
+
+// GET /api/stock-docs/supplier-nomenclature — запомненные сопоставления поставщиков
+router.get('/supplier-nomenclature', async (_req, res) => {
+  try {
+    const items = await prisma.supplierNomenclature.findMany({
+      orderBy: [{ organization: 'asc' }, { article: 'asc' }],
+      include: { product: { select: { id: true, name: true, article: true } } },
+    });
+    res.json(items);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// PUT /api/stock-docs/supplier-nomenclature/:id — перепривязка товара каталога
+router.put('/supplier-nomenclature/:id', async (req, res) => {
+  try {
+    const { productId } = req.body || {};
+    if (!productId) return res.status(400).json({ error: 'Укажите товар' });
+    const item = await prisma.supplierNomenclature.update({
+      where: { id: String(req.params.id) },
+      data: { productId: String(productId) },
+      include: { product: { select: { id: true, name: true, article: true } } },
+    });
+    res.json(item);
+  } catch (e: any) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// DELETE /api/stock-docs/supplier-nomenclature/:id
+router.delete('/supplier-nomenclature/:id', async (req, res) => {
+  try {
+    await prisma.supplierNomenclature.delete({ where: { id: String(req.params.id) } });
+    res.json({ success: true });
+  } catch (e: any) {
     res.status(400).json({ error: e.message });
   }
 });
@@ -62,7 +155,9 @@ router.get('/', async (req: AuthRequest, res) => {
 router.post('/', async (req: AuthRequest, res) => {
   try {
     const user = req.user!;
-    const { type, warehouseId, comment, date, lines } = req.body || {};
+    const { type, warehouseId, comment, date, lines, status, supplierOrg } = req.body || {};
+    // waiting = документ зафиксирован, остатки НЕ меняются; accepted = проведён
+    const docStatus = status === 'waiting' ? 'waiting' : 'accepted';
     if (!['income', 'outcome'].includes(type)) {
       return res.status(400).json({ error: 'Тип документа должен быть income (оприходование) или outcome (списание)' });
     }
@@ -86,8 +181,30 @@ router.post('/', async (req: AuthRequest, res) => {
           warehouseId: warehouse.id,
           comment: comment ? String(comment).slice(0, 500) : null,
           userId: user.id,
+          status: docStatus,
+          supplierOrg: supplierOrg ? String(supplierOrg).slice(0, 300) : null,
         },
       });
+      // Запоминаем сопоставления «номенклатура поставщика → товар» для автоподстановки
+      const org = supplierOrg ? String(supplierOrg).slice(0, 300) : '';
+      for (const l of lines) {
+        const art = l.supplierArticle ? String(l.supplierArticle).slice(0, 200) : '';
+        const nm = l.supplierName ? String(l.supplierName).slice(0, 500) : '';
+        if (!art || !l.productId) continue;
+        const existing = await tx.supplierNomenclature.findUnique({
+          where: { organization_article: { organization: org, article: art } },
+        });
+        if (existing) {
+          await tx.supplierNomenclature.update({
+            where: { id: existing.id },
+            data: { productId: String(l.productId), name: nm || existing.name },
+          });
+        } else {
+          await tx.supplierNomenclature.create({
+            data: { organization: org, article: art, name: nm, productId: String(l.productId) },
+          });
+        }
+      }
       for (const l of lines) {
         const qty = Number(l.quantity);
         const price = l.price === null || l.price === undefined || l.price === '' ? null : Number(l.price);
@@ -99,6 +216,7 @@ router.post('/', async (req: AuthRequest, res) => {
         await tx.stockDocumentLine.create({
           data: { documentId: created.id, productId: product.id, quantity: qty, price },
         });
+        if (docStatus !== 'accepted') continue; // «Ожидание»: документ зафиксирован, остатки не меняем
         await tx.stockMovement.create({
           data: {
             productId: product.id,
