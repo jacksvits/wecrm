@@ -39,7 +39,7 @@ const CSS = `
 .pts-card{background:var(--pts-card);border-radius:22px;box-shadow:0 25px 70px var(--pts-shadow);border:1px solid var(--pts-line);padding:38px 34px;transform-style:preserve-3d;transition:transform .35s ease,background .5s,border-color .5s;backdrop-filter:blur(14px);position:relative;overflow:hidden}
 .pts-card::before{content:'';position:absolute;inset:0;background:radial-gradient(600px circle at var(--mx,50%) var(--my,50%),rgba(34,197,94,.10),transparent 45%);opacity:0;transition:opacity .3s;pointer-events:none}
 .pts-card:hover::before{opacity:1}
-.pts-logoimg{display:block;margin:0 auto 22px;height:30px;transform:translateZ(30px)}
+.pts-logoimg{display:block;margin:0 auto 22px;height:65px;transform:translateZ(30px)}
 .pts-actions{position:fixed;top:18px;right:18px;z-index:5;display:flex;gap:12px}
 .pts-actions .pts-toggle{position:static}
 .pts-link{color:inherit;text-decoration:none;border-bottom:1px dashed var(--pts-muted);transition:color .2s}
