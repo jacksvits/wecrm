@@ -1,6 +1,9 @@
 // Публичная страница статуса заявки по номеру: /status/:ticketNumber
 // Без авторизации — для клиентов. Минимум данных (бэкенд отдаёт только безопасные поля).
-import { useEffect, useState } from 'react';
+// Дизайн: таймлайн прогресса, светлая/тёмная тема (переключатель + системная по умолчанию),
+// 3D-наклон карточки за курсором, анимации появления.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 const STATUS_LABELS: Record<string, string> = {
   open: 'Принята в работу',
@@ -17,12 +20,79 @@ const PRIORITY_LABELS: Record<string, string> = {
   low: 'Низкий', medium: 'Средний', high: 'Высокий', urgent: 'Срочный',
 };
 
+const CSS = `
+.pts-root{--pts-bg1:#f0fdf4;--pts-bg2:#f8fafc;--pts-card:#ffffff;--pts-text:#0f172a;--pts-muted:#64748b;--pts-line:#e2e8f0;--pts-shadow:rgba(2,44,34,.12)}
+.pts-root[data-theme="dark"]{--pts-bg1:#07120d;--pts-bg2:#0b1220;--pts-card:rgba(255,255,255,.06);--pts-text:#f1f5f9;--pts-muted:#8b93a1;--pts-line:rgba(255,255,255,.10);--pts-shadow:rgba(0,0,0,.55)}
+.pts-root *{margin:0;box-sizing:border-box}
+.pts-root{font-family:Inter,'Segoe UI',system-ui,sans-serif;background:linear-gradient(180deg,var(--pts-bg1) 0%,var(--pts-bg2) 60%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--pts-text);transition:background .5s,color .5s;overflow-x:hidden}
+.pts-blob{position:fixed;border-radius:50%;filter:blur(90px);opacity:.35;pointer-events:none;animation:pts-float 14s ease-in-out infinite}
+.pts-b1{width:420px;height:420px;background:#22c55e;top:-120px;left:-120px}
+.pts-b2{width:360px;height:360px;background:#0ea5e9;bottom:-140px;right:-100px;animation-delay:-7s}
+.pts-root[data-theme="dark"] .pts-blob{opacity:.22}
+@keyframes pts-float{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,-30px) scale(1.12)}}
+.pts-toggle{position:fixed;top:18px;right:18px;z-index:5;width:52px;height:52px;border-radius:50%;border:1px solid var(--pts-line);background:var(--pts-card);cursor:pointer;box-shadow:0 8px 24px var(--pts-shadow);transition:transform .3s;font-size:22px;line-height:1;padding:0}
+.pts-toggle:hover{transform:rotate(25deg) scale(1.08)}
+.pts-stage{perspective:1200px;width:100%;max-width:520px}
+.pts-card{background:var(--pts-card);border-radius:22px;box-shadow:0 25px 70px var(--pts-shadow);border:1px solid var(--pts-line);padding:38px 34px;transform-style:preserve-3d;transition:transform .35s ease,background .5s,border-color .5s;backdrop-filter:blur(14px);position:relative;overflow:hidden}
+.pts-card::before{content:'';position:absolute;inset:0;background:radial-gradient(600px circle at var(--mx,50%) var(--my,50%),rgba(34,197,94,.10),transparent 45%);opacity:0;transition:opacity .3s;pointer-events:none}
+.pts-card:hover::before{opacity:1}
+.pts-logo{color:var(--pts-muted);font-size:12px;letter-spacing:.14em;text-transform:uppercase;text-align:center;margin-bottom:22px;transform:translateZ(30px)}
+.pts-h1{text-align:center;font-size:24px;margin-bottom:4px;transform:translateZ(45px)}
+.pts-sub{text-align:center;color:var(--pts-muted);font-size:14px;margin-bottom:30px;transform:translateZ(35px)}
+.pts-track{display:flex;align-items:flex-start;margin-bottom:34px;transform:translateZ(40px)}
+.pts-step{flex:1;text-align:center;position:relative;opacity:0;animation:pts-rise .7s cubic-bezier(.2,.9,.3,1.4) forwards}
+.pts-step:nth-child(1){animation-delay:.15s}.pts-step:nth-child(2){animation-delay:.4s}.pts-step:nth-child(3){animation-delay:.65s}
+.pts-step:nth-child(4){animation-delay:.9s}.pts-step:nth-child(5){animation-delay:1.15s}.pts-step:nth-child(6){animation-delay:1.4s}
+@keyframes pts-rise{from{opacity:0;transform:translateY(18px) scale(.7)}to{opacity:1;transform:translateY(0) scale(1)}}
+.pts-ic{width:40px;height:40px;border-radius:50%;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;background:var(--pts-line);color:var(--pts-muted);border:3px solid var(--pts-card);position:relative;z-index:1;transition:transform .3s}
+.pts-step.done .pts-ic{background:var(--sc,#16a34a);color:var(--stc,#fff);box-shadow:0 0 0 2px var(--sc,#16a34a)}
+.pts-step.current .pts-ic{animation:pts-glow 2.6s ease-in-out infinite,pts-bounce 2.6s ease-in-out infinite}
+@keyframes pts-glow{0%,100%{box-shadow:0 0 0 2px var(--sc,#16a34a),0 8px 18px color-mix(in srgb,var(--sc,#16a34a) 45%,transparent)}50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--sc,#16a34a) 25%,transparent),0 8px 26px color-mix(in srgb,var(--sc,#16a34a) 65%,transparent)}}
+@keyframes pts-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.pts-step:hover .pts-ic{transform:scale(1.15)}
+.pts-step:not(:last-child)::after{content:'';position:absolute;top:20px;left:calc(50% + 24px);right:calc(-50% + 24px);height:3px;background:var(--pts-line);z-index:0;transform-origin:left;animation:pts-draw .9s ease forwards;transform:scaleX(0)}
+.pts-step.done:not(:last-child)::after{background:var(--sc,#16a34a)}
+.pts-step.done:nth-child(1)::after{animation-delay:.55s}.pts-step.done:nth-child(2)::after{animation-delay:.8s}
+.pts-step.done:nth-child(3)::after{animation-delay:1.05s}.pts-step.done:nth-child(4)::after{animation-delay:1.3s}
+.pts-step.done:nth-child(5)::after{animation-delay:1.55s}
+@keyframes pts-draw{to{transform:scaleX(1)}}
+.pts-t{font-size:11.5px;color:var(--pts-muted);line-height:1.25}
+.pts-step.done .pts-t{color:var(--sc,#16a34a);font-weight:600}
+.pts-rows{border-top:1px solid var(--pts-line);transform:translateZ(25px)}
+.pts-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid var(--pts-line);font-size:14.5px}
+.pts-k{color:var(--pts-muted)}
+.pts-v{font-weight:500;text-align:right}
+.pts-chip{display:inline-block;font-weight:600;font-size:13px;padding:4px 12px;border-radius:999px}
+.pts-foot{text-align:center;color:var(--pts-muted);font-size:12.5px;margin-top:26px;opacity:.75;transform:translateZ(20px)}
+.pts-skel{border-radius:10px;background:linear-gradient(90deg,var(--pts-line) 25%,color-mix(in srgb,var(--pts-line) 55%,transparent) 50%,var(--pts-line) 75%);background-size:200% 100%;animation:pts-shimmer 1.4s infinite;height:16px;margin:14px 0}
+@keyframes pts-shimmer{to{background-position:-200% 0}}
+.pts-input{width:100%;padding:14px 16px;border-radius:12px;border:1px solid var(--pts-line);background:var(--pts-bg2);color:var(--pts-text);font-size:16px;outline:none;text-align:center;margin-bottom:14px}
+.pts-input:focus{border-color:#16a34a}
+.pts-btn{width:100%;padding:14px 16px;border-radius:12px;border:none;background:#16a34a;color:#fff;font-size:16px;font-weight:600;cursor:pointer;transition:transform .2s,box-shadow .2s}
+.pts-btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(22,163,74,.4)}
+.pts-err{color:#ef4444;font-size:15px;text-align:center;margin-bottom:16px}
+.pts-back{display:block;margin:16px auto 0;background:none;border:none;color:var(--pts-muted);cursor:pointer;font-size:13px;text-decoration:underline}
+@media (prefers-reduced-motion: reduce){.pts-root *{animation:none!important;transition:none!important}}
+`;
+
+type StatusItem = { name: string; label: string; color: string; textColor: string };
+
 export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
+  const navigate = useNavigate();
   const [state, setState] = useState<'loading' | 'error' | 'ok'>('loading');
   const [error, setError] = useState('');
   const [task, setTask] = useState<any>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('wecrm-status-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
+  const cardRef = useRef<HTMLDivElement>(null);
+  const reducedMotion = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
 
   useEffect(() => {
+    if (!ticketNumber) { setState('error'); setError(''); return; }
+    setState('loading');
     fetch(`/api/public/task-status/${ticketNumber}`)
       .then(async (r) => {
         const data = await r.json().catch(() => ({}));
@@ -33,34 +103,118 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
       .catch((e) => { setError(e.message || 'Ошибка загрузки'); setState('error'); });
   }, [ticketNumber]);
 
+  const toggleTheme = () => {
+    setTheme((t) => {
+      const next = t === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('wecrm-status-theme', next);
+      return next;
+    });
+  };
+
+  // 3D-наклон карточки за курсором
+  const onMove = (e: React.MouseEvent) => {
+    const card = cardRef.current;
+    if (!card || reducedMotion) return;
+    const r = card.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5;
+    const y = (e.clientY - r.top) / r.height - 0.5;
+    card.style.transform = `rotateY(${x * 14}deg) rotateX(${-y * 12}deg) translateZ(10px)`;
+    card.style.setProperty('--mx', `${(x + 0.5) * 100}%`);
+    card.style.setProperty('--my', `${(y + 0.5) * 100}%`);
+  };
+  const onLeave = () => {
+    if (cardRef.current) cardRef.current.style.transform = 'rotateY(0) rotateX(0)';
+  };
+
   const fmt = (d?: string) => (d ? new Date(d).toLocaleString('ru-RU') : '—');
 
+  const statuses: StatusItem[] = task?.statuses || [];
+  const currentIdx = statuses.findIndex((s) => s.name === task?.status);
+  const currentStatus: StatusItem | undefined = currentIdx >= 0 ? statuses[currentIdx] : undefined;
+  const chipColor = currentStatus?.color || '#16a34a';
+  const chipText = currentStatus?.textColor || '#ffffff';
+
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f5f6fa', padding: 16 }}>
-      <div style={{ maxWidth: 480, width: '100%', background: '#fff', borderRadius: 12, padding: 28, boxShadow: '0 4px 24px rgba(0,0,0,.08)', fontFamily: 'system-ui, sans-serif' }}>
-        <h1 style={{ margin: '0 0 4px', fontSize: 20 }}>Статус заявки №{ticketNumber}</h1>
-        <div style={{ color: '#8a93a6', fontSize: 13, marginBottom: 20 }}>{window.location.hostname}</div>
-        {state === 'loading' && <div style={{ color: '#555' }}>Загрузка…</div>}
-        {state === 'error' && <div style={{ color: '#c0392b' }}>{error}</div>}
-        {state === 'ok' && (
-          <>
-            <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 16 }}>{task.title}</div>
-            <Row label="Статус" value={task.statusLabel || STATUS_LABELS[task.status] || task.status} />
-            <Row label="Приоритет" value={PRIORITY_LABELS[task.priority] || task.priority} />
-            <Row label="Принята" value={fmt(task.createdAt)} />
-            <Row label="Плановая дата" value={fmt(task.dueDate)} />
-          </>
-        )}
+    <div className="pts-root" data-theme={theme}>
+      <style>{CSS}</style>
+      <div className="pts-blob pts-b1" /><div className="pts-blob pts-b2" />
+      <button className="pts-toggle" onClick={toggleTheme} title="Сменить тему" aria-label="Сменить тему">
+        {theme === 'dark' ? '☀️' : '🌙'}
+      </button>
+      <div className="pts-stage">
+        <div className="pts-card" ref={cardRef} onMouseMove={onMove} onMouseLeave={onLeave}>
+          <div className="pts-logo">{window.location.hostname}</div>
+          {!ticketNumber ? (
+            <TicketForm onSubmit={(n) => navigate(`/status/${n}`)} />
+          ) : (
+            <>
+              <h1 className="pts-h1">Заявка №{ticketNumber}</h1>
+              <div className="pts-sub">{state === 'ok' ? task.title : ' '}</div>
+              {state === 'loading' && (
+                <div aria-label="Загрузка">
+                  <div className="pts-skel" style={{ height: 46, marginBottom: 30 }} />
+                  <div className="pts-skel" /><div className="pts-skel" /><div className="pts-skel" />
+                </div>
+              )}
+              {state === 'error' && (
+                <div>
+                  <div className="pts-err">{error || 'Введите номер заявки'}</div>
+                  <TicketForm onSubmit={(n) => navigate(`/status/${n}`)} />
+                </div>
+              )}
+              {state === 'ok' && (
+                <>
+                  {statuses.length > 0 && currentIdx >= 0 && (
+                    <div className="pts-track">
+                      {statuses.map((s, i) => (
+                        <div key={s.name} className={`pts-step${i <= currentIdx ? ' done' : ''}${i === currentIdx ? ' current' : ''}`}
+                          style={{ ['--sc' as any]: s.color || '#16a34a', ['--stc' as any]: s.textColor || '#fff' }}>
+                          <div className="pts-ic">{i < currentIdx ? '✓' : i + 1}</div>
+                          <div className="pts-t">{s.label}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="pts-rows">
+                    <div className="pts-row">
+                      <span className="pts-k">Статус</span>
+                      <span className="pts-v"><span className="pts-chip" style={{ background: chipColor, color: chipText }}>{task.statusLabel || STATUS_LABELS[task.status] || task.status}</span></span>
+                    </div>
+                    <div className="pts-row"><span className="pts-k">Приоритет</span><span className="pts-v">{PRIORITY_LABELS[task.priority] || task.priority}</span></div>
+                    <div className="pts-row"><span className="pts-k">Принята</span><span className="pts-v">{fmt(task.createdAt)}</span></div>
+                    <div className="pts-row"><span className="pts-k">Плановая дата</span><span className="pts-v">{fmt(task.dueDate)}</span></div>
+                  </div>
+                </>
+              )}
+              <div className="pts-foot">WeLANS CRM · страница статуса заявки</div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+// Экран ввода номера заявки (/status/ без номера или заявка не найдена)
+function TicketForm({ onSubmit }: { onSubmit: (n: string) => void }) {
+  const [val, setVal] = useState('');
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '8px 0', borderBottom: '1px solid #eef0f4', fontSize: 14 }}>
-      <span style={{ color: '#8a93a6' }}>{label}</span>
-      <span style={{ fontWeight: 500, textAlign: 'right' }}>{value}</span>
+    <div>
+      <h1 className="pts-h1" style={{ fontSize: 21, marginBottom: 10 }}>Проверка статуса заявки</h1>
+      <div className="pts-sub">Введите номер заявки</div>
+      <input
+        className="pts-input"
+        type="text"
+        inputMode="numeric"
+        value={val}
+        autoFocus
+        placeholder="Номер заявки, напр. 1059"
+        onChange={(e) => setVal(e.target.value.replace(/\D/g, ''))}
+        onKeyDown={(e) => { if (e.key === 'Enter' && val) onSubmit(val); }}
+      />
+      <button className="pts-btn" disabled={!val} style={{ opacity: val ? 1 : 0.6 }} onClick={() => val && onSubmit(val)}>
+        Показать статус
+      </button>
     </div>
   );
 }
