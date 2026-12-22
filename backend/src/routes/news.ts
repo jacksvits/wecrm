@@ -202,8 +202,15 @@ router.get('/public/:slug', async (req, res) => {
           // адрес /<slug>/ или старый /<id>/ (rss_72) — оба продолжают работать
           { OR: [{ slug: req.params.slug }, { id: req.params.slug }] },
           { isPublished: true },
-          // импортированные из WP (externalId) + новости RSS-плагина (rss_<id>)
-          { OR: [{ externalId: { not: null } }, { id: { startsWith: 'rss_' } }] },
+          // источник: импортированные из WP (externalId) + новости RSS-плагина (rss_<id>);
+          // нативные новости категории «WeLANS CRM» публикуются без externalId — пропускаем по категории
+          {
+            OR: [
+              { externalId: { not: null } },
+              { id: { startsWith: 'rss_' } },
+              { category: { slug: 'welans-crm-1796938500187' } },
+            ],
+          },
           // публичные категории: «Коротко о свежем» и «WeLANS CRM» (новости платформы)
           { category: { slug: { in: ['korotko-o-svezhem', 'welans-crm-1796938500187'] } } },
         ],
