@@ -91,6 +91,11 @@ const CSS = `
 .pts-mclose{position:absolute;top:10px;right:12px;background:none;border:none;color:var(--pts-muted);font-size:20px;cursor:pointer;line-height:1;padding:4px}
 .pts-mwrap{position:relative}
 .pts-avatarbtn{overflow:hidden;padding:0;border-radius:50%}
+.pts-divider{display:flex;align-items:center;gap:12px;margin:18px 0 14px;color:var(--pts-muted);font-size:12.5px}
+.pts-divider::before,.pts-divider::after{content:'';flex:1;height:1px;background:var(--pts-line)}
+.pts-btn-vk{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:13px 16px;border-radius:12px;border:none;background:#0077FF;color:#fff;font-size:15px;font-weight:600;cursor:pointer;transition:transform .2s,box-shadow .2s}
+.pts-btn-vk:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(0,119,255,.4)}
+.pts-btn-vk svg{width:20px;height:20px;fill:currentColor}
 @media (prefers-reduced-motion: reduce){.pts-root *{animation:none!important;transition:none!important}}
 `;
 
@@ -111,6 +116,33 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [user, setUser] = useState<any>(null);
   const [authOpen, setAuthOpen] = useState(false);
+
+  // Возврат из VK OAuth: токен в fragment (#vk_token=) или обмен ?vk_state через API
+  useEffect(() => {
+    if (window.location.hash.startsWith('#vk_token=')) {
+      localStorage.setItem('token', window.location.hash.slice('#vk_token='.length));
+      window.location.replace(window.location.pathname);
+      return;
+    }
+    const vkState = new URLSearchParams(window.location.search).get('vk_state');
+    if (vkState) {
+      fetch('/api/vk/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: vkState }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.token) {
+            localStorage.setItem('token', data.token);
+            window.location.href = window.location.pathname;
+          } else {
+            window.history.replaceState({}, document.title, window.location.pathname);
+          }
+        })
+        .catch(() => window.history.replaceState({}, document.title, window.location.pathname));
+    }
+  }, []);
 
   // Авторизация: если в localStorage есть токен — показываем аватар пользователя
   useEffect(() => {
@@ -273,6 +305,32 @@ function LoginForm({ onSuccess }: { onSuccess: () => void }) {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [vkConfig, setVkConfig] = useState<{ appId: number; active?: boolean } | null>(null);
+  const [vkLoading, setVkLoading] = useState(false);
+
+  // Кнопка «Войти через VK» — только если плагин VK-авторизации настроен/активирован
+  useEffect(() => {
+    fetch('/api/vk/config')
+      .then((r) => r.json())
+      .then((data) => { if (data?.appId) setVkConfig(data); })
+      .catch(() => {});
+  }, []);
+
+  const handleVKLogin = async () => {
+    if (!vkConfig) return;
+    setVkLoading(true);
+    setErr('');
+    try {
+      // returnHost = текущая страница: после callback вернёмся на неё же
+      const res = await fetch(`/api/vk/login-url?host=${encodeURIComponent(window.location.origin + window.location.pathname)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) throw new Error(data.error || 'VK ID не настроен');
+      window.location.href = data.url;
+    } catch (e: any) {
+      setErr(e.message || 'VK ID не настроен');
+      setVkLoading(false);
+    }
+  };
 
   const submit = async () => {
     if (!login || !password || busy) return;
@@ -308,6 +366,15 @@ function LoginForm({ onSuccess }: { onSuccess: () => void }) {
       <button className="pts-btn" disabled={busy || !login || !password} style={{ opacity: login && password ? 1 : 0.6 }} onClick={submit}>
         {busy ? 'Вход…' : 'Войти'}
       </button>
+      {vkConfig && (
+        <>
+          <div className="pts-divider"><span>или</span></div>
+          <button type="button" className="pts-btn-vk" onClick={handleVKLogin} disabled={vkLoading}>
+            <svg viewBox="0 0 24 24"><path d="M15.684 0H8.316C1.592 0 0 1.592 0 8.316v7.368C0 22.408 1.592 24 8.316 24h7.368C22.408 24 24 22.408 24 15.684V8.316C24 1.592 22.408 0 15.684 0zm3.692 17.123h-1.744c-.66 0-.864-.525-2.05-1.727-1.033-1-1.49-1.135-1.744-1.135-.356 0-.458.102-.458.593v1.575c0 .424-.135.678-1.253.678-1.846 0-3.896-1.118-5.335-3.202C4.624 10.857 4 8.57 4 8.098c0-.254.102-.491.593-.491h1.744c.44 0 .61.203.78.678.863 2.49 2.303 4.675 2.896 4.675.22 0 .322-.102.322-.66V9.721c-.068-1.186-.695-1.287-.695-1.71 0-.203.17-.407.44-.407h2.744c.373 0 .508.203.508.643v3.473c0 .372.17.508.271.508.22 0 .407-.136.814-.542 1.254-1.406 2.151-3.574 2.151-3.574.119-.254.322-.491.763-.491h1.744c.525 0 .644.27.525.643-.22 1.017-2.354 4.031-2.354 4.031-.186.305-.254.44 0 .78.186.254.796.779 1.203 1.253.745.847 1.32 1.558 1.473 2.05.17.49-.085.744-.576.744z"/></svg>
+            {vkLoading ? 'Перенаправление…' : 'Войти через VK'}
+          </button>
+        </>
+      )}
     </div>
   );
 }
