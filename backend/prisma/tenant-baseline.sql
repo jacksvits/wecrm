@@ -627,7 +627,8 @@ CREATE TABLE public.client_devices (
     first_seen_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     last_seen_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp(3) without time zone NOT NULL
+    updated_at timestamp(3) without time zone NOT NULL,
+    type_key text DEFAULT ''::text NOT NULL
 );
 
 
@@ -729,6 +730,39 @@ CREATE TABLE public.contact_custom_values (
     field_id text NOT NULL,
     value text DEFAULT ''::text NOT NULL
 );
+--
+-- Name: contact_access_directions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contact_access_directions (
+    id text NOT NULL,
+    key text NOT NULL,
+    label text NOT NULL,
+    color text DEFAULT '#e3f2fd'::text NOT NULL,
+    text_color text DEFAULT '#1565c0'::text NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+--
+-- Name: device_types; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.device_types (
+    id text NOT NULL,
+    key text NOT NULL,
+    label text NOT NULL,
+    color text DEFAULT '#e3f2fd'::text NOT NULL,
+    text_color text DEFAULT '#1565c0'::text NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
 
 
 
@@ -6664,11 +6698,56 @@ ALTER TABLE ONLY public.contact_custom_values
 
 
 --
+
+--
+-- Name: contact_access_directions contact_access_directions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_access_directions
+    ADD CONSTRAINT contact_access_directions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: contact_access_directions contact_access_directions_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_access_directions
+    ADD CONSTRAINT contact_access_directions_key_key UNIQUE (key);
+
+
+--
+-- Name: device_types device_types_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_types
+    ADD CONSTRAINT device_types_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: device_types device_types_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_types
+    ADD CONSTRAINT device_types_key_key UNIQUE (key);
+
+
+--
 -- PostgreSQL database dump complete
 --
 
 \unrestrict ZtVdXIVebVzfbeKQalgNkQKhMXWpYryTfzFfRHJGi9RLfgBET3vxfTeKIQwBvYh
 
+--
+-- Data for Name: contact_access_directions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.contact_access_directions VALUES ('cad_seed_videoregistrator', 'videoregistrator', 'Видеорегистратор', '#e3f2fd', '#1565c0', 0, true, now(), now());
+INSERT INTO public.contact_access_directions VALUES ('cad_seed_cloud', 'cloud', 'Облачное хранилище', '#e8f5e9', '#2e7d32', 1, true, now(), now());
+INSERT INTO public.contact_access_directions VALUES ('cad_seed_remote', 'remote', 'Удалённое управление', '#f3e5f5', '#7b1fa2', 2, true, now(), now());
+INSERT INTO public.contact_access_directions VALUES ('cad_seed_site_admin', 'site_admin', 'Админка сайта', '#fff3e0', '#e65100', 3, true, now(), now());
+INSERT INTO public.contact_access_directions VALUES ('cad_seed_server', 'server', 'Сервер', '#eceff1', '#455a64', 4, true, now(), now());
+INSERT INTO public.contact_access_directions VALUES ('cad_seed_account', 'account', 'Учётная запись', '#e0f7fa', '#00838f', 5, true, now(), now());
+INSERT INTO public.contact_access_directions VALUES ('cad_seed_router', 'router', 'Роутер', '#fffde7', '#f9a825', 6, true, now(), now());
 
 -- Prisma migration history for consistent tenant provisioning.
 INSERT INTO public._prisma_migrations VALUES ('480627d3-26a1-4bc9-bebb-34fc7a9a08c4', '60b90436a132029259c3c264075eca64dfdc01145f9d83004b683fb28590e7b9', '2026-12-18T23:55:32.908365+08:00', '1796939196000_platform_comments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
@@ -6941,3 +7020,4 @@ INSERT INTO public._prisma_migrations VALUES ('c0244094-bde4-4f1b-afe0-89253a9a1
 INSERT INTO public._prisma_migrations VALUES ('6f7fa40b-54cb-4a40-bfff-a70f3e8cd998', '40bc148d2b04ee88cff6b1aca5f093f6a7285f58af080e673999cbd3b54e75a4', '2026-12-18T23:55:32.908365+08:00', '20261218230000_contact_requisites_kpp', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('d06603eb-a9ca-4b6c-832f-b1fa594d2a08', '675d8d89d8f50dc3f3728e996aa2944262878ad6b7fcea98840a5e2938945462', '2026-12-22T20:25:00.000000+03:00', '20261222192000_handler_conditions', NULL, NULL, '2026-12-22T20:25:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('aef34604-2267-40ea-b10b-9b4dd4d0cb32', 'bde9f6ed6baf7283b4980a91f7493222c783bb5f9b04d3cc6f962bd3cc2ede1c', '2026-12-23T00:10:00.000000+03:00', '20261222235500_contact_custom_fields', NULL, NULL, '2026-12-23T00:10:00.000000+03:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('3da99f45-5322-4a89-847a-9fdfbfd2a138', 'f0cc04e184bf0bf52f135fea7d6ce0d3de10b618f0cb520f3d7ef3be059e58d2', '2026-12-23T00:50:00.000000+03:00', '20261223003500_contact_additional_data', NULL, NULL, '2026-12-23T00:50:00.000000+03:00', 1);

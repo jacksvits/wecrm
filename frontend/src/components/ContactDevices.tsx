@@ -44,6 +44,29 @@ export function ContactDevices({ contactId }: { contactId: string }) {
   const [commentDraft, setCommentDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const canEdit = user?.role === 'admin' || user?.role === 'manager';
+  const [deviceTypes, setDeviceTypes] = useState<{ key: string; label: string; color: string; textColor: string }[]>([]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    api.deviceTypes.list()
+      .then((list: any[]) => setDeviceTypes(list.filter((t: any) => t.isActive)))
+      .catch(() => {});
+  }, [canEdit]);
+
+  const saveType = async (id: string, typeKey: string) => {
+    try {
+      const updated = await api.clientDevices.update(id, { typeKey });
+      setDevices((prev: any[]) => prev.map((d: any) => (d.id === id ? { ...d, typeKey: updated.typeKey ?? typeKey } : d)));
+    } catch (e: any) {
+      alert(e.message || 'Ошибка сохранения вида устройства');
+    }
+  };
+
+  const typeBadge = (typeKey: string) => {
+    const t = deviceTypes.find((x) => x.key === typeKey);
+    if (!t) return null;
+    return <span style={{ padding: '2px 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, background: t.color, color: t.textColor }}>{t.label}</span>;
+  };
 
   const load = () => {
     setLoading(true);
@@ -99,6 +122,18 @@ export function ContactDevices({ contactId }: { contactId: string }) {
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               {d.osCaption || 'Windows'} {d.osVersion && `(${d.osVersion})`}
             </span>
+            {canEdit && deviceTypes.length > 0 && (
+              <select
+                value={d.typeKey || ''}
+                onChange={(e) => saveType(d.id, e.target.value)}
+                title="Вид устройства"
+                style={{ padding: '4px 8px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)', fontSize: 12, cursor: 'pointer' }}
+              >
+                <option value="">— вид —</option>
+                {deviceTypes.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+              </select>
+            )}
+            {!canEdit && d.typeKey && typeBadge(d.typeKey)}
             <span style={{ fontSize: 12, color: d.isOnline ? '#2e7d32' : '#999' }}>
               {d.isOnline ? 'Включено' : `Выключено · было ${lastSeenText(d)}`}
             </span>

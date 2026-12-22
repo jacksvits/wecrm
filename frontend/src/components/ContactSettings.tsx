@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { ContactTypeManager } from "./ContactTypeManager";
 import { ContactCustomFieldsManager } from "./ContactCustomFieldsManager";
+import { AccessDirectionManager, DeviceTypeManager } from "./AdditionalDataManagers";
 
-type SubTab = "types" | "customFields";
+type SubTab = "types" | "customFields" | "additionalData";
 
 export function ContactSettings() {
   const [subTab, setSubTab] = useState<SubTab>("types");
@@ -26,9 +27,18 @@ export function ContactSettings() {
         <button style={subTabStyle(subTab === "customFields")} onClick={() => setSubTab("customFields")}>
           Дополнительные поля
         </button>
+        <button style={subTabStyle(subTab === "additionalData")} onClick={() => setSubTab("additionalData")}>
+          Дополнительные данные
+        </button>
       </div>
       {subTab === "types" && <ContactTypeManager />}
       {subTab === "customFields" && <ContactCustomFieldsManager />}
+      {subTab === "additionalData" && (
+        <div>
+          <AccessDirectionManager />
+          <DeviceTypeManager />
+        </div>
+      )}
     </div>
   );
 }

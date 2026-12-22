@@ -288,6 +288,7 @@ model ClientDevice {
   gpu          String    @default("")                // видеокарты через запятую
   lastBootAt   DateTime? @map("last_boot_at")
   agentVersion String    @default("") @map("agent_version")
+  typeKey      String    @default("")               @map("type_key") // вид устройства (ключ из справочника device_types, "" = не задан)
 
   comment      String    @default("")               // заметка менеджера (WYSIWYG-HTML)
   firstSeenAt  DateTime  @default(now()) @map("first_seen_at")
@@ -2232,6 +2233,34 @@ model ContactCustomValue {
 
   @@unique([contactId, fieldId])
   @@map("contact_custom_values")
+}
+
+model ContactAccessDirection {
+  id        String   @id @default(cuid())
+  key       String   @unique // совпадает со значением contact_accesses.direction
+  label     String
+  color     String   @default("#e3f2fd")
+  textColor String   @default("#1565c0") @map("text_color")
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("contact_access_directions")
+}
+
+model DeviceType {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  label     String
+  color     String   @default("#e3f2fd")
+  textColor String   @default("#1565c0") @map("text_color")
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("device_types")
 }
 
 // SEO-настройки сайта: метатеги title, description, canonical, robots, lang, viewport, keywords

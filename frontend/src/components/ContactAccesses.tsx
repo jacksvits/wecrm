@@ -15,7 +15,8 @@ const quillModules = {
 
 const quillFormats = ['bold', 'italic', 'underline', 'strike', 'list', 'bullet', 'link'];
 
-const DIRECTIONS: { value: ContactAccessDirection; label: string; bg: string; text: string }[] = [
+// Легаси-направления — фолбэк, если справочник в настройках пуст или недоступен
+const LEGACY_DIRECTIONS: { value: string; label: string; bg: string; text: string }[] = [
   { value: 'videoregistrator', label: 'Видеорегистратор', bg: '#e3f2fd', text: '#1565c0' },
   { value: 'cloud', label: 'Облачное хранилище', bg: '#e8f5e9', text: '#2e7d32' },
   { value: 'remote', label: 'Удалённое управление', bg: '#f3e5f5', text: '#7b1fa2' },
@@ -24,8 +25,6 @@ const DIRECTIONS: { value: ContactAccessDirection; label: string; bg: string; te
   { value: 'account', label: 'Учётная запись', bg: '#e0f7fa', text: '#00838f' },
   { value: 'router', label: 'Роутер', bg: '#fffde7', text: '#f9a825' },
 ];
-
-const getDirection = (value: string) => DIRECTIONS.find(d => d.value === value) || { value: value as ContactAccessDirection, label: value, bg: '#f5f5f5', text: '#999' };
 
 interface Props {
   contactId: string;
@@ -37,7 +36,8 @@ export function ContactAccesses({ contactId, canEdit, canDelete }: Props) {
   const [accesses, setAccesses] = useState<ContactAccess[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null); // null | 'new' | id
-  const [direction, setDirection] = useState<ContactAccessDirection>('videoregistrator');
+  const [direction, setDirection] = useState<string>('videoregistrator');
+  const [directions, setDirections] = useState<{ key: string; label: string; color: string; textColor: string }[]>([]);
   const [description, setDescription] = useState('');
   const [comment, setComment] = useState('');
   const [url, setUrl] = useState('');
@@ -47,6 +47,20 @@ export function ContactAccesses({ contactId, canEdit, canDelete }: Props) {
   const [error, setError] = useState('');
   const [visiblePasswords, setVisiblePasswords] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState('');
+
+  useEffect(() => {
+    api.contactAccessDirections.list()
+      .then((list: any[]) => setDirections(list.length > 0 ? list : LEGACY_DIRECTIONS.map(d => ({ key: d.value, label: d.label, color: d.bg, textColor: d.text }))))
+      .catch(() => setDirections(LEGACY_DIRECTIONS.map(d => ({ key: d.value, label: d.label, color: d.bg, textColor: d.text }))));
+  }, []);
+
+  const getDirection = (value: string) => {
+    const d = directions.find(x => x.key === value);
+    if (d) return { value: d.key, label: d.label, bg: d.color, text: d.textColor };
+    const legacy = LEGACY_DIRECTIONS.find(x => x.value === value);
+    if (legacy) return legacy;
+    return { value, label: value, bg: '#f5f5f5', text: '#999' };
+  };
 
   const load = async () => {
     setLoading(true);
@@ -151,8 +165,8 @@ export function ContactAccesses({ contactId, canEdit, canDelete }: Props) {
           <div style={{ fontWeight: 600, fontSize: 14 }}>{editingId === 'new' ? 'Новый доступ' : 'Редактирование доступа'}</div>
           <div>
             <label style={labelStyle}>Направление</label>
-            <select value={direction} onChange={(e) => setDirection(e.target.value as ContactAccessDirection)} style={{ ...inputStyle, cursor: 'pointer' }}>
-              {DIRECTIONS.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
+            <select value={direction} onChange={(e) => setDirection(e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
+              {directions.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
             </select>
           </div>
           <div>

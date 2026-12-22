@@ -1,0 +1,362 @@
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+
+interface DictItem {
+  id: string;
+  key: string;
+  label: string;
+  color: string;
+  textColor: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+const inputStyle: React.CSSProperties = {
+  width: "100%",
+  padding: 10,
+  borderRadius: 12,
+  border: "1px solid var(--border-color)",
+  background: "var(--bg-input)",
+  color: "var(--text-primary)",
+};
+
+const labelStyle: React.CSSProperties = {
+  fontSize: 12,
+  color: "var(--text-muted)",
+  display: "block",
+  marginBottom: 4,
+};
+
+interface ManagerProps {
+  title: string;
+  listFn: () => Promise<any[]>;
+  createFn: (data: any) => Promise<any>;
+  updateFn: (id: string, data: any) => Promise<any>;
+  deleteFn: (id: string) => Promise<any>;
+  keyHint?: string;
+}
+
+function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint }: ManagerProps) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [items, setItems] = useState<DictItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    key: "",
+    label: "",
+    color: "#e3f2fd",
+    textColor: "#1565c0",
+    sortOrder: 0,
+    isActive: true,
+  });
+
+  useEffect(() => {
+    loadItems();
+  }, []);
+
+  const loadItems = async () => {
+    setLoading(true);
+    try {
+      setItems(await listFn());
+    } catch (err) {
+      console.error("Failed to load:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openCreate = () => {
+    setEditingId(null);
+    setForm({ key: "", label: "", color: "#e3f2fd", textColor: "#1565c0", sortOrder: items.length, isActive: true });
+    setShowForm(true);
+  };
+
+  const openEdit = (t: DictItem) => {
+    setEditingId(t.id);
+    setForm({ key: t.key, label: t.label, color: t.color, textColor: t.textColor, sortOrder: t.sortOrder, isActive: t.isActive });
+    setShowForm(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (editingId) {
+        await updateFn(editingId, form);
+      } else {
+        await createFn(form);
+      }
+      setShowForm(false);
+      loadItems();
+    } catch (err: any) {
+      alert(err.message || "Ошибка сохранения");
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm("Удалить запись? Данные контактов (доступы/устройства) не пострадают — они хранят ключ отдельно.")) return;
+    try {
+      await deleteFn(id);
+      loadItems();
+    } catch (err: any) {
+      alert(err.message || "Ошибка удаления");
+    }
+  };
+
+  const toggleActive = async (t: DictItem) => {
+    try {
+      await updateFn(t.id, { isActive: !t.isActive });
+      loadItems();
+    } catch (err: any) {
+      alert(err.message || "Ошибка");
+    }
+  };
+
+  if (loading) return <div style={{ padding: 20, textAlign: "center" }}>Загрузка...</div>;
+
+  return (
+    <div style={{ marginBottom: 28 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+        <h4 style={{ margin: 0, fontSize: 15 }}>{title}</h4>
+        {isAdmin && (
+          <button
+            onClick={openCreate}
+            style={{
+              padding: "8px 16px",
+              borderRadius: 12,
+              border: "none",
+              background: "var(--text-primary)",
+              color: "var(--bg-card)",
+              cursor: "pointer",
+              fontSize: 14,
+            }}
+          >
+            + Добавить
+          </button>
+        )}
+      </div>
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            marginBottom: 16,
+            padding: 20,
+            borderRadius: 16,
+            border: "1px solid var(--border-color)",
+            background: "var(--bg-card)",
+          }}
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 12 }}>
+            <div>
+              <label style={labelStyle}>Системное имя (en) {keyHint}</label>
+              <input
+                value={form.key}
+                onChange={(e) => setForm({ ...form, key: e.target.value })}
+                required
+                disabled={!!editingId}
+                pattern="[a-z0-9_]+"
+                title="Латиница, цифры и подчёркивания"
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label style={labelStyle}>Название</label>
+              <input
+                value={form.label}
+                onChange={(e) => setForm({ ...form, label: e.target.value })}
+                required
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label style={labelStyle}>Цвет фона</label>
+              <input
+                type="color"
+                value={form.color}
+                onChange={(e) => setForm({ ...form, color: e.target.value })}
+                style={{ width: "100%", height: 40, borderRadius: 12, border: "1px solid var(--border-color)", cursor: "pointer" }}
+              />
+            </div>
+            <div>
+              <label style={labelStyle}>Цвет текста</label>
+              <input
+                type="color"
+                value={form.textColor}
+                onChange={(e) => setForm({ ...form, textColor: e.target.value })}
+                style={{ width: "100%", height: 40, borderRadius: 12, border: "1px solid var(--border-color)", cursor: "pointer" }}
+              />
+            </div>
+            <div>
+              <label style={labelStyle}>Порядок</label>
+              <input
+                type="number"
+                value={form.sortOrder}
+                onChange={(e) => setForm({ ...form, sortOrder: parseInt(e.target.value) || 0 })}
+                style={inputStyle}
+              />
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <input
+              type="checkbox"
+              id={`dict-active-${title}`}
+              checked={form.isActive}
+              onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+            />
+            <label htmlFor={`dict-active-${title}`} style={{ fontSize: 14, cursor: "pointer" }}>
+              Активен
+            </label>
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              style={{
+                padding: "8px 16px",
+                borderRadius: 12,
+                border: "1px solid var(--border-color)",
+                background: "var(--bg-card)",
+                cursor: "pointer",
+                color: "var(--text-primary)",
+              }}
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              style={{
+                padding: "8px 16px",
+                borderRadius: 12,
+                border: "none",
+                background: "var(--text-primary)",
+                color: "var(--bg-card)",
+                cursor: "pointer",
+              }}
+            >
+              {editingId ? "Сохранить" : "Добавить"}
+            </button>
+          </div>
+        </form>
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {items.length === 0 && (
+          <div style={{ color: "var(--text-muted)", fontSize: 13 }}>Записей нет</div>
+        )}
+        {items.map((t) => (
+          <div
+            key={t.id}
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              padding: "12px 16px",
+              borderRadius: 12,
+              border: "1px solid var(--border-color)",
+              background: "var(--bg-card)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span
+                style={{
+                  padding: "4px 12px",
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: t.color,
+                  color: t.textColor,
+                }}
+              >
+                {t.label}
+              </span>
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{t.key}</span>
+              {!t.isActive && (
+                <span
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: 6,
+                    fontSize: 11,
+                    background: "#fee2e2",
+                    color: "#991b1b",
+                  }}
+                >
+                  Неактивен
+                </span>
+              )}
+            </div>
+            {isAdmin && (
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <button
+                  onClick={() => toggleActive(t)}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--border-color)",
+                    background: "var(--bg-card)",
+                    cursor: "pointer",
+                    fontSize: 12,
+                  }}
+                >
+                  {t.isActive ? "Выключить" : "Включить"}
+                </button>
+                <button
+                  onClick={() => openEdit(t)}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--border-color)",
+                    background: "var(--bg-card)",
+                    cursor: "pointer",
+                    fontSize: 12,
+                  }}
+                >
+                  ✏️
+                </button>
+                <button
+                  onClick={() => handleDelete(t.id)}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--border-color)",
+                    background: "var(--bg-card)",
+                    cursor: "pointer",
+                    fontSize: 12,
+                    color: "#dc2626",
+                  }}
+                >
+                  🗑
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AccessDirectionManager() {
+  return (
+    <DictManager
+      title="Направления доступов"
+      keyHint="— совпадает со значением в записях доступов"
+      listFn={() => api.contactAccessDirections.list()}
+      createFn={(data) => api.contactAccessDirections.create(data)}
+      updateFn={(id, data) => api.contactAccessDirections.update(id, data)}
+      deleteFn={(id) => api.contactAccessDirections.delete(id)}
+    />
+  );
+}
+
+export function DeviceTypeManager() {
+  return (
+    <DictManager
+      title="Виды устройств"
+      listFn={() => api.deviceTypes.list()}
+      createFn={(data) => api.deviceTypes.create(data)}
+      updateFn={(id, data) => api.deviceTypes.update(id, data)}
+      deleteFn={(id) => api.deviceTypes.delete(id)}
+    />
+  );
+}

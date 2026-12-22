@@ -12,11 +12,25 @@ const canEditAccesses = (req: AuthRequest) => req.user?.role === 'admin' || req.
 const canDeleteAccesses = (req: AuthRequest) => req.user?.role === 'admin' || req.user?.canDeleteContactAccesses === true;
 
 // Направления доступа (выпадающий список на фронте)
-const DIRECTIONS = ['videoregistrator', 'cloud', 'remote', 'site_admin', 'server', 'account', 'router'] as const;
+// Легаси-направления (использовались до справочника) — фолбэк, если таблица направлений пуста
+const LEGACY_DIRECTIONS = ['videoregistrator', 'cloud', 'remote', 'site_admin', 'server', 'account', 'router'];
+
+// Проверка направления по справочнику contact_access_directions.
+// Принимаем ключ, если он есть в справочнике (любого статуса) или в легаси-списке:
+// так существующие записи доступов не «отваливаются» при редактировании.
+async function isValidDirection(direction: string): Promise<boolean> {
+  try {
+    const found = await prisma.contactAccessDirection.findUnique({ where: { key: direction } });
+    if (found) return true;
+  } catch {
+    // таблицы может не быть на старых окружениях — фолбэк на легаси
+  }
+  return (LEGACY_DIRECTIONS as string[]).includes(direction);
+}
 
 const accessSchema = z.object({
   contactId: z.string().min(1),
-  direction: z.enum(DIRECTIONS),
+  direction: z.string().min(1).max(100),
   description: z.string().optional().or(z.literal('')).or(z.literal(null)),
   comment: z.string().optional().or(z.literal('')).or(z.literal(null)),
   url: z.string().optional().or(z.literal('')).or(z.literal(null)),
@@ -58,6 +72,9 @@ router.post('/', async (req: AuthRequest, res) => {
     if (!contact) {
       return res.status(404).json({ error: 'Контакт не найден' });
     }
+    if (!(await isValidDirection(data.direction))) {
+      return res.status(400).json({ error: 'Неизвестное направление доступа' });
+    }
     const access = await prisma.contactAccess.create({
       data: {
         contactId: data.contactId,
@@ -89,6 +106,9 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     const existing = await prisma.contactAccess.findUnique({ where: { id: req.params.id } });
     if (!existing) {
       return res.status(404).json({ error: 'Доступ не найден' });
+    }
+    if (data.direction !== undefined && !(await isValidDirection(data.direction))) {
+      return res.status(400).json({ error: 'Неизвестное направление доступа' });
     }
     const access = await prisma.contactAccess.update({
       where: { id: req.params.id },

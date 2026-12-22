@@ -328,6 +328,18 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     getValues: (contactId: string): Promise<Record<string, string>> => fetchApi(`/api/contact-custom-fields/values?contactId=${contactId}`),
     saveValues: (contactId: string, values: Record<string, unknown>) => fetchApi('/api/contact-custom-fields/values', { method: 'PUT', body: JSON.stringify({ contactId, values }) }),
   },
+  contactAccessDirections: {
+    list: (): Promise<any[]> => fetchApi('/api/contact-access-directions'),
+    create: (data: any) => fetchApi('/api/contact-access-directions', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: any) => fetchApi(`/api/contact-access-directions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    delete: (id: string) => fetchApi(`/api/contact-access-directions/${id}`, { method: 'DELETE' }),
+  },
+  deviceTypes: {
+    list: (): Promise<any[]> => fetchApi('/api/device-types'),
+    create: (data: any) => fetchApi('/api/device-types', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: any) => fetchApi(`/api/device-types/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    delete: (id: string) => fetchApi(`/api/device-types/${id}`, { method: 'DELETE' }),
+  },
   notes: {
     list: (q?: string): Promise<Note[]> => fetchApi(`/api/notes${q ? `?q=${encodeURIComponent(q)}` : ''}`),
     get: (id: string): Promise<Note> => fetchApi(`/api/notes/${id}`),
