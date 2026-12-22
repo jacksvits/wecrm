@@ -41,7 +41,12 @@ router.get('/:ticketNumber', async (req, res) => {
       },
     });
     if (!task) return res.status(404).json({ error: 'Заявка не найдена' });
-    res.json(task);
+    // Подпись статуса из настроек «Статусы» тенанта — кастомные названия важнее жёсткого словаря фронта
+    const statusRow = await prisma.status.findFirst({
+      where: { entityType: 'task', name: task.status },
+      select: { label: true },
+    });
+    res.json({ ...task, statusLabel: statusRow?.label || '' });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

@@ -45,7 +45,7 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
         {state === 'ok' && (
           <>
             <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 16 }}>{task.title}</div>
-            <Row label="Статус" value={STATUS_LABELS[task.status] || task.status} />
+            <Row label="Статус" value={task.statusLabel || STATUS_LABELS[task.status] || task.status} />
             <Row label="Приоритет" value={PRIORITY_LABELS[task.priority] || task.priority} />
             <Row label="Принята" value={fmt(task.createdAt)} />
             <Row label="Плановая дата" value={fmt(task.dueDate)} />
