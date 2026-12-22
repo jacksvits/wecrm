@@ -2212,7 +2212,7 @@ model ContactCustomField {
   currency     String   @default("₽")   // для type=money
   required     Boolean  @default(false)
   placeholder  String   @default("")
-  contactTypes String[] @default([])     // для каких типов контактов (пусто = все)
+  contactTypes String[] @default([])     @map("contact_types") // для каких типов контактов (пусто = все)
   sortOrder    Int      @default(0)     @map("sort_order")
   isActive     Boolean  @default(true)  @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
