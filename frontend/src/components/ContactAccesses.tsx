@@ -108,7 +108,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete }: Props) {
     setLoading(false);
   };
 
-  useEffect(load, [contactId]);
+  useEffect(() => { load(); }, [contactId]);
 
   const resetForm = () => {
     setEditingId(null);
