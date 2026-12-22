@@ -21,8 +21,8 @@ const PRIORITY_LABELS: Record<string, string> = {
 };
 
 const CSS = `
-.pts-root{--pts-bg1:#f0fdf4;--pts-bg2:#f8fafc;--pts-card:#ffffff;--pts-text:#0f172a;--pts-muted:#64748b;--pts-line:#e2e8f0;--pts-shadow:rgba(2,44,34,.12)}
-.pts-root[data-theme="dark"]{--pts-bg1:#07120d;--pts-bg2:#0b1220;--pts-card:rgba(255,255,255,.06);--pts-text:#f1f5f9;--pts-muted:#8b93a1;--pts-line:rgba(255,255,255,.10);--pts-shadow:rgba(0,0,0,.55)}
+.pts-root{--pts-bg1:#f0fdf4;--pts-bg2:#f8fafc;--pts-card:#ffffff;--pts-text:#0f172a;--pts-muted:#64748b;--pts-line:#e2e8f0;--pts-shadow:rgba(2,44,34,.12);--pts-btn:#ffffff;--pts-btn-text:#0f172a}
+.pts-root[data-theme="dark"]{--pts-bg1:#07120d;--pts-bg2:#0b1220;--pts-card:rgba(255,255,255,.06);--pts-text:#f1f5f9;--pts-muted:#8b93a1;--pts-line:rgba(255,255,255,.10);--pts-shadow:rgba(0,0,0,.55);--pts-btn:rgba(255,255,255,.12);--pts-btn-text:#e5e7eb}
 .pts-root *{margin:0;box-sizing:border-box}
 .pts-root{font-family:Inter,'Segoe UI',system-ui,sans-serif;background:linear-gradient(180deg,var(--pts-bg1) 0%,var(--pts-bg2) 60%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--pts-text);transition:background .5s,color .5s;overflow-x:hidden}
 .pts-blob{position:fixed;border-radius:50%;filter:blur(90px);opacity:.35;pointer-events:none;animation:pts-float 14s ease-in-out infinite}
@@ -31,7 +31,7 @@ const CSS = `
 .pts-root[data-theme="dark"] .pts-blob{opacity:.22}
 @keyframes pts-float{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,-30px) scale(1.12)}}
 .pts-toggle svg{width:22px;height:22px;display:block;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.pts-toggle{position:fixed;top:18px;right:18px;z-index:5;width:52px;height:52px;border-radius:50%;border:1px solid var(--pts-line);background:var(--pts-card);cursor:pointer;box-shadow:0 8px 24px var(--pts-shadow);transition:transform .3s;font-size:22px;line-height:1;padding:0}
+.pts-toggle{width:52px;height:52px;border-radius:50%;border:1px solid var(--pts-line);background:var(--pts-btn);color:var(--pts-btn-text);cursor:pointer;box-shadow:0 8px 24px var(--pts-shadow);transition:transform .3s,background .3s;padding:0;display:flex;align-items:center;justify-content:center;text-decoration:none}
 .pts-toggle:hover{transform:rotate(25deg) scale(1.08)}
 .pts-stage{perspective:1200px;width:100%;max-width:520px}
 .pts-card{background:var(--pts-card);border-radius:22px;box-shadow:0 25px 70px var(--pts-shadow);border:1px solid var(--pts-line);padding:38px 34px;transform-style:preserve-3d;transition:transform .35s ease,background .5s,border-color .5s;backdrop-filter:blur(14px);position:relative;overflow:hidden}
@@ -154,7 +154,7 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
       <div className="pts-blob pts-b1" /><div className="pts-blob pts-b2" />
       <div className="pts-actions">
         <a className="pts-toggle" href={`${window.location.origin}/shop`} target="_blank" rel="noreferrer" title="Витрина" aria-label="Витрина">
-          <svg viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M4 9 5.5 4h13L20 9"/><path d="M4 9a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0"/><path d="M5 11.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8.5"/><path d="M9.5 21v-5h5v5"/></svg>
         </a>
         <button className="pts-toggle" onClick={toggleTheme} title="Сменить тему" aria-label="Сменить тему">
           {theme === 'dark' ? (
