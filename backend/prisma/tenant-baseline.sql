@@ -759,6 +759,7 @@ CREATE TABLE public.contact_data_groups (
     label text NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
+    show_in_contact boolean DEFAULT false NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
 );
@@ -7165,3 +7166,4 @@ INSERT INTO public._prisma_migrations VALUES ('3da99f45-5322-4a89-847a-9fdfbfd2a
 INSERT INTO public._prisma_migrations VALUES ('0729d11f-9cba-4ef5-a205-a160b65169cc', 'f972ec07ea83b60bd389170193db8c3b0a8209a041a92bece0cf9d693600b13d', '2026-12-23T01:25:00.000000+03:00', '20261223013000_access_direction_fields', NULL, NULL, '2026-12-23T01:25:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('eabe7bf5-5dad-4fd5-830c-5b5ba6b9e4b0', '3595bb6a3f297179012b8d7cb3aa2f18e076bdff2a6bc02ac1e4441a14d03d14', '2026-12-23T01:45:00.000000+03:00', '20261223014500_access_direction_show_tab', NULL, NULL, '2026-12-23T01:45:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('7f4e2a1f-46e1-45ed-8fb6-4845d65a98c4', 'e405c2f363672e1de54d2180cd3bcc5cf0f0b9a8949d7119ed723fb2faf73aa4', '2026-12-23T02:05:00.000000+03:00', '20261223020000_contact_data_groups', NULL, NULL, '2026-12-23T02:05:00.000000+03:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('ef94c2fd-8d33-4ce0-ae9d-1445ce3323f9', 'fb2b0a774517a190f421702cbe183e4d9008cd2dcef3295f3d53de6e8213a7a6', '2026-12-23T02:15:00.000000+03:00', '20261223021000_contact_group_show_in_contact', NULL, NULL, '2026-12-23T02:15:00.000000+03:00', 1);

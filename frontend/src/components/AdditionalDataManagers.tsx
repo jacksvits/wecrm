@@ -21,6 +21,7 @@ interface GroupItem {
   label: string;
   sortOrder: number;
   isActive: boolean;
+  showInContact?: boolean;
   _count?: { directions: number };
 }
 
@@ -49,10 +50,11 @@ interface ManagerProps {
   keyHint?: string;
   fieldsButton?: boolean;
   tabToggle?: boolean;
+  titleBadge?: string;
   extraHeaderButtons?: React.ReactNode;
 }
 
-function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fieldsButton, tabToggle, extraHeaderButtons }: ManagerProps) {
+function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fieldsButton, tabToggle, titleBadge, extraHeaderButtons }: ManagerProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [items, setItems] = useState<DictItem[]>([]);
@@ -136,7 +138,14 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fie
   return (
     <div style={{ marginBottom: 28 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
-        <h4 style={{ margin: 0, fontSize: 15 }}>{title}</h4>
+        <h4 style={{ margin: 0, fontSize: 15, display: "flex", alignItems: "center", gap: 8 }}>
+          {title}
+          {titleBadge && (
+            <span style={{ padding: "2px 8px", borderRadius: 6, fontSize: 11, background: "#dbeafe", color: "#1e40af", fontWeight: 600 }}>
+              {titleBadge}
+            </span>
+          )}
+        </h4>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           {extraHeaderButtons}
           {isAdmin && (
@@ -415,7 +424,7 @@ export function ContactDataGroups() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState({ key: "", label: "", sortOrder: 0 });
+  const [form, setForm] = useState({ key: "", label: "", sortOrder: 0, showInContact: false });
 
   useEffect(() => {
     loadAll();
@@ -439,13 +448,13 @@ export function ContactDataGroups() {
 
   const openCreate = () => {
     setEditingId(null);
-    setForm({ key: "", label: "", sortOrder: groups.length });
+    setForm({ key: "", label: "", sortOrder: groups.length, showInContact: false });
     setShowForm(true);
   };
 
   const openEdit = (g: GroupItem) => {
     setEditingId(g.id);
-    setForm({ key: g.key, label: g.label, sortOrder: g.sortOrder });
+    setForm({ key: g.key, label: g.label, sortOrder: g.sortOrder, showInContact: g.showInContact ?? false });
     setShowForm(true);
   };
 
@@ -453,7 +462,7 @@ export function ContactDataGroups() {
     e.preventDefault();
     try {
       if (editingId) {
-        await api.contactDataGroups.update(editingId, { label: form.label, sortOrder: form.sortOrder });
+        await api.contactDataGroups.update(editingId, { label: form.label, sortOrder: form.sortOrder, showInContact: form.showInContact });
       } else {
         await api.contactDataGroups.create(form);
       }
@@ -530,6 +539,21 @@ export function ContactDataGroups() {
               <input type="number" value={form.sortOrder} onChange={(e) => setForm({ ...form, sortOrder: parseInt(e.target.value) || 0 })} style={inputStyle} />
             </div>
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <input
+              type="checkbox"
+              id="cdg-show-in-contact"
+              checked={form.showInContact}
+              onChange={(e) => setForm({ ...form, showInContact: e.target.checked })}
+            />
+            <label htmlFor="cdg-show-in-contact" style={{ fontSize: 14, cursor: "pointer" }}>
+              Отображать в контакте
+            </label>
+          </div>
+          <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 12 }}>
+            Когда включено, записи группы с отмеченной опцией «Отображать вкладку в контакте» показываются
+            вкладками в карточке контакта и в правой панели задачи.
+          </div>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <button type="button" onClick={() => setShowForm(false)} style={{ padding: "8px 16px", borderRadius: 12, border: "1px solid var(--border-color)", background: "var(--bg-card)", cursor: "pointer", color: "var(--text-primary)" }}>
               Отмена
@@ -546,6 +570,7 @@ export function ContactDataGroups() {
           title={g.label}
           fieldsButton={true}
           tabToggle={true}
+          titleBadge={g.showInContact ? "В контакте" : undefined}
           listFn={() => Promise.resolve(allDirections.filter((d) => d.groupId === g.id))}
           createFn={(data) => api.contactAccessDirections.create({ ...data, groupId: g.id })}
           updateFn={(id, data) => api.contactAccessDirections.update(id, data)}

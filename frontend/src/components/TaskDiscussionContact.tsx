@@ -4,6 +4,7 @@ import ReactQuill from './LazyQuill' ;
 import { Contact, ContactAccess, ContactAccessDirection, ClientDevice, Deal, Status } from "../types";
 import { Avatar } from "./Avatar";
 import { api } from "../api/client";
+import { ContactAccesses } from "./ContactAccesses";
 import { useAuth } from "../context/AuthContext";
 import { stripHtml } from "../lib/stripHtml";
 import { safeHtml } from '../lib/safeHtml';
@@ -209,7 +210,9 @@ export function TaskDiscussionContact({
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState("");
-  const [activeSection, setActiveSection] = useState<SectionKey>("tasks");
+  const [activeSection, setActiveSection] = useState<string>("tasks");
+  // Вкладки направлений доступов: show_tab у записи + «Отображать в контакте» у группы
+  const [dirTabs, setDirTabs] = useState<{ key: string; label: string }[]>([]);
   // Данные вкладок подгружаются лениво (при первом открытии вкладки)
   const [devices, setDevices] = useState<ClientDevice[] | null>(null);
   const [accesses, setAccesses] = useState<ContactAccess[] | null>(null);
@@ -227,6 +230,15 @@ export function TaskDiscussionContact({
   const [accessPassword, setAccessPassword] = useState("");
   const [accessSaving, setAccessSaving] = useState(false);
   const [accessError, setAccessError] = useState("");
+
+  useEffect(() => {
+    Promise.all([api.contactAccessDirections.list(), api.contactDataGroups.list()])
+      .then(([dirs, groups]: [any[], any[]]) => {
+        const allowed = new Set(groups.filter((g: any) => g.showInContact).map((g: any) => g.id));
+        setDirTabs(dirs.filter((d: any) => d.isActive && d.showTab && allowed.has(d.groupId)).map((d: any) => ({ key: d.key, label: d.label })));
+      })
+      .catch(() => {});
+  }, []);
 
   // Смена контакта — сброс вкладок и кэша
   useEffect(() => {
@@ -352,7 +364,7 @@ export function TaskDiscussionContact({
     }
   };
 
-  const switchSection = (key: SectionKey) => {
+  const switchSection = (key: string) => {
     setActiveSection(key);
     if (key === "devices") loadDevices();
     if (key === "accesses") loadAccesses();
@@ -500,7 +512,7 @@ export function TaskDiscussionContact({
   const isHtml = (text: string) => /<[a-z][\s\S]*>/i.test(text);
 
   // Счётчики для вкладок
-  const sectionCounts: Record<SectionKey, string> = {
+  const sectionCounts: Record<string, string> = {
     tasks: String(contact._count?.tasks ?? tasks.length),
     devices:
       devices !== null
@@ -514,6 +526,9 @@ export function TaskDiscussionContact({
     orders: orders !== null ? String(orders.length) : "",
     reserves: reserves !== null ? String(reserves.length) : "",
   };
+  for (const t of dirTabs) {
+    sectionCounts[`dir:${t.key}`] = accesses !== null ? String(accesses.filter((a) => a.direction === t.key).length) : "";
+  }
 
   const sectionTabStyle = (active: boolean): React.CSSProperties => ({
     display: "inline-flex",
@@ -741,6 +756,18 @@ export function TaskDiscussionContact({
             )}
           </button>
           ))}
+        {canReadAccesses && dirTabs.map((t) => (
+          <button
+            key={`dir:${t.key}`}
+            onClick={() => switchSection(`dir:${t.key}`)}
+            style={sectionTabStyle(activeSection === `dir:${t.key}`)}
+          >
+            {t.label}
+            {sectionCounts[`dir:${t.key}`] !== "" && (
+              <span style={{ fontSize: 11, opacity: 0.8 }}>({sectionCounts[`dir:${t.key}`]})</span>
+            )}
+          </button>
+        ))}
       </div>
 
       {/* Содержимое активной вкладки */}
@@ -1009,6 +1036,14 @@ export function TaskDiscussionContact({
               </div>
             ))
           ))}
+
+        {activeSection.startsWith("dir:") && canReadAccesses && (
+          <ContactAccesses
+            contactId={contact.id}
+            canEdit={canEditAccesses}
+            directionFilter={activeSection.slice(4)}
+          />
+        )}
 
         {activeSection === "reserves" &&
           (reserves === null ? (

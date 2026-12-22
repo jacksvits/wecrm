@@ -2297,6 +2297,7 @@ model ContactDataGroup {
   label     String
   sortOrder Int      @default(0) @map("sort_order")
   isActive  Boolean  @default(true) @map("is_active")
+  showInContact Boolean @default(false) @map("show_in_contact") // вкладки группы в контакте и в задаче
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   directions ContactAccessDirection[]

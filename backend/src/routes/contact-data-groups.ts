@@ -16,6 +16,7 @@ const groupSchema = z.object({
   label: z.string().min(1).max(200),
   sortOrder: z.number().int().default(0),
   isActive: z.boolean().default(true),
+  showInContact: z.boolean().default(false),
 });
 
 // GET /api/contact-data-groups — все группы (все авторизованные)

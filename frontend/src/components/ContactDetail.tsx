@@ -44,8 +44,11 @@ export function ContactDetail() {
   const [loading, setLoading] = useState(true);
   const [contactTypes, setContactTypes] = useState<ContactType[]>([]);
   useEffect(() => {
-    api.contactAccessDirections.list()
-      .then((list: any[]) => setAccessDirTabs(list.filter((d: any) => d.isActive && d.showTab).map((d: any) => ({ key: d.key, label: d.label }))))
+    Promise.all([api.contactAccessDirections.list(), api.contactDataGroups.list()])
+      .then(([dirs, groups]: [any[], any[]]) => {
+        const allowed = new Set(groups.filter((g: any) => g.showInContact).map((g: any) => g.id));
+        setAccessDirTabs(dirs.filter((d: any) => d.isActive && d.showTab && allowed.has(d.groupId)).map((d: any) => ({ key: d.key, label: d.label })));
+      })
       .catch(() => {});
   }, []);
   const [installerBusy, setInstallerBusy] = useState(false);
