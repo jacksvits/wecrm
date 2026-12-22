@@ -7,6 +7,19 @@ import { telegramFetch } from './telegram-api.js';
 // Условие срабатывания: задача пришла из канала (Telegram/MAX/VK), у которого
 // в настройках плагина включена опция «Автоматические ответы» (autoReply).
 // Задачи без канала-источника (созданные вручную или из почты) авто-сообщения не получают.
+//
+// Пользовательские условия отправки: JSON в колонке handler_settings.rules формата
+//   { greeting: HandlerRuleSet, completion: HandlerRuleSet }
+//   HandlerRuleSet = { mode: 'always' | 'rules', rules: HandlerRule[] }
+//   HandlerRule    = { logic: 'and' | 'or', conditions: HandlerCondition[] }
+//   HandlerCondition = { param, op, value? }
+// Правила объединяются по ИЛИ: сообщение отправляется, если сработало хотя бы одно правило.
+// В текстах поддерживаются условные блоки: [if phone]…[/if], [if !phone], [if email], [if !email], [if org], [if !org] —
+// блок вырезается из сообщения, если условие не выполнено (например, телефон уже известен — вопрос не задаём).
+
+export interface HandlerCondition { param: string; op: string; value?: string; }
+export interface HandlerRule { logic: 'and' | 'or'; conditions: HandlerCondition[]; }
+export interface HandlerRuleSet { mode: 'always' | 'rules'; rules: HandlerRule[]; }
 
 const stripHtml = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
 
@@ -125,23 +138,194 @@ export async function sendToChannel(task: any, text: string): Promise<number | n
   return null;
 }
 
+// --- Пользовательские условия отправки ---
+
+function normalizeRuleSet(raw: any): HandlerRuleSet {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rules)) return { mode: 'always', rules: [] };
+  return {
+    mode: raw.mode === 'rules' ? 'rules' : 'always',
+    rules: raw.rules
+      .filter((r: any) => r && Array.isArray(r.conditions))
+      .map((r: any) => ({
+        logic: r.logic === 'or' ? 'or' : 'and',
+        conditions: r.conditions
+          .filter((c: any) => c && typeof c.param === 'string')
+          .map((c: any) => ({ param: c.param, op: String(c.op || ''), value: c.value != null ? String(c.value) : '' })),
+      })),
+  };
+}
+
+// Разбор колонки rules: { greeting: RuleSet, completion: RuleSet }
+export function parseHandlerRules(raw: string | null | undefined): { greeting: HandlerRuleSet; completion: HandlerRuleSet } {
+  const fallback = { greeting: { mode: 'always' as const, rules: [] }, completion: { mode: 'always' as const, rules: [] } };
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return { greeting: normalizeRuleSet(parsed.greeting), completion: normalizeRuleSet(parsed.completion) };
+    }
+  } catch { /* повреждённый JSON — как «всегда» */ }
+  return fallback;
+}
+
+interface HandlerFacts {
+  hasPhone: boolean;
+  hasEmail: boolean;
+  hasOrg: boolean;
+  contactType: string;
+  contactTags: string[];
+  channel: string;
+  managerReplied: boolean;
+  greetedAlready: boolean;
+  countRecentGreetedTasks: (hours: number) => Promise<number>;
+  nowMinutes: number;
+}
+
+function channelOf(task: any): string {
+  if (task?.telegramMessageId || task?.telegramChatId) return 'telegram';
+  if (task?.maxMessageId || task?.maxChatId) return 'max';
+  if (task?.vkMessageId || task?.vkPeerId || task?.vkGroupId) return 'vk';
+  return 'other';
+}
+
+async function computeFacts(task: any, handlerUserId: string): Promise<HandlerFacts> {
+  const contact = task.contact;
+  const [managerComment, handlerComment] = await Promise.all([
+    prisma.comment.findFirst({ where: { taskId: task.id, authorId: { not: handlerUserId } }, select: { id: true } }),
+    prisma.comment.findFirst({ where: { taskId: task.id, authorId: handlerUserId }, select: { id: true } }),
+  ]);
+  const now = new Date();
+  return {
+    hasPhone: !!(contact?.phone?.trim() || (Array.isArray(contact?.phones) && contact.phones.length > 0)),
+    hasEmail: !!(contact?.email?.trim() || (Array.isArray(contact?.emails) && contact.emails.length > 0)),
+    hasOrg: !!(contact?.organizationId || contact?.kind === 'organization'),
+    contactType: contact?.type || '',
+    contactTags: Array.isArray(contact?.tags) ? contact.tags : [],
+    channel: channelOf(task),
+    managerReplied: !!managerComment,
+    greetedAlready: !!handlerComment,
+    countRecentGreetedTasks: async (hours: number) => {
+      if (!task.contactId) return 0;
+      const since = new Date(Date.now() - hours * 3600_000);
+      const recentTasks = await prisma.task.findMany({
+        where: { contactId: task.contactId, id: { not: task.id }, createdAt: { gte: since } },
+        select: { id: true },
+      });
+      if (!recentTasks.length) return 0;
+      const greeted = await prisma.comment.findMany({
+        where: { taskId: { in: recentTasks.map((t: any) => t.id) }, authorId: handlerUserId },
+        select: { taskId: true },
+        distinct: ['taskId'],
+      });
+      return greeted.length;
+    },
+    nowMinutes: now.getHours() * 60 + now.getMinutes(),
+  };
+}
+
+function inTimeRange(nowMinutes: number, range: string): boolean {
+  const m = /^(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})$/.exec((range || '').trim());
+  if (!m) return true; // некорректный диапазон — не блокируем отправку
+  const start = (+m[1]) * 60 + (+m[2]);
+  const end = (+m[3]) * 60 + (+m[4]);
+  if (start === end) return true;
+  // Поддержка диапазонов через полночь (например 22:00-08:00)
+  return start < end ? (nowMinutes >= start && nowMinutes < end) : (nowMinutes >= start || nowMinutes < end);
+}
+
+async function evalCondition(cond: HandlerCondition, facts: HandlerFacts): Promise<boolean> {
+  const v = (cond.value ?? '').toString().trim();
+  switch (cond.param) {
+    case 'contact.phone':
+      return cond.op === 'not_set' ? !facts.hasPhone : facts.hasPhone;
+    case 'contact.email':
+      return cond.op === 'not_set' ? !facts.hasEmail : facts.hasEmail;
+    case 'contact.org':
+      return cond.op === 'not_set' ? !facts.hasOrg : facts.hasOrg;
+    case 'contact.type': {
+      const same = (facts.contactType || '').toLowerCase() === v.toLowerCase();
+      return cond.op === 'neq' ? !same : same;
+    }
+    case 'contact.tags': {
+      const needle = v.toLowerCase();
+      const has = !!needle && facts.contactTags.some((t) => t.toLowerCase().includes(needle));
+      return cond.op === 'not_contains' ? !has : has;
+    }
+    case 'task.channel': {
+      const same = facts.channel === v.toLowerCase();
+      return cond.op === 'neq' ? !same : same;
+    }
+    case 'task.manager_replied':
+      return cond.op === 'is_not' ? !facts.managerReplied : facts.managerReplied;
+    case 'task.greeted':
+      return cond.op === 'is_not' ? !facts.greetedAlready : facts.greetedAlready;
+    case 'contact.recent': {
+      const hours = parseInt(v, 10);
+      if (!hours || hours < 1) return false;
+      return (await facts.countRecentGreetedTasks(hours)) > 0;
+    }
+    case 'time.range': {
+      const inside = inTimeRange(facts.nowMinutes, v);
+      return cond.op === 'not_in' ? !inside : inside;
+    }
+    default:
+      return true; // неизвестный параметр — не блокируем
+  }
+}
+
+// Сообщение отправляется, если сработало хотя бы одно правило (правила — по ИЛИ)
+async function rulesAllow(ruleSet: HandlerRuleSet | undefined, facts: HandlerFacts): Promise<boolean> {
+  if (!ruleSet || ruleSet.mode !== 'rules' || !ruleSet.rules?.length) return true;
+  for (const rule of ruleSet.rules) {
+    const conds = rule.conditions || [];
+    if (!conds.length) continue;
+    const results = await Promise.all(conds.map((c) => evalCondition(c, facts)));
+    const ok = rule.logic === 'or' ? results.some(Boolean) : results.every(Boolean);
+    if (ok) return true;
+  }
+  return false;
+}
+
+// Условные блоки в тексте: [if phone]…[/if], [if !phone], [if email], [if !email], [if org], [if !org]
+function applyConditionBlocks(content: string, facts: HandlerFacts): string {
+  return content.replace(/\[if\s+(!)?(phone|email|org)\]([\s\S]*?)\[\/if\]/gi, (_m, neg, key, body) => {
+    const k = String(key).toLowerCase();
+    const present = k === 'phone' ? facts.hasPhone : k === 'email' ? facts.hasEmail : facts.hasOrg;
+    return neg ? (present ? '' : body) : (present ? body : '');
+  });
+}
+
 // Публикация автоматического сообщения в обсуждение задачи от имени выбранного пользователя
-async function postAutoMessage(taskId: string, content: string): Promise<void> {
+async function postAutoMessage(taskId: string, content: string, ruleSet?: HandlerRuleSet): Promise<void> {
   const config = await getHandlerConfig();
   if (!config) return;
   const { settings, plugins } = config;
   if (!settings.userId) return;
-  const text = stripHtml(content);
-  if (!text) return;
+  if (!stripHtml(content)) return;
 
-  const task = await prisma.task.findUnique({ where: { id: taskId }, include: { contact: { select: { name: true } } } });
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    include: {
+      contact: {
+        select: {
+          name: true, phone: true, phones: true, email: true, emails: true,
+          type: true, kind: true, organizationId: true, tags: true,
+        },
+      },
+    },
+  });
   if (!task) return;
   if (!isChannelAllowed(task, plugins)) return;
+
+  // Пользовательские условия отправки (конструктор правил в настройках обработчика)
+  const facts = await computeFacts(task, settings.userId);
+  if (!(await rulesAllow(ruleSet, facts))) return;
 
   const author = await prisma.user.findUnique({ where: { id: settings.userId }, select: { id: true } });
   if (!author) return;
 
-  const resolved = applyTaskVariables(content, task);
+  const resolved = applyTaskVariables(applyConditionBlocks(content, facts), task);
+  if (!stripHtml(resolved)) return; // после вырезания блоков текста не осталось
   const comment = await prisma.comment.create({
     data: {
       content: resolved,
@@ -170,7 +354,8 @@ export async function postHandlerGreeting(taskId: string): Promise<void> {
   try {
     const config = await getHandlerConfig();
     if (!config || !stripHtml(config.settings.greeting)) return;
-    await postAutoMessage(taskId, config.settings.greeting);
+    const ruleSets = parseHandlerRules((config.settings as any).rules);
+    await postAutoMessage(taskId, config.settings.greeting, ruleSets.greeting);
   } catch (err: any) {
     console.error('[Handler] Failed to post greeting:', err?.message || err);
   }
@@ -181,7 +366,8 @@ export async function postHandlerCompletion(taskId: string): Promise<void> {
   try {
     const config = await getHandlerConfig();
     if (!config || !stripHtml(config.settings.completion)) return;
-    await postAutoMessage(taskId, config.settings.completion);
+    const ruleSets = parseHandlerRules((config.settings as any).rules);
+    await postAutoMessage(taskId, config.settings.completion, ruleSets.completion);
   } catch (err: any) {
     console.error('[Handler] Failed to post completion:', err?.message || err);
   }

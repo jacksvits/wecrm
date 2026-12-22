@@ -1022,6 +1022,7 @@ CREATE TABLE public.handler_settings (
     id text NOT NULL,
     greeting text DEFAULT ''::text NOT NULL,
     completion text DEFAULT ''::text NOT NULL,
+    rules text DEFAULT ''::text NOT NULL,
     user_id text,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
@@ -6849,3 +6850,4 @@ INSERT INTO public._prisma_migrations VALUES ('d7d06b4a-8075-486f-9bd2-7f1253899
 INSERT INTO public._prisma_migrations VALUES ('d73bc0fd-074c-4a29-8106-0e58084a1222', 'cdd970af206e5b99f4a82c3b6ce0bace51183b6648cf1ba69314adcf033f9cb4', '2026-12-18T23:55:32.908365+08:00', '20261215010000_product_variant_groups', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('c0244094-bde4-4f1b-afe0-89253a9a1832', '73d01acd23379f77adf6f2a0263824a5eeb85213aa0e3d92974c5c5c28186dba', '2026-12-18T23:55:32.908365+08:00', '20261215120000_variant_group_multi_fields', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('6f7fa40b-54cb-4a40-bfff-a70f3e8cd998', '40bc148d2b04ee88cff6b1aca5f093f6a7285f58af080e673999cbd3b54e75a4', '2026-12-18T23:55:32.908365+08:00', '20261218230000_contact_requisites_kpp', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('d06603eb-a9ca-4b6c-832f-b1fa594d2a08', '675d8d89d8f50dc3f3728e996aa2944262878ad6b7fcea98840a5e2938945462', '2026-12-22T20:25:00.000000+03:00', '20261222192000_handler_conditions', NULL, NULL, '2026-12-22T20:25:00.000000+03:00', 1);

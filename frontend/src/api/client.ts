@@ -381,8 +381,8 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     },
   },
   handlerSettings: {
-    get: (): Promise<{ greeting: string; completion: string; userId: string | null; user?: { id: string; name: string } | null }> => fetchApi("/api/handler-settings"),
-    save: (data: { greeting: string; completion: string; userId: string | null }) => fetchApi("/api/handler-settings", { method: "PUT", body: JSON.stringify(data) }),
+    get: (): Promise<{ greeting: string; completion: string; rules: string; userId: string | null; user?: { id: string; name: string } | null }> => fetchApi("/api/handler-settings"),
+    save: (data: { greeting: string; completion: string; rules: string; userId: string | null }) => fetchApi("/api/handler-settings", { method: "PUT", body: JSON.stringify(data) }),
   },
   seoSettings: {
     get: (): Promise<{ title: string; description: string; canonical: string; robots: string; lang: string; viewport: string; keywords: string; yandexMetrika: string }> => fetchApi("/api/seo-settings"),

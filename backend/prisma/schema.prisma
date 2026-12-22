@@ -2192,6 +2192,7 @@ model HandlerSettings {
   id         String   @id @default(cuid())
   greeting   String   @default("")
   completion String   @default("")
+  rules      String   @default("")
   userId     String?  @map("user_id")
   user       User?    @relation(fields: [userId], references: [id])
   createdAt  DateTime @default(now()) @map("created_at")

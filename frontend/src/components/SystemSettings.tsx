@@ -29,6 +29,110 @@ const quillModules = {
 
 const quillFormats = ["bold", "italic", "underline", "strike", "list", "bullet", "link"];
 
+// === Обработчик: конструктор пользовательских условий отправки ===
+type HandlerCond = { param: string; op: string; value: string };
+type HandlerRule = { logic: "and" | "or"; conditions: HandlerCond[] };
+type HandlerRuleSet = { mode: "always" | "rules"; rules: HandlerRule[] };
+type HandlerRulesState = { greeting: HandlerRuleSet; completion: HandlerRuleSet };
+
+const HANDLER_COND_PARAMS: { value: string; label: string; valueKind: "none" | "text" | "number" | "channel"; placeholder?: string; ops: { value: string; label: string }[] }[] = [
+  { value: "contact.phone", label: "Телефон контакта", valueKind: "none", ops: [{ value: "set", label: "указан" }, { value: "not_set", label: "не указан" }] },
+  { value: "contact.email", label: "Email контакта", valueKind: "none", ops: [{ value: "set", label: "указан" }, { value: "not_set", label: "не указан" }] },
+  { value: "contact.org", label: "Организация контакта", valueKind: "none", ops: [{ value: "set", label: "указана" }, { value: "not_set", label: "не указана" }] },
+  { value: "contact.type", label: "Тип контакта", valueKind: "text", placeholder: "напр. client", ops: [{ value: "eq", label: "равен" }, { value: "neq", label: "не равен" }] },
+  { value: "contact.tags", label: "Метка контакта", valueKind: "text", placeholder: "метка", ops: [{ value: "contains", label: "содержит" }, { value: "not_contains", label: "не содержит" }] },
+  { value: "task.channel", label: "Канал задачи", valueKind: "channel", ops: [{ value: "eq", label: "равен" }, { value: "neq", label: "не равен" }] },
+  { value: "task.manager_replied", label: "Менеджер ответил в обсуждении", valueKind: "none", ops: [{ value: "is", label: "да" }, { value: "is_not", label: "нет" }] },
+  { value: "task.greeted", label: "Авто-сообщение уже отправлено в задачу", valueKind: "none", ops: [{ value: "is", label: "да" }, { value: "is_not", label: "нет" }] },
+  { value: "contact.recent", label: "Задачи контакта с авто-сообщением за последние", valueKind: "number", placeholder: "часов", ops: [{ value: "within", label: "были за N часов" }] },
+  { value: "time.range", label: "Текущее время", valueKind: "text", placeholder: "09:00-18:00", ops: [{ value: "in", label: "в диапазоне" }, { value: "not_in", label: "вне диапазона" }] },
+];
+
+const emptyHandlerRuleSet = (): HandlerRuleSet => ({ mode: "always", rules: [] });
+
+function HandlerRuleSetEditor({ value, onChange, title }: { value: HandlerRuleSet; onChange: (v: HandlerRuleSet) => void; title: string }) {
+  const setRuleSet = (patch: Partial<HandlerRuleSet>) => onChange({ ...value, ...patch });
+  const setRule = (i: number, rule: HandlerRule) => { const rules = value.rules.slice(); rules[i] = rule; setRuleSet({ rules }); };
+  const setCond = (i: number, j: number, cond: HandlerCond) => { const rule = value.rules[i]; const conditions = rule.conditions.slice(); conditions[j] = cond; setRule(i, { ...rule, conditions }); };
+  const inputStyle: any = { padding: "7px 10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-color)", color: "var(--text-color)", fontSize: 13, outline: "none" };
+  const btnStyle: any = { padding: "6px 12px", borderRadius: 8, background: "transparent", color: "var(--text-secondary)", border: "1px solid var(--border-color)", cursor: "pointer", fontSize: 13 };
+  const delStyle: any = { ...btnStyle, padding: "2px 9px", color: "#ff3b30" };
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", marginBottom: 10 }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: ".04em" }}>{title}</span>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
+          <input type="radio" checked={value.mode === "always"} onChange={() => setRuleSet({ mode: "always" })} /> Всегда
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
+          <input type="radio" checked={value.mode === "rules"} onChange={() => setRuleSet({ mode: "rules" })} /> По правилам
+        </label>
+      </div>
+      {value.mode === "rules" && (
+        <div style={{ border: "1px dashed var(--border-color)", borderRadius: 10, padding: 12 }}>
+          {value.rules.length === 0 && (
+            <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 10 }}>
+              Правил нет — сообщение отправляется всегда. Добавьте правило ниже.
+            </div>
+          )}
+          {value.rules.map((rule, i) => (
+            <div key={i} style={{ marginBottom: 12, padding: 10, borderRadius: 10, background: "var(--bg-color)", border: "1px solid var(--border-color)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Правило {i + 1}</span>
+                <select value={rule.logic} onChange={(e) => setRule(i, { ...rule, logic: e.target.value as "and" | "or" })} style={inputStyle}>
+                  <option value="and">все условия (И)</option>
+                  <option value="or">любое условие (ИЛИ)</option>
+                </select>
+                <button onClick={() => setRuleSet({ rules: value.rules.filter((_, x) => x !== i) })} style={delStyle}>Удалить правило</button>
+              </div>
+              {rule.conditions.map((cond, j) => {
+                const param = HANDLER_COND_PARAMS.find((p) => p.value === cond.param) || HANDLER_COND_PARAMS[0];
+                return (
+                  <div key={j} style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <select
+                      value={cond.param}
+                      onChange={(e) => { const p = HANDLER_COND_PARAMS.find((x) => x.value === e.target.value) || HANDLER_COND_PARAMS[0]; setCond(i, j, { param: p.value, op: p.ops[0].value, value: "" }); }}
+                      style={{ ...inputStyle, minWidth: 230 }}
+                    >
+                      {HANDLER_COND_PARAMS.map((p) => (<option key={p.value} value={p.value}>{p.label}</option>))}
+                    </select>
+                    <select value={cond.op} onChange={(e) => setCond(i, j, { ...cond, op: e.target.value })} style={inputStyle}>
+                      {param.ops.map((o) => (<option key={o.value} value={o.value}>{o.label}</option>))}
+                    </select>
+                    {param.valueKind !== "none" && param.valueKind !== "channel" && (
+                      <input
+                        type={param.valueKind === "number" ? "number" : "text"}
+                        value={cond.value}
+                        placeholder={param.placeholder}
+                        onChange={(e) => setCond(i, j, { ...cond, value: e.target.value })}
+                        style={{ ...inputStyle, width: 140 }}
+                      />
+                    )}
+                    {param.valueKind === "channel" && (
+                      <select value={cond.value} onChange={(e) => setCond(i, j, { ...cond, value: e.target.value })} style={inputStyle}>
+                        <option value="">— канал —</option>
+                        <option value="max">MAX</option>
+                        <option value="telegram">Telegram</option>
+                        <option value="vk">ВК сообщество</option>
+                      </select>
+                    )}
+                    <button onClick={() => setRule(i, { ...rule, conditions: rule.conditions.filter((_, x) => x !== j) })} title="Удалить условие" style={delStyle}>×</button>
+                  </div>
+                );
+              })}
+              <button onClick={() => setRule(i, { ...rule, conditions: [...rule.conditions, { param: "contact.phone", op: "set", value: "" }] })} style={btnStyle}>+ Условие</button>
+            </div>
+          ))}
+          <button onClick={() => setRuleSet({ rules: [...value.rules, { logic: "and", conditions: [{ param: "contact.phone", op: "set", value: "" }] }] })} style={btnStyle}>+ Правило (иначе если…)</button>
+          <p style={{ margin: "8px 0 0", fontSize: 12, color: "var(--text-muted)" }}>
+            Сообщение отправляется, если сработало хотя бы одно правило.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Шаблоны «по умолчанию» для обработчика — подставляются кнопкой «По умолчанию»
 const HANDLER_DEFAULT_GREETING = `<p>Здравствуйте, <strong>[name]</strong>.</p><p><br></p><p>Заявка № <strong>[task]</strong></p><p>Менеджера уже позвал. Ожидайте пожалуйста.</p><p>(Если это очень срочно - напишите: "срочно!")</p><p>----------------------------------------</p><p>Пока оператор подключается скажите пожалуйста:</p><ul><li>Подскажите Ваш номер телефона.</li><li>Вы обращаетесь от организации?</li></ul>`;
 
@@ -81,6 +185,7 @@ export function SystemSettings() {
   const [handlerGreeting, setHandlerGreeting] = useState("");
   const [handlerCompletion, setHandlerCompletion] = useState("");
   const [handlerUserId, setHandlerUserId] = useState<string | null>(null);
+  const [handlerRules, setHandlerRules] = useState<HandlerRulesState>({ greeting: emptyHandlerRuleSet(), completion: emptyHandlerRuleSet() });
   useEffect(() => { if (subTab === 'promo' && !catalogAllowed) setSubTab('design') ; if (subTab === 'autoreply' && !tasksAllowedSS) setSubTab('design') ; if (subTab === 'legal' && !catalogAllowed) setSubTab('design') ; }, [subTab, catalogAllowed, tasksAllowedSS]) ; const [handlerUsers, setHandlerUsers] = useState<User[]>([]);
   const [handlerLoading, setHandlerLoading] = useState(true);
   const [handlerSaving, setHandlerSaving] = useState(false);
@@ -109,6 +214,15 @@ export function SystemSettings() {
         setHandlerGreeting(s.greeting || "");
         setHandlerCompletion(s.completion || "");
         setHandlerUserId(s.userId || null);
+        try {
+          const parsedRules = s.rules ? JSON.parse(s.rules) : null;
+          if (parsedRules && typeof parsedRules === "object") {
+            setHandlerRules({
+              greeting: parsedRules.greeting && Array.isArray(parsedRules.greeting.rules) ? parsedRules.greeting : emptyHandlerRuleSet(),
+              completion: parsedRules.completion && Array.isArray(parsedRules.completion.rules) ? parsedRules.completion : emptyHandlerRuleSet(),
+            });
+          }
+        } catch { /* повреждённые правила — режим «Всегда» */ }
         setHandlerUsers(users || []);
         setArUserId(ar.userId || null);
         setArTriggers(ar.triggers || []);
@@ -139,6 +253,7 @@ export function SystemSettings() {
       await api.handlerSettings.save({
         greeting: handlerGreeting,
         completion: handlerCompletion,
+        rules: JSON.stringify(handlerRules),
         userId: handlerUserId,
       });
       alert("Сохранено");
@@ -1225,7 +1340,7 @@ export function SystemSettings() {
           Автоматические сообщения в обсуждение задачи. Работает только для задач из каналов «MAX», «Telegram» и «ВК сообщество» с включённой опцией «Автоматические ответы» в настройках соответствующего плагина (раздел «Интеграции»)
         </p>
         <p style={{ color: "var(--text-muted)", marginBottom: 24, fontSize: 13 }}>
-          В тексте можно использовать переменные: <strong>[name]</strong> — имя контакта, который обратился; <strong>[task]</strong> — номер задачи
+          В тексте можно использовать переменные: <strong>[name]</strong> — имя контакта, который обратился; <strong>[task]</strong> — номер задачи. Условные блоки <strong>[if phone]…[/if]</strong>, <strong>[if !phone]…[/if]</strong>, <strong>[if email]…[/if]</strong>, <strong>[if !email]…[/if]</strong>, <strong>[if org]…[/if]</strong>, <strong>[if !org]…[/if]</strong> — блок вырезается из сообщения, если условие не выполнено (например, телефон уже известен — вопрос не задаём)
         </p>
 
         {/* Приветствие */}
@@ -1242,6 +1357,11 @@ export function SystemSettings() {
           <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-muted)" }}>
             Автоматически добавляется в обсуждение при создании новой задачи
           </p>
+          <HandlerRuleSetEditor
+            title="Условия отправки"
+            value={handlerRules.greeting}
+            onChange={(v) => setHandlerRules({ ...handlerRules, greeting: v })}
+          />
           <ReactQuill
             theme="snow"
             value={handlerGreeting}
@@ -1266,6 +1386,11 @@ export function SystemSettings() {
           <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-muted)" }}>
             Автоматически добавляется в обсуждение, когда статус задачи меняется на «Выполнена»
           </p>
+          <HandlerRuleSetEditor
+            title="Условия отправки"
+            value={handlerRules.completion}
+            onChange={(v) => setHandlerRules({ ...handlerRules, completion: v })}
+          />
           <ReactQuill
             theme="snow"
             value={handlerCompletion}

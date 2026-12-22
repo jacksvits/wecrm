@@ -20,6 +20,7 @@ router.get('/', authMiddleware, async (_req, res) => {
   res.json({
     greeting: settings?.greeting || '',
     completion: settings?.completion || '',
+    rules: settings?.rules || '',
     userId: settings?.userId || null,
     user: settings?.user || null,
   });
@@ -28,6 +29,7 @@ router.get('/', authMiddleware, async (_req, res) => {
 const settingsSchema = z.object({
   greeting: z.string().max(20000).optional(),
   completion: z.string().max(20000).optional(),
+  rules: z.string().max(50000).optional(),
   userId: z.string().optional().nullable(),
 });
 
@@ -38,6 +40,7 @@ router.put('/', authMiddleware, adminOnly, async (req, res) => {
     const payload = {
       greeting: data.greeting ?? '',
       completion: data.completion ?? '',
+      rules: data.rules ?? '',
       userId: data.userId || null,
     };
     let settings;
@@ -46,7 +49,7 @@ router.put('/', authMiddleware, adminOnly, async (req, res) => {
     } else {
       settings = await prisma.handlerSettings.create({ data: payload });
     }
-    res.json({ greeting: settings.greeting, completion: settings.completion, userId: settings.userId });
+    res.json({ greeting: settings.greeting, completion: settings.completion, rules: settings.rules, userId: settings.userId });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }
