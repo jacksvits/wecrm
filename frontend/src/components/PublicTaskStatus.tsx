@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar } from './Avatar';
+import { useBrandLogo, loadBranding } from '../lib/branding';
 
 const STATUS_LABELS: Record<string, string> = {
   open: 'Принята в работу',
@@ -114,6 +115,9 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
   const cardRef = useRef<HTMLDivElement>(null);
+  // Брендинг тенанта: логотип из системных настроек (фолбэк — логотип проекта)
+  useEffect(() => { loadBranding(); }, []);
+  const brandLogo = useBrandLogo(theme === 'dark');
   const [user, setUser] = useState<any>(null);
   const [authOpen, setAuthOpen] = useState(false);
 
@@ -235,7 +239,7 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
       </div>
       <div className="pts-stage">
         <div className="pts-card" ref={cardRef} onMouseMove={onMove} onMouseLeave={onLeave}>
-          <img className="pts-logoimg" src={theme === "dark" ? "/logo.png" : "/logo-light.png"} alt="WeLANS" />
+          <img className="pts-logoimg" src={brandLogo} alt="WeLANS" />
           {!ticketNumber ? (
             <TicketForm onSubmit={(n) => navigate(`/status/${n}`)} />
           ) : (
