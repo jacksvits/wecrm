@@ -31,16 +31,16 @@ const quillFormats = ["bold", "italic", "underline", "strike", "list", "bullet",
 
 // === Обработчик: конструктор пользовательских условий отправки ===
 type HandlerCond = { param: string; op: string; value: string };
-type HandlerRule = { logic: "and" | "or"; conditions: HandlerCond[] };
+type HandlerRule = { logic: "and" | "or"; conditions: HandlerCond[]; text?: string };
 type HandlerRuleSet = { mode: "always" | "rules"; rules: HandlerRule[] };
 type HandlerRulesState = { greeting: HandlerRuleSet; completion: HandlerRuleSet };
 
-const HANDLER_COND_PARAMS: { value: string; label: string; valueKind: "none" | "text" | "number" | "channel"; placeholder?: string; ops: { value: string; label: string }[] }[] = [
+const HANDLER_COND_PARAMS: { value: string; label: string; valueKind: "none" | "text" | "number" | "channel" | "tags" | "types"; placeholder?: string; ops: { value: string; label: string }[] }[] = [
   { value: "contact.phone", label: "Телефон контакта", valueKind: "none", ops: [{ value: "set", label: "указан" }, { value: "not_set", label: "не указан" }] },
   { value: "contact.email", label: "Email контакта", valueKind: "none", ops: [{ value: "set", label: "указан" }, { value: "not_set", label: "не указан" }] },
   { value: "contact.org", label: "Организация контакта", valueKind: "none", ops: [{ value: "set", label: "указана" }, { value: "not_set", label: "не указана" }] },
-  { value: "contact.type", label: "Тип контакта", valueKind: "text", placeholder: "напр. client", ops: [{ value: "eq", label: "равен" }, { value: "neq", label: "не равен" }] },
-  { value: "contact.tags", label: "Метка контакта", valueKind: "text", placeholder: "метка", ops: [{ value: "contains", label: "содержит" }, { value: "not_contains", label: "не содержит" }] },
+  { value: "contact.type", label: "Тип контакта", valueKind: "types", ops: [{ value: "eq", label: "равен" }, { value: "neq", label: "не равен" }] },
+  { value: "contact.tags", label: "Метка контакта", valueKind: "tags", ops: [{ value: "contains", label: "содержит" }, { value: "not_contains", label: "не содержит" }] },
   { value: "task.channel", label: "Канал задачи", valueKind: "channel", ops: [{ value: "eq", label: "равен" }, { value: "neq", label: "не равен" }] },
   { value: "task.manager_replied", label: "Менеджер ответил в обсуждении", valueKind: "none", ops: [{ value: "is", label: "да" }, { value: "is_not", label: "нет" }] },
   { value: "task.greeted", label: "Авто-сообщение уже отправлено в задачу", valueKind: "none", ops: [{ value: "is", label: "да" }, { value: "is_not", label: "нет" }] },
@@ -50,7 +50,7 @@ const HANDLER_COND_PARAMS: { value: string; label: string; valueKind: "none" | "
 
 const emptyHandlerRuleSet = (): HandlerRuleSet => ({ mode: "always", rules: [] });
 
-function HandlerRuleSetEditor({ value, onChange, title }: { value: HandlerRuleSet; onChange: (v: HandlerRuleSet) => void; title: string }) {
+function HandlerRuleSetEditor({ value, onChange, title, contactTags, contactTypes }: { value: HandlerRuleSet; onChange: (v: HandlerRuleSet) => void; title: string; contactTags: string[]; contactTypes: { name: string; label: string }[] }) {
   const setRuleSet = (patch: Partial<HandlerRuleSet>) => onChange({ ...value, ...patch });
   const setRule = (i: number, rule: HandlerRule) => { const rules = value.rules.slice(); rules[i] = rule; setRuleSet({ rules }); };
   const setCond = (i: number, j: number, cond: HandlerCond) => { const rule = value.rules[i]; const conditions = rule.conditions.slice(); conditions[j] = cond; setRule(i, { ...rule, conditions }); };
@@ -116,11 +116,34 @@ function HandlerRuleSetEditor({ value, onChange, title }: { value: HandlerRuleSe
                         <option value="vk">ВК сообщество</option>
                       </select>
                     )}
+                    {param.valueKind === "tags" && (
+                      <select value={cond.value} onChange={(e) => setCond(i, j, { ...cond, value: e.target.value })} style={{ ...inputStyle, minWidth: 160 }}>
+                        <option value="">— метка —</option>
+                        {contactTags.map((t) => (<option key={t} value={t}>{t}</option>))}
+                      </select>
+                    )}
+                    {param.valueKind === "types" && (
+                      <select value={cond.value} onChange={(e) => setCond(i, j, { ...cond, value: e.target.value })} style={{ ...inputStyle, minWidth: 160 }}>
+                        <option value="">— тип —</option>
+                        {contactTypes.map((t) => (<option key={t.name} value={t.name}>{t.label || t.name}</option>))}
+                      </select>
+                    )}
                     <button onClick={() => setRule(i, { ...rule, conditions: rule.conditions.filter((_, x) => x !== j) })} title="Удалить условие" style={delStyle}>×</button>
                   </div>
                 );
               })}
               <button onClick={() => setRule(i, { ...rule, conditions: [...rule.conditions, { param: "contact.phone", op: "set", value: "" }] })} style={btnStyle}>+ Условие</button>
+              <div style={{ marginTop: 12 }}>
+                <div style={{ fontSize: 11, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4 }}>Свой текст для этого правила (необязательно)</div>
+                <ReactQuill
+                  theme="snow"
+                  value={rule.text || ""}
+                  onChange={(text) => setRule(i, { ...rule, text })}
+                  modules={quillModules}
+                  formats={quillFormats}
+                  placeholder="Пусто — отправится основной текст выше. Работают [name], [task] и блоки [if !phone]…[/if]"
+                />
+              </div>
             </div>
           ))}
           <button onClick={() => setRuleSet({ rules: [...value.rules, { logic: "and", conditions: [{ param: "contact.phone", op: "set", value: "" }] }] })} style={btnStyle}>+ Правило (иначе если…)</button>
@@ -186,6 +209,8 @@ export function SystemSettings() {
   const [handlerCompletion, setHandlerCompletion] = useState("");
   const [handlerUserId, setHandlerUserId] = useState<string | null>(null);
   const [handlerRules, setHandlerRules] = useState<HandlerRulesState>({ greeting: emptyHandlerRuleSet(), completion: emptyHandlerRuleSet() });
+  const [handlerContactTags, setHandlerContactTags] = useState<string[]>([]);
+  const [handlerContactTypes, setHandlerContactTypes] = useState<{ name: string; label: string }[]>([]);
   useEffect(() => { if (subTab === 'promo' && !catalogAllowed) setSubTab('design') ; if (subTab === 'autoreply' && !tasksAllowedSS) setSubTab('design') ; if (subTab === 'legal' && !catalogAllowed) setSubTab('design') ; }, [subTab, catalogAllowed, tasksAllowedSS]) ; const [handlerUsers, setHandlerUsers] = useState<User[]>([]);
   const [handlerLoading, setHandlerLoading] = useState(true);
   const [handlerSaving, setHandlerSaving] = useState(false);
@@ -214,6 +239,8 @@ export function SystemSettings() {
         setHandlerGreeting(s.greeting || "");
         setHandlerCompletion(s.completion || "");
         setHandlerUserId(s.userId || null);
+        setHandlerContactTags(s.contactTags || []);
+        setHandlerContactTypes(s.contactTypes || []);
         try {
           const parsedRules = s.rules ? JSON.parse(s.rules) : null;
           if (parsedRules && typeof parsedRules === "object") {
@@ -1361,6 +1388,8 @@ export function SystemSettings() {
             title="Условия отправки"
             value={handlerRules.greeting}
             onChange={(v) => setHandlerRules({ ...handlerRules, greeting: v })}
+            contactTags={handlerContactTags}
+            contactTypes={handlerContactTypes}
           />
           <ReactQuill
             theme="snow"
@@ -1390,6 +1419,8 @@ export function SystemSettings() {
             title="Условия отправки"
             value={handlerRules.completion}
             onChange={(v) => setHandlerRules({ ...handlerRules, completion: v })}
+            contactTags={handlerContactTags}
+            contactTypes={handlerContactTypes}
           />
           <ReactQuill
             theme="snow"

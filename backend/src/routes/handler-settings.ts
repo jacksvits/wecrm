@@ -17,10 +17,21 @@ router.get('/', authMiddleware, async (_req, res) => {
   const settings = await prisma.handlerSettings.findFirst({
     include: { user: { select: { id: true, name: true } } },
   });
+  // Справочники для конструктора условий: существующие метки и типы контактов текущего тенанта
+  const [tagRows, contactTypes] = await Promise.all([
+    prisma.$queryRawUnsafe(`SELECT DISTINCT unnest(tags) AS tag FROM contacts ORDER BY tag`) as Promise<any[]>,
+    prisma.contactType.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: 'asc' },
+      select: { name: true, label: true },
+    }),
+  ]);
   res.json({
     greeting: settings?.greeting || '',
     completion: settings?.completion || '',
     rules: settings?.rules || '',
+    contactTags: (tagRows || []).map((r: any) => String(r.tag)).filter(Boolean),
+    contactTypes,
     userId: settings?.userId || null,
     user: settings?.user || null,
   });

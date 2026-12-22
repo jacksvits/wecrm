@@ -18,7 +18,7 @@ import { telegramFetch } from './telegram-api.js';
 // блок вырезается из сообщения, если условие не выполнено (например, телефон уже известен — вопрос не задаём).
 
 export interface HandlerCondition { param: string; op: string; value?: string; }
-export interface HandlerRule { logic: 'and' | 'or'; conditions: HandlerCondition[]; }
+export interface HandlerRule { logic: 'and' | 'or'; conditions: HandlerCondition[]; text?: string; }
 export interface HandlerRuleSet { mode: 'always' | 'rules'; rules: HandlerRule[]; }
 
 const stripHtml = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
@@ -148,6 +148,7 @@ function normalizeRuleSet(raw: any): HandlerRuleSet {
       .filter((r: any) => r && Array.isArray(r.conditions))
       .map((r: any) => ({
         logic: r.logic === 'or' ? 'or' : 'and',
+        text: typeof r.text === 'string' ? r.text : '',
         conditions: r.conditions
           .filter((c: any) => c && typeof c.param === 'string')
           .map((c: any) => ({ param: c.param, op: String(c.op || ''), value: c.value != null ? String(c.value) : '' })),
@@ -274,17 +275,18 @@ async function evalCondition(cond: HandlerCondition, facts: HandlerFacts): Promi
   }
 }
 
-// Сообщение отправляется, если сработало хотя бы одно правило (правила — по ИЛИ)
-async function rulesAllow(ruleSet: HandlerRuleSet | undefined, facts: HandlerFacts): Promise<boolean> {
-  if (!ruleSet || ruleSet.mode !== 'rules' || !ruleSet.rules?.length) return true;
+// Возвращает первое сработавшее правило (правила объединяются по ИЛИ) или null —
+// режим 'always', отсутствие правил или пустое правило = отправлять безусловно
+async function matchRule(ruleSet: HandlerRuleSet | undefined, facts: HandlerFacts): Promise<HandlerRule | null | undefined> {
+  if (!ruleSet || ruleSet.mode !== 'rules' || !ruleSet.rules?.length) return undefined;
   for (const rule of ruleSet.rules) {
     const conds = rule.conditions || [];
     if (!conds.length) continue;
     const results = await Promise.all(conds.map((c) => evalCondition(c, facts)));
     const ok = rule.logic === 'or' ? results.some(Boolean) : results.every(Boolean);
-    if (ok) return true;
+    if (ok) return rule;
   }
-  return false;
+  return null;
 }
 
 // Условные блоки в тексте: [if phone]…[/if], [if !phone], [if email], [if !email], [if org], [if !org]
@@ -320,12 +322,15 @@ async function postAutoMessage(taskId: string, content: string, ruleSet?: Handle
 
   // Пользовательские условия отправки (конструктор правил в настройках обработчика)
   const facts = await computeFacts(task, settings.userId);
-  if (!(await rulesAllow(ruleSet, facts))) return;
+  const matchedRule = await matchRule(ruleSet, facts);
+  if (matchedRule === null) return; // правила есть, но ни одно не сработало
 
   const author = await prisma.user.findUnique({ where: { id: settings.userId }, select: { id: true } });
   if (!author) return;
 
-  const resolved = applyTaskVariables(applyConditionBlocks(content, facts), task);
+  // У сработавшего правила может быть свой текст — он заменяет основной
+  const contentToSend = matchedRule && stripHtml(matchedRule.text || '') ? (matchedRule.text as string) : content;
+  const resolved = applyTaskVariables(applyConditionBlocks(contentToSend, facts), task);
   if (!stripHtml(resolved)) return; // после вырезания блоков текста не осталось
   const comment = await prisma.comment.create({
     data: {
