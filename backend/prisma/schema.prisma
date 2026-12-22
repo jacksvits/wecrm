@@ -2243,6 +2243,7 @@ model ContactAccessDirection {
   textColor String   @default("#1565c0") @map("text_color")
   sortOrder Int      @default(0) @map("sort_order")
   isActive  Boolean  @default(true) @map("is_active")
+  showTab   Boolean  @default(false) @map("show_tab") // отдельная вкладка в карточке контакта
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   fields    AccessDirectionField[]

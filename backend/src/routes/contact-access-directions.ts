@@ -18,6 +18,7 @@ const directionSchema = z.object({
   textColor: z.string().max(20).default('#1565c0'),
   sortOrder: z.number().int().default(0),
   isActive: z.boolean().default(true),
+  showTab: z.boolean().default(false),
 });
 
 // GET /api/contact-access-directions — справочник направлений доступов (все авторизованные)

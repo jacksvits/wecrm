@@ -47,6 +47,9 @@ interface Props {
   contactId: string;
   canEdit: boolean;
   canDelete?: boolean;
+  // Когда задано (вкладка направления в карточке контакта) — показываем и создаём
+  // записи только этого направления, без выбора направления в форме.
+  directionFilter?: string;
 }
 
 const inputStyle: React.CSSProperties = { padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', fontSize: 14, width: '100%', boxSizing: 'border-box', background: 'var(--bg-card)', color: 'var(--text-color)' };
@@ -61,7 +64,7 @@ function parseExtra(raw: string | undefined): Record<string, any> {
   }
 }
 
-export function ContactAccesses({ contactId, canEdit, canDelete }: Props) {
+export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter }: Props) {
   const [accesses, setAccesses] = useState<ContactAccess[]>([]);
   const [directions, setDirections] = useState<DirectionInfo[]>([]);
   const [allFields, setAllFields] = useState<FieldDef[]>([]);
@@ -73,6 +76,10 @@ export function ContactAccesses({ contactId, canEdit, canDelete }: Props) {
   const [error, setError] = useState('');
   const [visiblePasswords, setVisiblePasswords] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState('');
+
+  useEffect(() => {
+    if (directionFilter) setDirection(directionFilter);
+  }, [directionFilter]);
 
   useEffect(() => {
     api.contactAccessDirections.list()
@@ -336,24 +343,26 @@ export function ContactAccesses({ contactId, canEdit, canDelete }: Props) {
       {editingId !== null && (
         <div style={{ padding: 16, borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-card)', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ fontWeight: 600, fontSize: 14 }}>{editingId === 'new' ? 'Новый доступ' : 'Редактирование доступа'}</div>
-          <div>
-            <label style={labelStyle}>Направление</label>
-            <select
-              value={direction}
-              onChange={(e) => {
-                const d = e.target.value;
-                setDirection(d);
-                const init: Record<string, any> = {};
-                for (const f of fieldsOf(d)) {
-                  init[f.key] = f.type === 'checkbox' ? false : f.type === 'multiselect' ? [] : '';
-                }
-                setValues(init);
-              }}
-              style={{ ...inputStyle, cursor: 'pointer' }}
-            >
-              {directions.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
-            </select>
-          </div>
+          {!directionFilter && (
+            <div>
+              <label style={labelStyle}>Направление</label>
+              <select
+                value={direction}
+                onChange={(e) => {
+                  const d = e.target.value;
+                  setDirection(d);
+                  const init: Record<string, any> = {};
+                  for (const f of fieldsOf(d)) {
+                    init[f.key] = f.type === 'checkbox' ? false : f.type === 'multiselect' ? [] : '';
+                  }
+                  setValues(init);
+                }}
+                style={{ ...inputStyle, cursor: 'pointer' }}
+              >
+                {directions.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
+              </select>
+            </div>
+          )}
           {activeFields.length > 0 ? (
             activeFields.map((f) => (
               <div key={f.id}>
@@ -395,7 +404,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete }: Props) {
         </div>
       )}
 
-      {accesses.length > 0 ? accesses.map((access) => {
+      {(directionFilter ? accesses.filter(a => a.direction === directionFilter) : accesses).length > 0 ? (directionFilter ? accesses.filter(a => a.direction === directionFilter) : accesses).map((access) => {
         const dir = getDirection(access.direction);
         const fields = fieldsOf(access.direction);
         return (

@@ -38,9 +38,16 @@ export function ContactDetail() {
   const onTagClick = useTaskHashtagClick();
   const { user } = useAuth();
   const [contact, setContact] = useState<Contact | null>(null);
-  const [activeTab, setActiveTab] = useState<'info' | 'devices' | 'tasks' | 'deals' | 'projects' | 'accesses'>('info');
+  const [activeTab, setActiveTab] = useState<string>('info');
+  // Вкладки направлений доступов (show_tab в справочнике)
+  const [accessDirTabs, setAccessDirTabs] = useState<{ key: string; label: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [contactTypes, setContactTypes] = useState<ContactType[]>([]);
+  useEffect(() => {
+    api.contactAccessDirections.list()
+      .then((list: any[]) => setAccessDirTabs(list.filter((d: any) => d.isActive && d.showTab).map((d: any) => ({ key: d.key, label: d.label }))))
+      .catch(() => {});
+  }, []);
   const [installerBusy, setInstallerBusy] = useState(false);
   const [installerHint, setInstallerHint] = useState('');
   const [lookupBusy, setLookupBusy] = useState<'inn' | 'bik' | null>(null);
@@ -182,7 +189,9 @@ export function ContactDetail() {
       </div>
 
       <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid var(--border-color)' }}>
-        {[{ key: 'info' as const, label: 'Основная информация' }, { key: 'devices' as const, label: `Устройства (${(contact as any).devicesTotal ?? contact._count?.devices ?? 0})` }, { key: 'tasks' as const, label: `Задачи (${contact._count?.tasks || 0})` }, { key: 'deals' as const, label: `Сделки (${contact._count?.deals || 0})` }, { key: 'projects' as const, label: `Проекты (${contact.projects?.length || 0})` }, { key: 'accesses' as const, label: `Доступы (${contact._count?.accesses || 0})` }].filter(tab => tab.key !== 'accesses' || canReadAccesses).map((tab) => (
+        {[{ key: 'info' as const, label: 'Основная информация' }, { key: 'devices' as const, label: `Устройства (${(contact as any).devicesTotal ?? contact._count?.devices ?? 0})` }, { key: 'tasks' as const, label: `Задачи (${contact._count?.tasks || 0})` }, { key: 'deals' as const, label: `Сделки (${contact._count?.deals || 0})` }, { key: 'projects' as const, label: `Проекты (${contact.projects?.length || 0})` }, { key: 'accesses' as const, label: `Доступы (${contact._count?.accesses || 0})` },
+        ...accessDirTabs.map(d => ({ key: `accessdir:${d.key}` as const, label: d.label })),
+      ].filter(tab => tab.key !== 'accesses' || canReadAccesses).map((tab) => (
           <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ padding: '10px 20px', border: 'none', borderBottom: activeTab === tab.key ? '2px solid #1565c0' : '2px solid transparent', background: 'transparent', color: activeTab === tab.key ? '#1565c0' : 'var(--text-muted)', fontWeight: activeTab === tab.key ? 600 : 400, cursor: 'pointer', fontSize: 14, transition: 'all 0.15s' }}>{tab.label}</button>
         ))}
       </div>
@@ -421,6 +430,10 @@ export function ContactDetail() {
 
       {activeTab === 'accesses' && (
         <ContactAccesses contactId={contact.id} canEdit={canEditAccesses} canDelete={canDeleteAccesses} />
+      )}
+
+      {activeTab.startsWith('accessdir:') && canReadAccesses && (
+        <ContactAccesses contactId={contact.id} canEdit={canEditAccesses} canDelete={canDeleteAccesses} directionFilter={activeTab.slice('accessdir:'.length)} />
       )}
     </div>
   );
