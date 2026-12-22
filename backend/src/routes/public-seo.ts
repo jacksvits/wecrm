@@ -53,11 +53,12 @@ Sitemap: ${SITE_URL}/sitemap.xml
 });
 
 // Тот же набор публичных новостей, что и на страницах /<slug>/ (см. news.ts /public/:slug)
+// Публичные категории: «Коротко о свежем» (импорт WP / RSS-плагин) и «WeLANS CRM» (новости платформы)
 const publicNewsWhere = {
   AND: [
     { isPublished: true },
     { OR: [{ externalId: { not: null } }, { id: { startsWith: 'rss_' } }] },
-    { category: { slug: 'korotko-o-svezhem' } },
+    { category: { slug: { in: ['korotko-o-svezhem', 'welans-crm-1796938500187'] } } },
   ],
 };
 

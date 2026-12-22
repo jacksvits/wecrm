@@ -204,7 +204,8 @@ router.get('/public/:slug', async (req, res) => {
           { isPublished: true },
           // импортированные из WP (externalId) + новости RSS-плагина (rss_<id>)
           { OR: [{ externalId: { not: null } }, { id: { startsWith: 'rss_' } }] },
-          { category: { slug: 'korotko-o-svezhem' } },
+          // публичные категории: «Коротко о свежем» и «WeLANS CRM» (новости платформы)
+          { category: { slug: { in: ['korotko-o-svezhem', 'welans-crm-1796938500187'] } } },
         ],
       },
       select: {
