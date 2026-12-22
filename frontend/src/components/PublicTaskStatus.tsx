@@ -36,7 +36,10 @@ const CSS = `
 .pts-card{background:var(--pts-card);border-radius:22px;box-shadow:0 25px 70px var(--pts-shadow);border:1px solid var(--pts-line);padding:38px 34px;transform-style:preserve-3d;transition:transform .35s ease,background .5s,border-color .5s;backdrop-filter:blur(14px);position:relative;overflow:hidden}
 .pts-card::before{content:'';position:absolute;inset:0;background:radial-gradient(600px circle at var(--mx,50%) var(--my,50%),rgba(34,197,94,.10),transparent 45%);opacity:0;transition:opacity .3s;pointer-events:none}
 .pts-card:hover::before{opacity:1}
-.pts-logo{color:var(--pts-muted);font-size:12px;letter-spacing:.14em;text-transform:uppercase;text-align:center;margin-bottom:22px;transform:translateZ(30px)}
+.pts-logoimg{display:block;margin:0 auto 22px;height:30px;transform:translateZ(30px)}
+.pts-actions{position:fixed;top:18px;right:18px;z-index:5;display:flex;gap:12px}
+.pts-link{color:inherit;text-decoration:none;border-bottom:1px dashed var(--pts-muted);transition:color .2s}
+.pts-link:hover{color:var(--pts-text)}
 .pts-h1{text-align:center;font-size:24px;margin-bottom:4px;transform:translateZ(45px)}
 .pts-sub{text-align:center;color:var(--pts-muted);font-size:14px;margin-bottom:30px;transform:translateZ(35px)}
 .pts-track{display:flex;align-items:flex-start;margin-bottom:34px;transform:translateZ(40px)}
@@ -145,12 +148,15 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
     <div className="pts-root" data-theme={theme}>
       <style>{CSS}</style>
       <div className="pts-blob pts-b1" /><div className="pts-blob pts-b2" />
-      <button className="pts-toggle" onClick={toggleTheme} title="Сменить тему" aria-label="Сменить тему">
-        {theme === 'dark' ? '☀️' : '🌙'}
-      </button>
+      <div className="pts-actions">
+        <a className="pts-toggle" href={`${window.location.origin}/shop`} target="_blank" rel="noreferrer" title="Витрина" aria-label="Витрина">🛍️</a>
+        <button className="pts-toggle" onClick={toggleTheme} title="Сменить тему" aria-label="Сменить тему">
+          {theme === 'dark' ? '☀️' : '🌙'}
+        </button>
+      </div>
       <div className="pts-stage">
         <div className="pts-card" ref={cardRef} onMouseMove={onMove} onMouseLeave={onLeave}>
-          <div className="pts-logo">{window.location.hostname}</div>
+          <img className="pts-logoimg" src={theme === "dark" ? "/logo.png" : "/logo-light.png"} alt="WeLANS" />
           {!ticketNumber ? (
             <TicketForm onSubmit={(n) => navigate(`/status/${n}`)} />
           ) : (
@@ -193,7 +199,7 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
                   </div>
                 </>
               )}
-              <div className="pts-foot">WeLANS CRM · страница статуса заявки</div>
+              <div className="pts-foot"><a className="pts-link" href="https://welans.cc/present/" target="_blank" rel="noreferrer">WeLANS CRM</a> · страница статуса заявки</div>
             </>
           )}
         </div>
