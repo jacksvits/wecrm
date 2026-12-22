@@ -4,6 +4,7 @@
 // 3D-наклон карточки за курсором, анимации появления.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Avatar } from './Avatar';
 
 const STATUS_LABELS: Record<string, string> = {
   open: 'Принята в работу',
@@ -77,6 +78,19 @@ const CSS = `
 .pts-btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(22,163,74,.4)}
 .pts-err{color:#ef4444;font-size:15px;text-align:center;margin-bottom:16px}
 .pts-back{display:block;margin:16px auto 0;background:none;border:none;color:var(--pts-muted);cursor:pointer;font-size:13px;text-decoration:underline}
+.pts-modal-overlay{position:fixed;inset:0;background:rgba(2,6,23,.55);backdrop-filter:blur(4px);z-index:50;display:flex;align-items:center;justify-content:center;padding:20px;animation:pts-fade .25s ease}
+@keyframes pts-fade{from{opacity:0}to{opacity:1}}
+.pts-modal{background:var(--pts-card);border:1px solid var(--pts-line);border-radius:18px;box-shadow:0 30px 80px var(--pts-shadow);max-width:380px;width:100%;padding:30px 28px;backdrop-filter:blur(16px);animation:pts-rise .35s cubic-bezier(.2,.9,.3,1.3)}
+.pts-modal h2{font-size:19px;margin-bottom:4px;text-align:center}
+.pts-modal .pts-msub{color:var(--pts-muted);font-size:13px;text-align:center;margin-bottom:20px}
+.pts-mfield{margin-bottom:14px}
+.pts-mlabel{display:block;font-size:11px;color:var(--pts-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}
+.pts-minput{width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--pts-line);background:var(--pts-bg2);color:var(--pts-text);font-size:15px;outline:none}
+.pts-minput:focus{border-color:#16a34a}
+.pts-merr{color:#ef4444;font-size:13.5px;text-align:center;margin-bottom:12px}
+.pts-mclose{position:absolute;top:10px;right:12px;background:none;border:none;color:var(--pts-muted);font-size:20px;cursor:pointer;line-height:1;padding:4px}
+.pts-mwrap{position:relative}
+.pts-avatarbtn{overflow:hidden;padding:0;border-radius:50%}
 @media (prefers-reduced-motion: reduce){.pts-root *{animation:none!important;transition:none!important}}
 `;
 
@@ -95,6 +109,20 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
   const cardRef = useRef<HTMLDivElement>(null);
+  const [user, setUser] = useState<any>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+
+  // Авторизация: если в localStorage есть токен — показываем аватар пользователя
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    fetch('/api/auth/me', { headers: { 'X-Auth-Token': token } })
+      .then(async (r) => {
+        if (r.status === 401) { localStorage.removeItem('token'); return; }
+        if (r.ok) setUser(await r.json());
+      })
+      .catch(() => {});
+  }, []);
   const reducedMotion = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
 
   useEffect(() => {
@@ -156,6 +184,15 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
         <a className="pts-toggle" href={`${window.location.origin}/shop`} target="_blank" rel="noreferrer" title="Витрина" aria-label="Витрина">
           <svg viewBox="0 0 24 24"><path d="M4 9 5.5 4h13L20 9"/><path d="M4 9a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0"/><path d="M5 11.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8.5"/><path d="M9.5 21v-5h5v5"/></svg>
         </a>
+        {user ? (
+          <a className="pts-toggle pts-avatarbtn" href="/" title={user.name || 'В CRM'} aria-label="Личный кабинет">
+            <Avatar name={user.name || 'U'} avatar={user.avatar} size={52} />
+          </a>
+        ) : (
+          <button className="pts-toggle" onClick={() => setAuthOpen(true)} title="Войти" aria-label="Войти">
+            <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </button>
+        )}
         <button className="pts-toggle" onClick={toggleTheme} title="Сменить тему" aria-label="Сменить тему">
           {theme === 'dark' ? (
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -214,6 +251,63 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
           )}
         </div>
       </div>
+      {authOpen && !user && (
+        <div className="pts-modal-overlay" onClick={() => setAuthOpen(false)}>
+          <div className="pts-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="pts-mwrap">
+              <button className="pts-mclose" onClick={() => setAuthOpen(false)} aria-label="Закрыть">×</button>
+              <h2>Вход в WeLANS</h2>
+              <div className="pts-msub">Авторизуйтесь, чтобы перейти в CRM</div>
+              <LoginForm onSuccess={() => window.location.reload()} />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Форма авторизации в модальном окне страницы статуса
+function LoginForm({ onSuccess }: { onSuccess: () => void }) {
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    if (!login || !password || busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login, password }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data.token) throw new Error(data.error || 'Ошибка входа');
+      localStorage.setItem('token', data.token);
+      onSuccess();
+    } catch (e: any) {
+      setErr(e.message || 'Ошибка входа');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      {err && <div className="pts-merr">{err}</div>}
+      <div className="pts-mfield">
+        <label className="pts-mlabel">Email или логин</label>
+        <input className="pts-minput" value={login} autoFocus onChange={(e) => setLogin(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      </div>
+      <div className="pts-mfield">
+        <label className="pts-mlabel">Пароль</label>
+        <input className="pts-minput" type="password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      </div>
+      <button className="pts-btn" disabled={busy || !login || !password} style={{ opacity: login && password ? 1 : 0.6 }} onClick={submit}>
+        {busy ? 'Вход…' : 'Войти'}
+      </button>
     </div>
   );
 }
