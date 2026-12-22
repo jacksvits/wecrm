@@ -456,7 +456,17 @@ router.use('/page', async (req, res) => {
       meta = await getDefaultMeta(normalized);
     } else if (segments.length === 1) {
       // /<slug> — старые адреса новостей; нет такой новости — честный 404
-      meta = await getNewsMeta(decodeURIComponent(segments[0]));
+      const slugDecoded = decodeURIComponent(segments[0]);
+      meta = await getNewsMeta(slugDecoded);
+      // Толерантность к двойному кодированию: после первого decode slug может
+      // остаться вида %D0%B8… (кириллические slug) — декодируем ещё раз
+      if (!meta && slugDecoded.includes('%')) {
+        try {
+          meta = await getNewsMeta(decodeURIComponent(slugDecoded));
+        } catch {
+          /* не UTF-последовательность — оставляем 404 */
+        }
+      }
       if (!meta) notFound = true;
     } else if (normalized !== '/') {
       const lastSegment = normalized.split('/').pop() || '';

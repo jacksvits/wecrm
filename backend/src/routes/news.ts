@@ -196,11 +196,12 @@ router.get('/:id/cover-image', async (req, res) => {
 
 router.get('/public/:slug', async (req, res) => {
   try {
-    const news = await prisma.news.findFirst({
+    const findBySlugOrId = (s: string) =>
+      prisma.news.findFirst({
       where: {
         AND: [
           // адрес /<slug>/ или старый /<id>/ (rss_72) — оба продолжают работать
-          { OR: [{ slug: req.params.slug }, { id: req.params.slug }] },
+          { OR: [{ slug: s }, { id: s }] },
           { isPublished: true },
           // источник: импортированные из WP (externalId) + новости RSS-плагина (rss_<id>);
           // нативные новости категории «WeLANS CRM» публикуются без externalId — пропускаем по категории
@@ -230,6 +231,16 @@ router.get('/public/:slug', async (req, res) => {
         category: { select: { id: true, name: true, slug: true, color: true } },
       },
     });
+    let news = await findBySlugOrId(req.params.slug);
+    // Толерантность к двойному кодированию: если slug пришёл вида %D0%B8… (остался encoded),
+    // декодируем ещё раз — иначе кириллические slug из старых сборок фронтенда давали 404
+    if (!news && req.params.slug.includes('%')) {
+      try {
+        news = await findBySlugOrId(decodeURIComponent(req.params.slug));
+      } catch {
+        /* не UTF-последовательность — оставляем 404 */
+      }
+    }
     if (!news) return res.status(404).json({ error: 'Новость не найдена' });
 
     // Просмотр учитывается, как на странице новости в CRM

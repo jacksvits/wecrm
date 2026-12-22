@@ -146,7 +146,9 @@ if (location.pathname === '/register') { return ( <Suspense fallback={null}><Ins
       return <Suspense fallback={null}><PublicNewsDetail id={newsIdMatch[1]} consent={!user} /></Suspense> ;
     }
     if (/^\/[^/]+\/?$/.test(location.pathname)) {
-      return <PublicNewsDetail slug={location.pathname.split('/')[1]} consent={!user} /> ;
+      // pathname приходит percent-encoded — декодируем, иначе кириллический slug
+      // закодируется второй раз и /api/news/public/<slug> не найдёт новость
+      return <PublicNewsDetail slug={decodeURIComponent(location.pathname.split('/')[1])} consent={!user} /> ;
     }
     // Неизвестный путь на welans.ru — аккуратная страница 404 (backend уже ответил статусом 404)
     if (!/\.[a-z0-9]+$/i.test(location.pathname)) {
