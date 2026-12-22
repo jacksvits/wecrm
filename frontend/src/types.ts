@@ -41,6 +41,7 @@ export interface ClientDevice {
   gpu?: string;
   lastBootAt?: string | null;
   agentVersion?: string;
+  typeKey?: string;
   comment?: string;
   firstSeenAt?: string;
   lastSeenAt?: string;
