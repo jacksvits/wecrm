@@ -328,6 +328,12 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     getValues: (contactId: string): Promise<Record<string, string>> => fetchApi(`/api/contact-custom-fields/values?contactId=${contactId}`),
     saveValues: (contactId: string, values: Record<string, unknown>) => fetchApi('/api/contact-custom-fields/values', { method: 'PUT', body: JSON.stringify({ contactId, values }) }),
   },
+  contactDataGroups: {
+    list: (): Promise<any[]> => fetchApi('/api/contact-data-groups'),
+    create: (data: any) => fetchApi('/api/contact-data-groups', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: any) => fetchApi(`/api/contact-data-groups/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    delete: (id: string) => fetchApi(`/api/contact-data-groups/${id}`, { method: 'DELETE' }),
+  },
   contactAccessDirections: {
     list: (): Promise<any[]> => fetchApi('/api/contact-access-directions'),
     create: (data: any) => fetchApi('/api/contact-access-directions', { method: 'POST', body: JSON.stringify(data) }),

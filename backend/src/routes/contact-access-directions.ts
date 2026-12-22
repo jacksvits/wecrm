@@ -19,6 +19,7 @@ const directionSchema = z.object({
   sortOrder: z.number().int().default(0),
   isActive: z.boolean().default(true),
   showTab: z.boolean().default(false),
+  groupId: z.string().default('cdg_accesses'),
 });
 
 // GET /api/contact-access-directions — справочник направлений доступов (все авторизованные)
@@ -39,7 +40,9 @@ router.post('/', adminOnly, async (req: AuthRequest, res) => {
   try {
     const data = directionSchema.parse(req.body);
     const exists = await prisma.contactAccessDirection.findUnique({ where: { key: data.key } });
-    if (exists) return res.status(400).json({ error: 'Направление с таким ключом уже существует' });
+    if (exists) return res.status(400).json({ error: 'Запись с таким ключом уже существует' });
+    const group = await prisma.contactDataGroup.findUnique({ where: { id: data.groupId } });
+    if (!group) return res.status(400).json({ error: 'Группа не найдена' });
     const direction = await prisma.contactAccessDirection.create({ data });
     res.status(201).json(direction);
   } catch (err: any) {

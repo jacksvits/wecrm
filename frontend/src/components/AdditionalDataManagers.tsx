@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { AccessDirectionFieldsEditor } from "./AccessDirectionFieldsEditor";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { AccessDirectionFieldsEditor } from "./AccessDirectionFieldsEditor";
 
 interface DictItem {
   id: string;
@@ -12,6 +12,16 @@ interface DictItem {
   sortOrder: number;
   isActive: boolean;
   showTab?: boolean;
+  groupId?: string;
+}
+
+interface GroupItem {
+  id: string;
+  key: string;
+  label: string;
+  sortOrder: number;
+  isActive: boolean;
+  _count?: { directions: number };
 }
 
 const inputStyle: React.CSSProperties = {
@@ -39,9 +49,10 @@ interface ManagerProps {
   keyHint?: string;
   fieldsButton?: boolean;
   tabToggle?: boolean;
+  extraHeaderButtons?: React.ReactNode;
 }
 
-function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fieldsButton, tabToggle }: ManagerProps) {
+function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fieldsButton, tabToggle, extraHeaderButtons }: ManagerProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [items, setItems] = useState<DictItem[]>([]);
@@ -102,7 +113,7 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fie
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Удалить запись? Данные контактов (доступы/устройства) не пострадают — они хранят ключ отдельно.")) return;
+    if (!confirm("Удалить запись? Данные контактов не пострадают — они хранят ключ отдельно.")) return;
     try {
       await deleteFn(id);
       loadItems();
@@ -124,24 +135,27 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fie
 
   return (
     <div style={{ marginBottom: 28 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
         <h4 style={{ margin: 0, fontSize: 15 }}>{title}</h4>
-        {isAdmin && (
-          <button
-            onClick={openCreate}
-            style={{
-              padding: "8px 16px",
-              borderRadius: 12,
-              border: "none",
-              background: "var(--text-primary)",
-              color: "var(--bg-card)",
-              cursor: "pointer",
-              fontSize: 14,
-            }}
-          >
-            + Добавить
-          </button>
-        )}
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          {extraHeaderButtons}
+          {isAdmin && (
+            <button
+              onClick={openCreate}
+              style={{
+                padding: "8px 16px",
+                borderRadius: 12,
+                border: "none",
+                background: "var(--text-primary)",
+                color: "var(--bg-card)",
+                cursor: "pointer",
+                fontSize: 14,
+              }}
+            >
+              + Добавить
+            </button>
+          )}
+        </div>
       </div>
       {showForm && (
         <form
@@ -390,18 +404,173 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fie
   );
 }
 
-export function AccessDirectionManager() {
+// Группы справочников дополнительных данных: «Доступы» (по умолчанию) + пользовательские.
+// Каждая группа — список записей (как «Направления доступов»): у каждой записи свои
+// поля («Поля») и опция «Отображать вкладку в контакте».
+export function ContactDataGroups() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [groups, setGroups] = useState<GroupItem[]>([]);
+  const [allDirections, setAllDirections] = useState<DictItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({ key: "", label: "", sortOrder: 0 });
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [g, d] = await Promise.all([
+        api.contactDataGroups.list(),
+        api.contactAccessDirections.list(),
+      ]);
+      setGroups(g);
+      setAllDirections(d);
+    } catch (err) {
+      console.error("Failed to load groups:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openCreate = () => {
+    setEditingId(null);
+    setForm({ key: "", label: "", sortOrder: groups.length });
+    setShowForm(true);
+  };
+
+  const openEdit = (g: GroupItem) => {
+    setEditingId(g.id);
+    setForm({ key: g.key, label: g.label, sortOrder: g.sortOrder });
+    setShowForm(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (editingId) {
+        await api.contactDataGroups.update(editingId, { label: form.label, sortOrder: form.sortOrder });
+      } else {
+        await api.contactDataGroups.create(form);
+      }
+      setShowForm(false);
+      loadAll();
+    } catch (err: any) {
+      alert(err.message || "Ошибка сохранения");
+    }
+  };
+
+  const handleDelete = async (g: GroupItem) => {
+    if (!confirm(`Удалить группу «${g.label}»?`)) return;
+    try {
+      await api.contactDataGroups.delete(g.id);
+      loadAll();
+    } catch (err: any) {
+      alert(err.message || "Ошибка удаления");
+    }
+  };
+
+  if (loading) return <div style={{ padding: 20, textAlign: "center" }}>Загрузка...</div>;
+
   return (
-    <DictManager
-      title="Направления доступов"
-      keyHint="— совпадает со значением в записях доступов"
-      fieldsButton={true}
-      tabToggle={true}
-      listFn={() => api.contactAccessDirections.list()}
-      createFn={(data) => api.contactAccessDirections.create(data)}
-      updateFn={(id, data) => api.contactAccessDirections.update(id, data)}
-      deleteFn={(id) => api.contactAccessDirections.delete(id)}
-    />
+    <div>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+        {isAdmin && !showForm && (
+          <button
+            onClick={openCreate}
+            style={{
+              padding: "8px 16px",
+              borderRadius: 12,
+              border: "1px dashed var(--border-color)",
+              background: "transparent",
+              cursor: "pointer",
+              fontSize: 14,
+              color: "var(--text-primary)",
+            }}
+          >
+            + Добавить группу
+          </button>
+        )}
+      </div>
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            marginBottom: 20,
+            padding: 20,
+            borderRadius: 16,
+            border: "1px solid var(--border-color)",
+            background: "var(--bg-card)",
+          }}
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 12 }}>
+            {!editingId && (
+              <div>
+                <label style={labelStyle}>Системное имя (en)</label>
+                <input
+                  value={form.key}
+                  onChange={(e) => setForm({ ...form, key: e.target.value })}
+                  required
+                  pattern="[a-z0-9_]+"
+                  title="Латиница, цифры и подчёркивания"
+                  style={inputStyle}
+                />
+              </div>
+            )}
+            <div>
+              <label style={labelStyle}>Название группы</label>
+              <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required style={inputStyle} />
+            </div>
+            <div>
+              <label style={labelStyle}>Порядок</label>
+              <input type="number" value={form.sortOrder} onChange={(e) => setForm({ ...form, sortOrder: parseInt(e.target.value) || 0 })} style={inputStyle} />
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button type="button" onClick={() => setShowForm(false)} style={{ padding: "8px 16px", borderRadius: 12, border: "1px solid var(--border-color)", background: "var(--bg-card)", cursor: "pointer", color: "var(--text-primary)" }}>
+              Отмена
+            </button>
+            <button type="submit" style={{ padding: "8px 16px", borderRadius: 12, border: "none", background: "var(--text-primary)", color: "var(--bg-card)", cursor: "pointer" }}>
+              {editingId ? "Сохранить" : "Добавить"}
+            </button>
+          </div>
+        </form>
+      )}
+      {groups.map((g) => (
+        <DictManager
+          key={g.id}
+          title={g.label}
+          fieldsButton={true}
+          tabToggle={true}
+          listFn={() => Promise.resolve(allDirections.filter((d) => d.groupId === g.id))}
+          createFn={(data) => api.contactAccessDirections.create({ ...data, groupId: g.id })}
+          updateFn={(id, data) => api.contactAccessDirections.update(id, data)}
+          deleteFn={(id) => api.contactAccessDirections.delete(id)}
+          extraHeaderButtons={
+            isAdmin ? (
+              <>
+                <button
+                  onClick={() => openEdit(g)}
+                  style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-card)", cursor: "pointer", fontSize: 12 }}
+                >
+                  ✏️ Группу
+                </button>
+                <button
+                  onClick={() => handleDelete(g)}
+                  style={{ padding: "4px 10px", borderRadius: 8, border: "1px solid var(--border-color)", background: "var(--bg-card)", cursor: "pointer", fontSize: 12, color: "#dc2626" }}
+                >
+                  🗑 Группу
+                </button>
+              </>
+            ) : undefined
+          }
+        />
+      ))}
+    </div>
   );
 }
 

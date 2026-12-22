@@ -749,6 +749,20 @@ CREATE TABLE public.access_direction_fields (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
 );
+--
+-- Name: contact_data_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contact_data_groups (
+    id text NOT NULL,
+    key text NOT NULL,
+    label text NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
 
 --
 -- Name: contact_access_directions; Type: TABLE; Schema: public; Owner: -
@@ -763,6 +777,7 @@ CREATE TABLE public.contact_access_directions (
     sort_order integer DEFAULT 0 NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     show_tab boolean DEFAULT false NOT NULL,
+    group_id text DEFAULT 'cdg_accesses'::text NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL
 );
@@ -6786,6 +6801,32 @@ ALTER TABLE ONLY public.access_direction_fields
 
 
 --
+
+--
+-- Name: contact_data_groups contact_data_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_data_groups
+    ADD CONSTRAINT contact_data_groups_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: contact_data_groups contact_data_groups_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_data_groups
+    ADD CONSTRAINT contact_data_groups_key_key UNIQUE (key);
+
+
+--
+-- Name: contact_access_directions contact_access_directions_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_access_directions
+    ADD CONSTRAINT contact_access_directions_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.contact_data_groups(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -6842,6 +6883,12 @@ INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_comment', 'c
 INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_url', 'cad_seed_router', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
 INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_login', 'cad_seed_router', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
 INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_password', 'cad_seed_router', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
+
+--
+-- Data for Name: contact_data_groups; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.contact_data_groups VALUES ('cdg_accesses', 'accesses', 'Доступы', 0, true, now(), now());
 
 -- Prisma migration history for consistent tenant provisioning.
 INSERT INTO public._prisma_migrations VALUES ('480627d3-26a1-4bc9-bebb-34fc7a9a08c4', '60b90436a132029259c3c264075eca64dfdc01145f9d83004b683fb28590e7b9', '2026-12-18T23:55:32.908365+08:00', '1796939196000_platform_comments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
@@ -7117,3 +7164,4 @@ INSERT INTO public._prisma_migrations VALUES ('aef34604-2267-40ea-b10b-9b4dd4d0c
 INSERT INTO public._prisma_migrations VALUES ('3da99f45-5322-4a89-847a-9fdfbfd2a138', 'f0cc04e184bf0bf52f135fea7d6ce0d3de10b618f0cb520f3d7ef3be059e58d2', '2026-12-23T00:50:00.000000+03:00', '20261223003500_contact_additional_data', NULL, NULL, '2026-12-23T00:50:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('0729d11f-9cba-4ef5-a205-a160b65169cc', 'f972ec07ea83b60bd389170193db8c3b0a8209a041a92bece0cf9d693600b13d', '2026-12-23T01:25:00.000000+03:00', '20261223013000_access_direction_fields', NULL, NULL, '2026-12-23T01:25:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('eabe7bf5-5dad-4fd5-830c-5b5ba6b9e4b0', '3595bb6a3f297179012b8d7cb3aa2f18e076bdff2a6bc02ac1e4441a14d03d14', '2026-12-23T01:45:00.000000+03:00', '20261223014500_access_direction_show_tab', NULL, NULL, '2026-12-23T01:45:00.000000+03:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('7f4e2a1f-46e1-45ed-8fb6-4845d65a98c4', 'e405c2f363672e1de54d2180cd3bcc5cf0f0b9a8949d7119ed723fb2faf73aa4', '2026-12-23T02:05:00.000000+03:00', '20261223020000_contact_data_groups', NULL, NULL, '2026-12-23T02:05:00.000000+03:00', 1);

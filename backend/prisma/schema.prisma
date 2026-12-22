@@ -2244,6 +2244,8 @@ model ContactAccessDirection {
   sortOrder Int      @default(0) @map("sort_order")
   isActive  Boolean  @default(true) @map("is_active")
   showTab   Boolean  @default(false) @map("show_tab") // отдельная вкладка в карточке контакта
+  groupId   String   @default("cdg_accesses") @map("group_id") // группа справочника (Доступы и др.)
+  group     ContactDataGroup @relation(fields: [groupId], references: [id])
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   fields    AccessDirectionField[]
@@ -2285,6 +2287,21 @@ model AccessDirectionField {
 
   @@unique([directionId, key])
   @@map("access_direction_fields")
+}
+
+// Группа справочника дополнительных данных: «Доступы» (по умолчанию) и
+// пользовательские группы того же типа. Записи групп — contact_access_directions.
+model ContactDataGroup {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  label     String
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  directions ContactAccessDirection[]
+
+  @@map("contact_data_groups")
 }
 
 // SEO-настройки сайта: метатеги title, description, canonical, robots, lang, viewport, keywords

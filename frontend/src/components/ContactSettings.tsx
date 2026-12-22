@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ContactTypeManager } from "./ContactTypeManager";
 import { ContactCustomFieldsManager } from "./ContactCustomFieldsManager";
-import { AccessDirectionManager, DeviceTypeManager } from "./AdditionalDataManagers";
+import { ContactDataGroups, DeviceTypeManager } from "./AdditionalDataManagers";
 
 type SubTab = "types" | "customFields" | "additionalData";
 
@@ -35,7 +35,7 @@ export function ContactSettings() {
       {subTab === "customFields" && <ContactCustomFieldsManager />}
       {subTab === "additionalData" && (
         <div>
-          <AccessDirectionManager />
+          <ContactDataGroups />
           <DeviceTypeManager />
         </div>
       )}
