@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { useRealtime } from '../hooks/useRealtime';
 import { ContactAccess } from '../types';
 import ReactQuill from './LazyQuill' ;
 import { safeHtml } from '../lib/safeHtml';
@@ -81,14 +82,17 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
     if (directionFilter) setDirection(directionFilter);
   }, [directionFilter]);
 
-  useEffect(() => {
+  const loadDicts = () => {
     api.contactAccessDirections.list()
       .then((list: any[]) => setDirections(list.length > 0 ? list : LEGACY_DIRECTIONS.map(d => ({ id: '', key: d.key, label: d.label, color: d.bg, textColor: d.text }))))
       .catch(() => setDirections(LEGACY_DIRECTIONS.map(d => ({ id: '', key: d.key, label: d.label, color: d.bg, textColor: d.text }))));
     api.accessDirectionFields.list()
       .then(setAllFields)
       .catch(() => {});
-  }, []);
+  };
+  useEffect(() => { loadDicts(); }, []);
+  // Обновление справочников в реальном времени
+  useRealtime(['dictionaries'], () => loadDicts());
 
   const fieldsOf = (directionKey: string): FieldDef[] => {
     const dir = directions.find(d => d.key === directionKey);

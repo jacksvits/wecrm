@@ -97,4 +97,5 @@ export const CHANNELS = {
   STATUSES: 'statuses',
   ROLES: 'roles',
   CHAT: 'chat',
+  DICTIONARIES: 'dictionaries',
 } as const;

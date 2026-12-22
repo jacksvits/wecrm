@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { broadcast, CHANNELS } from '../lib/events.js';
 
 // Дополнительные поля контактов: конструктор (вкладка «Дополнительные поля») + значения в карточке
 const router = Router();
@@ -53,6 +54,7 @@ router.post('/', adminOnly, async (req, res) => {
     const field = await prisma.contactCustomField.create({
       data: { ...data, key, options: JSON.stringify(data.options) },
     });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'create', entity: 'contact-custom-field', id: field.id });
     res.json({ ...field, options: data.options });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -65,6 +67,7 @@ router.patch('/:id', adminOnly, async (req, res) => {
     const data = fieldSchema.partial().parse(req.body);
     if (data.options) (data as any).options = JSON.stringify(data.options);
     const field = await prisma.contactCustomField.update({ where: { id: req.params.id }, data });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'update', entity: 'contact-custom-field', id: field.id });
     res.json({ ...field, options: safeOptions((field as any).options) });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -76,6 +79,7 @@ router.delete('/:id', adminOnly, async (req, res) => {
   try {
     await prisma.contactCustomValue.deleteMany({ where: { fieldId: req.params.id } });
     await prisma.contactCustomField.delete({ where: { id: req.params.id } });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'delete', entity: 'contact-custom-field', id: req.params.id });
     res.json({ ok: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });

@@ -8,6 +8,7 @@ import { CallButton } from './CallButton';
 import { formatDateTime } from '../lib/formatDate';
 import { linkifyTaskTagsHtml, useTaskHashtagClick } from '../lib/taskHashtags';
 import { ContactAccesses } from './ContactAccesses';
+import { useRealtime } from '../hooks/useRealtime';
 import { ContactCustomFieldsSection } from './ContactCustomFieldsSection';
 import { ContactDevices } from './ContactDevices';
 import { safeHtml } from '../lib/safeHtml';
@@ -45,7 +46,7 @@ export function ContactDetail() {
   const [accessGroupVisible, setAccessGroupVisible] = useState(true);
   const [loading, setLoading] = useState(true);
   const [contactTypes, setContactTypes] = useState<ContactType[]>([]);
-  useEffect(() => {
+  const loadAccessDicts = () => {
     Promise.all([api.contactAccessDirections.list(), api.contactDataGroups.list()])
       .then(([dirs, groups]: [any[], any[]]) => {
         const allowed = new Set(groups.filter((g: any) => g.showInContact).map((g: any) => g.id));
@@ -54,7 +55,10 @@ export function ContactDetail() {
         setAccessGroupVisible(defGroup ? !!defGroup.showInContact : true);
       })
       .catch(() => {});
-  }, []);
+  };
+  useEffect(() => { loadAccessDicts(); }, []);
+  // Обновление справочников в реальном времени (изменения в настройках без перезагрузки страницы)
+  useRealtime(['dictionaries'], () => loadAccessDicts());
   const [installerBusy, setInstallerBusy] = useState(false);
   const [installerHint, setInstallerHint] = useState('');
   const [lookupBusy, setLookupBusy] = useState<'inn' | 'bik' | null>(null);

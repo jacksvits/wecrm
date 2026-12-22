@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import ReactQuill from './LazyQuill' ;
 import { api } from '../api/client';
+import { useRealtime } from '../hooks/useRealtime';
 import { ClientDevice } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { formatDateTime } from '../lib/formatDate';
@@ -73,6 +74,8 @@ export function ContactDevices({ contactId }: { contactId: string }) {
     api.clientDevices.list(contactId).then(setDevices).catch(() => {}).finally(() => setLoading(false));
   };
   useEffect(load, [contactId]);
+  // Обновление справочника видов устройств в реальном времени
+  useRealtime(['dictionaries'], () => load());
 
   const onlineCount = useMemo(() => devices.filter((d) => d.isOnline).length, [devices]);
 

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { broadcast, CHANNELS } from '../lib/events.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -44,6 +45,7 @@ router.post('/', adminOnly, async (req: AuthRequest, res) => {
     const group = await prisma.contactDataGroup.findUnique({ where: { id: data.groupId } });
     if (!group) return res.status(400).json({ error: 'Группа не найдена' });
     const direction = await prisma.contactAccessDirection.create({ data });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'create', entity: 'contact-access-direction', id: direction.id });
     res.status(201).json(direction);
   } catch (err: any) {
     if (err instanceof z.ZodError) return res.status(400).json({ error: err.issues[0]?.message || 'Некорректные данные' });
@@ -59,6 +61,7 @@ router.patch('/:id', adminOnly, async (req: AuthRequest, res) => {
     const existing = await prisma.contactAccessDirection.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Направление не найдено' });
     const direction = await prisma.contactAccessDirection.update({ where: { id: req.params.id }, data });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'update', entity: 'contact-access-direction', id: direction.id });
     res.json(direction);
   } catch (err: any) {
     if (err instanceof z.ZodError) return res.status(400).json({ error: err.issues[0]?.message || 'Некорректные данные' });
@@ -75,6 +78,7 @@ router.delete('/:id', adminOnly, async (req: AuthRequest, res) => {
     const existing = await prisma.contactAccessDirection.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Направление не найдено' });
     await prisma.contactAccessDirection.delete({ where: { id: req.params.id } });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'delete', entity: 'contact-access-direction', id: req.params.id });
     res.json({ success: true });
   } catch (err: any) {
     console.error('[AccessDirections DELETE] Error:', err.message);

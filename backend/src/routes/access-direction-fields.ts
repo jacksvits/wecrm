@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { broadcast, CHANNELS } from '../lib/events.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -62,6 +63,7 @@ router.post('/', adminOnly, async (req: AuthRequest, res) => {
     const field = await prisma.accessDirectionField.create({
       data: { ...data, options: JSON.stringify(data.options) },
     });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'create', entity: 'access-direction-field', id: field.id });
     res.status(201).json({ ...field, options: safeOptions(field.options) });
   } catch (err: any) {
     if (err instanceof z.ZodError) return res.status(400).json({ error: err.issues[0]?.message || 'Некорректные данные' });
@@ -80,6 +82,7 @@ router.patch('/:id', adminOnly, async (req: AuthRequest, res) => {
       where: { id: req.params.id },
       data: { ...data, ...(data.options !== undefined ? { options: JSON.stringify(data.options) } : {}) },
     });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'update', entity: 'access-direction-field', id: field.id });
     res.json({ ...field, options: safeOptions(field.options) });
   } catch (err: any) {
     if (err instanceof z.ZodError) return res.status(400).json({ error: err.issues[0]?.message || 'Некорректные данные' });
@@ -95,6 +98,7 @@ router.delete('/:id', adminOnly, async (req: AuthRequest, res) => {
     const existing = await prisma.accessDirectionField.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Поле не найдено' });
     await prisma.accessDirectionField.delete({ where: { id: req.params.id } });
+    broadcast(CHANNELS.DICTIONARIES, { action: 'delete', entity: 'access-direction-field', id: req.params.id });
     res.json({ success: true });
   } catch (err: any) {
     console.error('[AccessDirectionFields DELETE] Error:', err.message);

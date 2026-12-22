@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { api } from "../api/client";
 import { ContactAccesses } from "./ContactAccesses";
 import { useAuth } from "../context/AuthContext";
+import { useRealtime } from "../hooks/useRealtime";
 import { stripHtml } from "../lib/stripHtml";
 import { safeHtml } from '../lib/safeHtml';
 
@@ -233,7 +234,7 @@ export function TaskDiscussionContact({
   const [accessSaving, setAccessSaving] = useState(false);
   const [accessError, setAccessError] = useState("");
 
-  useEffect(() => {
+  const loadAccessDicts = () => {
     Promise.all([api.contactAccessDirections.list(), api.contactDataGroups.list()])
       .then(([dirs, groups]: [any[], any[]]) => {
         const allowed = new Set(groups.filter((g: any) => g.showInContact).map((g: any) => g.id));
@@ -242,7 +243,10 @@ export function TaskDiscussionContact({
         setAccessGroupVisible(defGroup ? !!defGroup.showInContact : true);
       })
       .catch(() => {});
-  }, []);
+  };
+  useEffect(() => { loadAccessDicts(); }, []);
+  // Обновление справочников в реальном времени
+  useRealtime(['dictionaries'], () => loadAccessDicts());
 
   // Смена контакта — сброс вкладок и кэша
   useEffect(() => {

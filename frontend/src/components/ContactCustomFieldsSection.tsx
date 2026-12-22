@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { useRealtime } from "../hooks/useRealtime";
 
 interface CustomField {
   id: string;
@@ -52,6 +53,8 @@ export function ContactCustomFieldsSection({ contactId, contactType }: Props) {
   useEffect(() => {
     load();
   }, [contactId, contactType]);
+  // Обновление справочника полей в реальном времени
+  useRealtime(['dictionaries'], () => load());
 
   const load = async () => {
     setLoading(true);
