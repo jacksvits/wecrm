@@ -20,6 +20,7 @@ interface ContactType {
   id: string;
   name: string;
   label: string;
+  isActive?: boolean;
 }
 
 const FIELD_TYPES: { value: string; label: string }[] = [
