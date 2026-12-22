@@ -314,6 +314,7 @@ router.get('/', async (req, res) => {
     const {
       q,
       category,
+      categorySlug,
       subcategory,
       tag,
       label,
@@ -340,6 +341,17 @@ router.get('/', async (req, res) => {
     }
 
     if (category) where.categoryId = category as string;
+    // Фильтр по slug категории (SEO-страницы /news/category/<slug>):
+    // напрямую из query — страница не зависит от предварительной загрузки списка категорий,
+    // при ошибке / несуществующем slug показываем пустоту, а не все новости подряд
+    if (categorySlug && !category) {
+      const cat = await prisma.newsCategory.findUnique({
+        where: { slug: categorySlug as string },
+        select: { id: true },
+      });
+      if (!cat) return res.json({ news: [], total: 0, page: 1, pages: 0 });
+      where.categoryId = cat.id;
+    }
     if (subcategory) where.subcategoryId = subcategory as string;
     if (tag) where.tags = { some: { id: tag as string } };
     if (label) where.labels = { has: label as string };

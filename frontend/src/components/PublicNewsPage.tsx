@@ -402,12 +402,15 @@ export function PublicNewsList({ consent = true, seoTitle, seoDescription, categ
     const params = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (q) params.set('q', q);
     if (category) params.set('category', category);
+    // Фильтр сразу по slug (SEO-страница /news/category/<slug>) — пока список категорий
+    // не подгрузился, лента уже отфильтрована; иначе при сбое categories показывались бы все новости
+    else if (categorySlug) params.set('categorySlug', categorySlug);
     if (subcategory) params.set('subcategory', subcategory);
     if (tag) params.set('tag', tag);
     api.news.list(params.toString())
       .then((res: any) => { setItems(res.news || []); setTotal(res.total || 0); })
       .catch(() => {});
-  }, [page, q, category, subcategory, tag]);
+  }, [page, q, category, subcategory, tag, categorySlug]);
 
   const subcategories = categories.flatMap((c: any) => (c.subcategories ?? []).map((s: any) => ({ ...s, categoryId: c.id })));
 
