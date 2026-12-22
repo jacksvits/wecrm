@@ -213,6 +213,8 @@ export function TaskDiscussionContact({
   const [activeSection, setActiveSection] = useState<string>("tasks");
   // Вкладки направлений доступов: show_tab у записи + «Отображать в контакте» у группы
   const [dirTabs, setDirTabs] = useState<{ key: string; label: string }[]>([]);
+  // Видимость пилюли «Доступы» — по опции «Отображать в контакте» группы «Доступы»
+  const [accessGroupVisible, setAccessGroupVisible] = useState(true);
   // Данные вкладок подгружаются лениво (при первом открытии вкладки)
   const [devices, setDevices] = useState<ClientDevice[] | null>(null);
   const [accesses, setAccesses] = useState<ContactAccess[] | null>(null);
@@ -236,6 +238,8 @@ export function TaskDiscussionContact({
       .then(([dirs, groups]: [any[], any[]]) => {
         const allowed = new Set(groups.filter((g: any) => g.showInContact).map((g: any) => g.id));
         setDirTabs(dirs.filter((d: any) => d.isActive && d.showTab && allowed.has(d.groupId)).map((d: any) => ({ key: d.key, label: d.label })));
+        const defGroup = groups.find((g: any) => g.key === "accesses" || g.id === "cdg_accesses");
+        setAccessGroupVisible(defGroup ? !!defGroup.showInContact : true);
       })
       .catch(() => {});
   }, []);
@@ -743,7 +747,7 @@ export function TaskDiscussionContact({
         className="no-scrollbar"
       >
         {(Object.keys(SECTION_TITLES) as SectionKey[])
-          .filter((key) => key !== "accesses" || canReadAccesses)
+          .filter((key) => key !== "accesses" || (canReadAccesses && accessGroupVisible))
           .map((key) => (
           <button
             key={key}

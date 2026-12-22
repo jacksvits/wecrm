@@ -41,6 +41,8 @@ export function ContactDetail() {
   const [activeTab, setActiveTab] = useState<string>('info');
   // Вкладки направлений доступов (show_tab в справочнике)
   const [accessDirTabs, setAccessDirTabs] = useState<{ key: string; label: string }[]>([]);
+  // Видимость вкладки «Доступы» — по опции «Отображать в контакте» группы «Доступы»
+  const [accessGroupVisible, setAccessGroupVisible] = useState(true);
   const [loading, setLoading] = useState(true);
   const [contactTypes, setContactTypes] = useState<ContactType[]>([]);
   useEffect(() => {
@@ -48,6 +50,8 @@ export function ContactDetail() {
       .then(([dirs, groups]: [any[], any[]]) => {
         const allowed = new Set(groups.filter((g: any) => g.showInContact).map((g: any) => g.id));
         setAccessDirTabs(dirs.filter((d: any) => d.isActive && d.showTab && allowed.has(d.groupId)).map((d: any) => ({ key: d.key, label: d.label })));
+        const defGroup = groups.find((g: any) => g.key === "accesses" || g.id === "cdg_accesses");
+        setAccessGroupVisible(defGroup ? !!defGroup.showInContact : true);
       })
       .catch(() => {});
   }, []);
@@ -194,7 +198,7 @@ export function ContactDetail() {
       <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid var(--border-color)' }}>
         {[{ key: 'info' as const, label: 'Основная информация' }, { key: 'devices' as const, label: `Устройства (${(contact as any).devicesTotal ?? contact._count?.devices ?? 0})` }, { key: 'tasks' as const, label: `Задачи (${contact._count?.tasks || 0})` }, { key: 'deals' as const, label: `Сделки (${contact._count?.deals || 0})` }, { key: 'projects' as const, label: `Проекты (${contact.projects?.length || 0})` }, { key: 'accesses' as const, label: `Доступы (${contact._count?.accesses || 0})` },
         ...accessDirTabs.map(d => ({ key: `accessdir:${d.key}` as const, label: d.label })),
-      ].filter(tab => tab.key !== 'accesses' || canReadAccesses).map((tab) => (
+      ].filter(tab => tab.key !== 'accesses' || (canReadAccesses && accessGroupVisible)).map((tab) => (
           <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ padding: '10px 20px', border: 'none', borderBottom: activeTab === tab.key ? '2px solid #1565c0' : '2px solid transparent', background: 'transparent', color: activeTab === tab.key ? '#1565c0' : 'var(--text-muted)', fontWeight: activeTab === tab.key ? 600 : 400, cursor: 'pointer', fontSize: 14, transition: 'all 0.15s' }}>{tab.label}</button>
         ))}
       </div>
