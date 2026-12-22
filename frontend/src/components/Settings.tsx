@@ -18,6 +18,7 @@ import { VkMarketSettings } from "./VkMarketSettings";
 import { RssSettings } from "./RssSettings";
 import { VkCommunitySettings } from "./VkCommunitySettings";
 import { ContactTypeManager } from "./ContactTypeManager";
+import { ContactCustomFieldsManager } from "./ContactCustomFieldsManager";
 import { SmsJournal } from "./SmsJournal";
 import { YandexSettings } from "./YandexSettings";
 import { DgisSettings } from "./DgisSettings";
@@ -43,7 +44,7 @@ import { SecuritySettings } from "./SecuritySettings";
 import { SoundSettings } from "./SoundSettings";
 import { LabelTemplates } from "./LabelTemplates";
 
-type MainTab = "roles" | "statuses" | "users" | "contactTypes" | "schedule" | "integrations" | "security" | "system" | "sounds" | "print";
+type MainTab = "roles" | "statuses" | "users" | "contactTypes" | "customFields" | "schedule" | "integrations" | "security" | "system" | "sounds" | "print";
 class PluginErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; message: string }> {
   constructor(props: any) {
     super(props);
@@ -318,6 +319,8 @@ export function Settings() {
         return <UserList />;
       case "contactTypes":
         return <ContactTypeManager />;
+      case "customFields":
+        return <ContactCustomFieldsManager />;
       case "schedule":
         return <ScheduleSettings />;
       case "integrations":
@@ -660,6 +663,9 @@ export function Settings() {
         </button>
         <button style={tabStyle(activeTab === "contactTypes")} onClick={() => setActiveTab("contactTypes")}>
           Типы контактов
+        </button>
+        <button style={tabStyle(activeTab === "customFields")} onClick={() => setActiveTab("customFields")}>
+          Дополнительные поля
         </button>
         <button style={tabStyle(activeTab === "schedule")} onClick={() => setActiveTab("schedule")}>
           Расписание

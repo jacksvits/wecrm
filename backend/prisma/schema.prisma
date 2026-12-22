@@ -224,6 +224,7 @@ model Contact {
   organizationId String? @map("organization_id")
   organization   Contact? @relation("ContactOrganization", fields: [organizationId], references: [id])
   employees      Contact[] @relation("ContactOrganization")
+  customValues   ContactCustomValue[]
 
   deals       Deal[]
   cdekShipments CdekShipment[]
@@ -2199,6 +2200,38 @@ model HandlerSettings {
   updatedAt  DateTime @updatedAt @map("updated_at")
 
   @@map("handler_settings")
+}
+
+// Дополнительные поля контактов: конструктор на вкладке «Дополнительные поля»
+model ContactCustomField {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  label        String
+  type         String   @default("text") // text | textarea | number | date | checkbox | select | multiselect | url | money
+  options      String   @default("[]")   // JSON: варианты для select/multiselect
+  currency     String   @default("₽")   // для type=money
+  required     Boolean  @default(false)
+  placeholder  String   @default("")
+  contactTypes String[] @default([])     // для каких типов контактов (пусто = все)
+  sortOrder    Int      @default(0)     @map("sort_order")
+  isActive     Boolean  @default(true)  @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt      @map("updated_at")
+  values       ContactCustomValue[]
+
+  @@map("contact_custom_fields")
+}
+
+model ContactCustomValue {
+  id        String @id @default(cuid())
+  contactId String @map("contact_id")
+  contact   Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  fieldId   String @map("field_id")
+  field     ContactCustomField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  value     String @default("")
+
+  @@unique([contactId, fieldId])
+  @@map("contact_custom_values")
 }
 
 // SEO-настройки сайта: метатеги title, description, canonical, robots, lang, viewport, keywords

@@ -698,6 +698,38 @@ CREATE TABLE public.contact_types (
     for_vitrine boolean DEFAULT false NOT NULL,
     for_vk boolean DEFAULT false NOT NULL
 );
+--
+-- Name: contact_custom_fields; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contact_custom_fields (
+    id text NOT NULL,
+    key text NOT NULL,
+    label text NOT NULL,
+    type text DEFAULT 'text'::text NOT NULL,
+    options text DEFAULT '[]'::text NOT NULL,
+    currency text DEFAULT '₽'::text NOT NULL,
+    required boolean DEFAULT false NOT NULL,
+    placeholder text DEFAULT ''::text NOT NULL,
+    contact_types text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
+
+--
+-- Name: contact_custom_values; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.contact_custom_values (
+    id text NOT NULL,
+    contact_id text NOT NULL,
+    field_id text NOT NULL,
+    value text DEFAULT ''::text NOT NULL
+);
+
 
 
 --
@@ -6575,6 +6607,63 @@ ALTER TABLE ONLY public.web_calls
 
 
 --
+
+--
+-- Name: contact_custom_fields contact_custom_fields_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_custom_fields
+    ADD CONSTRAINT contact_custom_fields_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: contact_custom_fields contact_custom_fields_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_custom_fields
+    ADD CONSTRAINT contact_custom_fields_key_key UNIQUE (key);
+
+
+--
+-- Name: contact_custom_values contact_custom_values_contact_id_field_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_custom_values
+    ADD CONSTRAINT contact_custom_values_contact_id_field_id_key UNIQUE (contact_id, field_id);
+
+
+--
+-- Name: contact_custom_values contact_custom_values_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_custom_values
+    ADD CONSTRAINT contact_custom_values_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: contact_custom_values contact_custom_values_field_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX contact_custom_values_field_id_idx ON public.contact_custom_values USING btree (field_id);
+
+
+--
+-- Name: contact_custom_values contact_custom_values_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_custom_values
+    ADD CONSTRAINT contact_custom_values_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: contact_custom_values contact_custom_values_field_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.contact_custom_values
+    ADD CONSTRAINT contact_custom_values_field_id_fkey FOREIGN KEY (field_id) REFERENCES public.contact_custom_fields(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -6851,3 +6940,4 @@ INSERT INTO public._prisma_migrations VALUES ('d73bc0fd-074c-4a29-8106-0e58084a1
 INSERT INTO public._prisma_migrations VALUES ('c0244094-bde4-4f1b-afe0-89253a9a1832', '73d01acd23379f77adf6f2a0263824a5eeb85213aa0e3d92974c5c5c28186dba', '2026-12-18T23:55:32.908365+08:00', '20261215120000_variant_group_multi_fields', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('6f7fa40b-54cb-4a40-bfff-a70f3e8cd998', '40bc148d2b04ee88cff6b1aca5f093f6a7285f58af080e673999cbd3b54e75a4', '2026-12-18T23:55:32.908365+08:00', '20261218230000_contact_requisites_kpp', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('d06603eb-a9ca-4b6c-832f-b1fa594d2a08', '675d8d89d8f50dc3f3728e996aa2944262878ad6b7fcea98840a5e2938945462', '2026-12-22T20:25:00.000000+03:00', '20261222192000_handler_conditions', NULL, NULL, '2026-12-22T20:25:00.000000+03:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('aef34604-2267-40ea-b10b-9b4dd4d0cb32', 'bde9f6ed6baf7283b4980a91f7493222c783bb5f9b04d3cc6f962bd3cc2ede1c', '2026-12-23T00:10:00.000000+03:00', '20261222235500_contact_custom_fields', NULL, NULL, '2026-12-23T00:10:00.000000+03:00', 1);

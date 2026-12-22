@@ -8,6 +8,7 @@ import { CallButton } from './CallButton';
 import { formatDateTime } from '../lib/formatDate';
 import { linkifyTaskTagsHtml, useTaskHashtagClick } from '../lib/taskHashtags';
 import { ContactAccesses } from './ContactAccesses';
+import { ContactCustomFieldsSection } from './ContactCustomFieldsSection';
 import { ContactDevices } from './ContactDevices';
 import { safeHtml } from '../lib/safeHtml';
 
@@ -370,6 +371,7 @@ export function ContactDetail() {
               <div style={{ fontSize: 14 }}>{new Date(contact.lastActivityTime).toLocaleString('ru-RU')}</div>
             </div>
           )}
+        <ContactCustomFieldsSection contactId={contact.id} contactType={contact.type} />
       </div>
       )}
 
