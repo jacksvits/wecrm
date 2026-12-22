@@ -128,7 +128,14 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
 
   const fmt = (d?: string) => (d ? new Date(d).toLocaleString('ru-RU') : '—');
 
-  const statuses: StatusItem[] = task?.statuses || [];
+  const statuses: StatusItem[] = useMemo(() => {
+    const list: StatusItem[] = task?.statuses || [];
+    // Текущий статус неактивен (нет в списке активных) — показываем его в конце шкалы
+    if (task && task.currentStatus && !list.some((s) => s.name === task.status)) {
+      return [...list, task.currentStatus];
+    }
+    return list;
+  }, [task]);
   const currentIdx = statuses.findIndex((s) => s.name === task?.status);
   const currentStatus: StatusItem | undefined = currentIdx >= 0 ? statuses[currentIdx] : undefined;
   const chipColor = currentStatus?.color || '#16a34a';

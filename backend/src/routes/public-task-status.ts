@@ -45,7 +45,7 @@ router.get('/:ticketNumber', async (req, res) => {
     const [statusRow, statuses] = await Promise.all([
       prisma.status.findFirst({
         where: { entityType: 'task', name: task.status },
-        select: { label: true, color: true, textColor: true },
+        select: { name: true, label: true, color: true, textColor: true },
       }),
       prisma.status.findMany({
         where: { entityType: 'task', isActive: true },
@@ -53,7 +53,7 @@ router.get('/:ticketNumber', async (req, res) => {
         select: { name: true, label: true, color: true, textColor: true },
       }),
     ]);
-    res.json({ ...task, statusLabel: statusRow?.label || '', statuses });
+    res.json({ ...task, statusLabel: statusRow?.label || '', statuses, currentStatus: statusRow });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
