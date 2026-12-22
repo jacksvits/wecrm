@@ -628,7 +628,8 @@ CREATE TABLE public.client_devices (
     last_seen_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp(3) without time zone NOT NULL,
-    type_key text DEFAULT ''::text NOT NULL
+    type_key text DEFAULT ''::text NOT NULL,
+    extra text DEFAULT '{}'::text NOT NULL
 );
 
 
@@ -730,6 +731,25 @@ CREATE TABLE public.contact_custom_values (
     field_id text NOT NULL,
     value text DEFAULT ''::text NOT NULL
 );
+--
+-- Name: access_direction_fields; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.access_direction_fields (
+    id text NOT NULL,
+    direction_id text NOT NULL,
+    key text NOT NULL,
+    label text NOT NULL,
+    type text DEFAULT 'text'::text NOT NULL,
+    options text DEFAULT '[]'::text NOT NULL,
+    required boolean DEFAULT false NOT NULL,
+    placeholder text DEFAULT ''::text NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
+);
+
 --
 -- Name: contact_access_directions; Type: TABLE; Schema: public; Owner: -
 --
@@ -6732,6 +6752,39 @@ ALTER TABLE ONLY public.device_types
 
 
 --
+
+--
+-- Name: access_direction_fields access_direction_fields_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_direction_fields
+    ADD CONSTRAINT access_direction_fields_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: access_direction_fields access_direction_fields_direction_id_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_direction_fields
+    ADD CONSTRAINT access_direction_fields_direction_id_key_key UNIQUE (direction_id, key);
+
+
+--
+-- Name: access_direction_fields access_direction_fields_direction_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX access_direction_fields_direction_id_idx ON public.access_direction_fields USING btree (direction_id);
+
+
+--
+-- Name: access_direction_fields access_direction_fields_direction_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_direction_fields
+    ADD CONSTRAINT access_direction_fields_direction_id_fkey FOREIGN KEY (direction_id) REFERENCES public.contact_access_directions(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -6748,6 +6801,46 @@ INSERT INTO public.contact_access_directions VALUES ('cad_seed_site_admin', 'sit
 INSERT INTO public.contact_access_directions VALUES ('cad_seed_server', 'server', 'Сервер', '#eceff1', '#455a64', 4, true, now(), now());
 INSERT INTO public.contact_access_directions VALUES ('cad_seed_account', 'account', 'Учётная запись', '#e0f7fa', '#00838f', 5, true, now(), now());
 INSERT INTO public.contact_access_directions VALUES ('cad_seed_router', 'router', 'Роутер', '#fffde7', '#f9a825', 6, true, now(), now());
+
+--
+-- Data for Name: access_direction_fields; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_description', 'cad_seed_videoregistrator', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_comment', 'cad_seed_videoregistrator', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_url', 'cad_seed_videoregistrator', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_login', 'cad_seed_videoregistrator', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_password', 'cad_seed_videoregistrator', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_description', 'cad_seed_cloud', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_comment', 'cad_seed_cloud', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_url', 'cad_seed_cloud', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_login', 'cad_seed_cloud', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_password', 'cad_seed_cloud', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_description', 'cad_seed_remote', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_comment', 'cad_seed_remote', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_url', 'cad_seed_remote', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_login', 'cad_seed_remote', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_password', 'cad_seed_remote', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_description', 'cad_seed_site_admin', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_comment', 'cad_seed_site_admin', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_url', 'cad_seed_site_admin', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_login', 'cad_seed_site_admin', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_password', 'cad_seed_site_admin', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_description', 'cad_seed_server', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_comment', 'cad_seed_server', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_url', 'cad_seed_server', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_login', 'cad_seed_server', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_password', 'cad_seed_server', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_description', 'cad_seed_account', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_comment', 'cad_seed_account', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_url', 'cad_seed_account', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_login', 'cad_seed_account', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_password', 'cad_seed_account', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_description', 'cad_seed_router', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_comment', 'cad_seed_router', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_url', 'cad_seed_router', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_login', 'cad_seed_router', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
+INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_password', 'cad_seed_router', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
 
 -- Prisma migration history for consistent tenant provisioning.
 INSERT INTO public._prisma_migrations VALUES ('480627d3-26a1-4bc9-bebb-34fc7a9a08c4', '60b90436a132029259c3c264075eca64dfdc01145f9d83004b683fb28590e7b9', '2026-12-18T23:55:32.908365+08:00', '1796939196000_platform_comments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
@@ -7021,3 +7114,4 @@ INSERT INTO public._prisma_migrations VALUES ('6f7fa40b-54cb-4a40-bfff-a70f3e8cd
 INSERT INTO public._prisma_migrations VALUES ('d06603eb-a9ca-4b6c-832f-b1fa594d2a08', '675d8d89d8f50dc3f3728e996aa2944262878ad6b7fcea98840a5e2938945462', '2026-12-22T20:25:00.000000+03:00', '20261222192000_handler_conditions', NULL, NULL, '2026-12-22T20:25:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('aef34604-2267-40ea-b10b-9b4dd4d0cb32', 'bde9f6ed6baf7283b4980a91f7493222c783bb5f9b04d3cc6f962bd3cc2ede1c', '2026-12-23T00:10:00.000000+03:00', '20261222235500_contact_custom_fields', NULL, NULL, '2026-12-23T00:10:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('3da99f45-5322-4a89-847a-9fdfbfd2a138', 'f0cc04e184bf0bf52f135fea7d6ce0d3de10b618f0cb520f3d7ef3be059e58d2', '2026-12-23T00:50:00.000000+03:00', '20261223003500_contact_additional_data', NULL, NULL, '2026-12-23T00:50:00.000000+03:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('0729d11f-9cba-4ef5-a205-a160b65169cc', 'f972ec07ea83b60bd389170193db8c3b0a8209a041a92bece0cf9d693600b13d', '2026-12-23T01:25:00.000000+03:00', '20261223013000_access_direction_fields', NULL, NULL, '2026-12-23T01:25:00.000000+03:00', 1);

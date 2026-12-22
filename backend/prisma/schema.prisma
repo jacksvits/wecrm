@@ -2245,6 +2245,7 @@ model ContactAccessDirection {
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  fields    AccessDirectionField[]
 
   @@map("contact_access_directions")
 }
@@ -2261,6 +2262,28 @@ model DeviceType {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("device_types")
+}
+
+// Поля направления доступа: перенос фиксированного набора (description, comment,
+// url, login, password) в настройки + возможность добавлять свои поля направлению.
+// Легаси-ключи хранят значения в колонках contact_accesses, остальные — в extra (JSON).
+model AccessDirectionField {
+  id          String                 @id @default(cuid())
+  directionId String                 @map("direction_id")
+  direction   ContactAccessDirection @relation(fields: [directionId], references: [id], onDelete: Cascade)
+  key         String // для легаси: description | comment | url | login | password
+  label       String
+  type        String                 @default("text") // text | textarea | richtext | number | date | checkbox | select | multiselect | url | money | password
+  options     String                 @default("[]")   // JSON: варианты для select/multiselect
+  required    Boolean                @default(false)
+  placeholder String                 @default("")
+  sortOrder   Int                    @default(0) @map("sort_order")
+  isActive    Boolean                @default(true) @map("is_active")
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+
+  @@unique([directionId, key])
+  @@map("access_direction_fields")
 }
 
 // SEO-настройки сайта: метатеги title, description, canonical, robots, lang, viewport, keywords
@@ -2555,6 +2578,7 @@ model ContactAccess {
   url         String?
   login       String?
   password    String?
+  extra       String   @default("{}")            // JSON: значения кастомных полей направления (не легаси-ключи)
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 

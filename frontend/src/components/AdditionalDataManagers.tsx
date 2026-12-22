@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AccessDirectionFieldsEditor } from "./AccessDirectionFieldsEditor";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 
@@ -35,9 +36,10 @@ interface ManagerProps {
   updateFn: (id: string, data: any) => Promise<any>;
   deleteFn: (id: string) => Promise<any>;
   keyHint?: string;
+  fieldsButton?: boolean;
 }
 
-function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint }: ManagerProps) {
+function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fieldsButton }: ManagerProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [items, setItems] = useState<DictItem[]>([]);
@@ -52,6 +54,7 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint }: M
     sortOrder: 0,
     isActive: true,
   });
+  const [fieldsFor, setFieldsFor] = useState<DictItem | null>(null);
 
   useEffect(() => {
     loadItems();
@@ -300,6 +303,21 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint }: M
                 >
                   {t.isActive ? "Выключить" : "Включить"}
                 </button>
+                {fieldsButton && (
+                  <button
+                    onClick={() => setFieldsFor(t)}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 8,
+                      border: "1px solid var(--border-color)",
+                      background: "var(--bg-card)",
+                      cursor: "pointer",
+                      fontSize: 12,
+                    }}
+                  >
+                    Поля
+                  </button>
+                )}
                 <button
                   onClick={() => openEdit(t)}
                   style={{
@@ -332,6 +350,13 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint }: M
           </div>
         ))}
       </div>
+      {fieldsFor && fieldsButton && (
+        <AccessDirectionFieldsEditor
+          directionId={fieldsFor.id}
+          directionLabel={fieldsFor.label}
+          onClose={() => setFieldsFor(null)}
+        />
+      )}
     </div>
   );
 }
@@ -341,6 +366,7 @@ export function AccessDirectionManager() {
     <DictManager
       title="Направления доступов"
       keyHint="— совпадает со значением в записях доступов"
+      fieldsButton={true}
       listFn={() => api.contactAccessDirections.list()}
       createFn={(data) => api.contactAccessDirections.create(data)}
       updateFn={(id, data) => api.contactAccessDirections.update(id, data)}

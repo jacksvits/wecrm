@@ -28,9 +28,59 @@ async function isValidDirection(direction: string): Promise<boolean> {
   return (LEGACY_DIRECTIONS as string[]).includes(direction);
 }
 
+// Ключи, значения которых хранятся в выделенных колонках contact_accesses.
+// Остальные ключи сохраняются в extra (JSON). Так старые данные (67 записей)
+// остаются на месте, а кастомные поля направлений не требуют миграции.
+const LEGACY_FIELD_KEYS = ['description', 'comment', 'url', 'login', 'password'] as const;
+
+type LegacyKey = (typeof LEGACY_FIELD_KEYS)[number];
+
+function splitValues(values: Record<string, unknown> | undefined): {
+  legacy: Partial<Record<LegacyKey, string | null>>;
+  extraPatch: Record<string, unknown>;
+} {
+  const legacy: Partial<Record<LegacyKey, string | null>> = {};
+  const extraPatch: Record<string, unknown> = {};
+  if (!values) return { legacy, extraPatch };
+  for (const [k, v] of Object.entries(values)) {
+    if ((LEGACY_FIELD_KEYS as readonly string[]).includes(k)) {
+      if (v === null || v === undefined) legacy[k as LegacyKey] = null;
+      else if (typeof v === 'boolean') legacy[k as LegacyKey] = v ? 'true' : '';
+      else if (Array.isArray(v)) legacy[k as LegacyKey] = JSON.stringify(v);
+      else legacy[k as LegacyKey] = String(v);
+    } else if (v === null || v === undefined) {
+      extraPatch[k] = null; // null = удалить ключ из extra
+    } else if (typeof v === 'boolean') {
+      extraPatch[k] = v;
+    } else if (Array.isArray(v)) {
+      extraPatch[k] = v;
+    } else {
+      extraPatch[k] = String(v);
+    }
+  }
+  return { legacy, extraPatch };
+}
+
+function applyExtra(existingExtra: string | undefined, patch: Record<string, unknown>): string | undefined {
+  if (Object.keys(patch).length === 0) return undefined;
+  let obj: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(existingExtra || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) obj = parsed;
+  } catch {
+    // повреждённый JSON перезаписываем
+  }
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete obj[k];
+    else obj[k] = v;
+  }
+  return JSON.stringify(obj);
+}
+
 const accessSchema = z.object({
   contactId: z.string().min(1),
   direction: z.string().min(1).max(100),
+  values: z.record(z.string(), z.unknown()).optional(),
   description: z.string().optional().or(z.literal('')).or(z.literal(null)),
   comment: z.string().optional().or(z.literal('')).or(z.literal(null)),
   url: z.string().optional().or(z.literal('')).or(z.literal(null)),
@@ -38,7 +88,13 @@ const accessSchema = z.object({
   password: z.string().optional().or(z.literal('')).or(z.literal(null)),
 });
 
-const updateSchema = accessSchema.omit({ contactId: true }).partial();
+const updateSchema = accessSchema.omit({ contactId: true }).partial().extend({
+  description: z.string().optional().or(z.literal('')).or(z.literal(null)),
+  comment: z.string().optional().or(z.literal('')).or(z.literal(null)),
+  url: z.string().optional().or(z.literal('')).or(z.literal(null)),
+  login: z.string().optional().or(z.literal('')).or(z.literal(null)),
+  password: z.string().optional().or(z.literal('')).or(z.literal(null)),
+});
 
 // GET /api/contact-accesses?contactId=... — список доступов контакта
 router.get('/', async (req, res) => {
@@ -75,15 +131,18 @@ router.post('/', async (req: AuthRequest, res) => {
     if (!(await isValidDirection(data.direction))) {
       return res.status(400).json({ error: 'Неизвестное направление доступа' });
     }
+    const { legacy, extraPatch } = splitValues(data.values);
+    const extra = applyExtra('{}', extraPatch);
     const access = await prisma.contactAccess.create({
       data: {
         contactId: data.contactId,
         direction: data.direction,
-        description: data.description || null,
-        comment: data.comment || null,
-        url: data.url || null,
-        login: data.login || null,
-        password: data.password || null,
+        description: legacy.description ?? (data.description || null),
+        comment: legacy.comment ?? (data.comment || null),
+        url: legacy.url ?? (data.url || null),
+        login: legacy.login ?? (data.login || null),
+        password: legacy.password ?? (data.password || null),
+        ...(extra !== undefined ? { extra } : {}),
       },
     });
     res.status(201).json(access);
@@ -110,15 +169,23 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     if (data.direction !== undefined && !(await isValidDirection(data.direction))) {
       return res.status(400).json({ error: 'Неизвестное направление доступа' });
     }
+    const { legacy, extraPatch } = splitValues(data.values);
+    const extra = applyExtra(existing.extra, extraPatch);
     const access = await prisma.contactAccess.update({
       where: { id: req.params.id },
       data: {
         ...(data.direction !== undefined ? { direction: data.direction } : {}),
-        description: data.description !== undefined ? data.description || null : undefined,
-        comment: data.comment !== undefined ? data.comment || null : undefined,
-        url: data.url !== undefined ? data.url || null : undefined,
-        login: data.login !== undefined ? data.login || null : undefined,
-        password: data.password !== undefined ? data.password || null : undefined,
+        ...(legacy.description !== undefined ? { description: legacy.description } : {}),
+        ...(legacy.comment !== undefined ? { comment: legacy.comment } : {}),
+        ...(legacy.url !== undefined ? { url: legacy.url } : {}),
+        ...(legacy.login !== undefined ? { login: legacy.login } : {}),
+        ...(legacy.password !== undefined ? { password: legacy.password } : {}),
+        description: data.description !== undefined && legacy.description === undefined ? data.description || null : undefined,
+        comment: data.comment !== undefined && legacy.comment === undefined ? data.comment || null : undefined,
+        url: data.url !== undefined && legacy.url === undefined ? data.url || null : undefined,
+        login: data.login !== undefined && legacy.login === undefined ? data.login || null : undefined,
+        password: data.password !== undefined && legacy.password === undefined ? data.password || null : undefined,
+        ...(extra !== undefined ? { extra } : {}),
       },
     });
     res.json(access);

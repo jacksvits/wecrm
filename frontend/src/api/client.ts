@@ -334,6 +334,12 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     update: (id: string, data: any) => fetchApi(`/api/contact-access-directions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     delete: (id: string) => fetchApi(`/api/contact-access-directions/${id}`, { method: 'DELETE' }),
   },
+  accessDirectionFields: {
+    list: (directionId?: string): Promise<any[]> => fetchApi(`/api/access-direction-fields${directionId ? `?directionId=${directionId}` : ''}`),
+    create: (data: any) => fetchApi('/api/access-direction-fields', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: any) => fetchApi(`/api/access-direction-fields/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    delete: (id: string) => fetchApi(`/api/access-direction-fields/${id}`, { method: 'DELETE' }),
+  },
   deviceTypes: {
     list: (): Promise<any[]> => fetchApi('/api/device-types'),
     create: (data: any) => fetchApi('/api/device-types', { method: 'POST', body: JSON.stringify(data) }),

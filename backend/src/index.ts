@@ -69,6 +69,7 @@ import contactTypeRoutes from './routes/contact-types.js';
 import contactCustomFieldRoutes from './routes/contact-custom-fields.js';
 import contactAccessDirectionRoutes from './routes/contact-access-directions.js';
 import deviceTypeRoutes from './routes/device-types.js';
+import accessDirectionFieldRoutes from './routes/access-direction-fields.js';
 import filesRoutes from './routes/files.js';
 import notesRouter from './routes/notes.js';
 import productsRoutes from './routes/products.js';
@@ -292,6 +293,7 @@ app.use('/api/contact-types', contactTypeRoutes);
 app.use('/api/contact-custom-fields', contactCustomFieldRoutes);
 app.use('/api/contact-access-directions', contactAccessDirectionRoutes);
 app.use('/api/device-types', deviceTypeRoutes);
+app.use('/api/access-direction-fields', accessDirectionFieldRoutes);
 // Бухгалтерия по почте: документы, правила, сверка с банком
 app.use('/api/accounting', accountingRoutes);
 app.use('/api/tasks', taskFinanceRoutes);
