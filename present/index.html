@@ -185,6 +185,26 @@ h1{font-size:clamp(34px,4.6vw,58px);font-weight:800}
 .step p{color:var(--muted);font-size:14.5px}
 .stack{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;margin-top:56px}
 .stack-title{font-weight:700;color:var(--muted);font-size:14.5px;margin-right:6px}
+/* ---- 3D-слайдер обновлений ---- */
+.coverflow{position:relative;height:440px;perspective:1500px;margin:10px auto 8px;max-width:1120px}
+.cf-card{position:absolute;top:0;left:50%;width:330px;margin-left:-165px;height:410px;background:var(--card);border:1px solid var(--border);border-radius:22px;padding:26px 26px 22px;backdrop-filter:blur(14px);display:flex;flex-direction:column;transition:transform .75s cubic-bezier(.2,.75,.28,1),opacity .6s,box-shadow .6s,border-color .4s;will-change:transform;cursor:pointer;box-shadow:0 26px 60px rgba(0,0,0,.45);opacity:0;pointer-events:none}
+.cf-card.cf-on{pointer-events:auto}
+.cf-card:hover{border-color:var(--accent-line)}
+.cf-top{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.cf-date{font-size:12.5px;font-weight:600;color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent-line);padding:4px 12px;border-radius:100px;white-space:nowrap}
+.cf-cat{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.cf-card h3{font-size:18.5px;line-height:1.3;margin-bottom:12px}
+.cf-sum{color:var(--muted);font-size:14px;line-height:1.55;flex:1;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.cf-more{margin-top:16px;font-weight:700;font-size:14px;color:var(--accent);display:flex;align-items:center;gap:6px}
+.cf-more svg{width:16px;height:16px;transition:.25s}
+.cf-card:hover .cf-more svg{transform:translateX(5px)}
+.cf-btn{position:absolute;top:50%;transform:translateY(-50%);width:52px;height:52px;border-radius:50%;border:1px solid var(--border);background:var(--surface);backdrop-filter:blur(10px);color:var(--accent);font-size:22px;cursor:pointer;z-index:30;transition:.25s;display:flex;align-items:center;justify-content:center}
+.cf-btn:hover{border-color:var(--accent);box-shadow:0 0 20px var(--accent-glow);transform:translateY(-50%) scale(1.08)}
+.cf-prev{left:8px}.cf-next{right:8px}
+.cf-dots{display:flex;gap:10px;justify-content:center;margin-top:6px}
+.cf-dot{width:9px;height:9px;border-radius:50%;border:none;background:var(--border);cursor:pointer;padding:0;transition:.3s}
+.cf-dot.active{background:linear-gradient(135deg,var(--accent),var(--accent2));transform:scale(1.35);box-shadow:0 0 10px var(--accent-glow)}
+@media(max-width:860px){.coverflow{height:460px}.cf-btn{display:none}.cf-card{width:290px;margin-left:-145px;height:430px}}
 /* ---- тарифы ---- */
 .pricing{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;align-items:stretch}
 .price-card{position:relative;background:var(--card);border:1px solid var(--border);border-radius:22px;padding:34px 28px;backdrop-filter:blur(12px);display:flex;flex-direction:column;transition:.3s}
@@ -309,6 +329,23 @@ h1{font-size:clamp(34px,4.6vw,58px);font-weight:800}
 </section>
 
 <div class="marquee" aria-hidden="true"><div class="marquee-track"><span>Ozon<em>●</em></span><span>Wildberries<em>●</em></span><span>Яндекс.Маркет<em>●</em></span><span>VK Маркет<em>●</em></span><span>Avito<em>●</em></span><span>Точка Банк<em>●</em></span><span>ПсковЛайн<em>●</em></span><span>СДЭК<em>●</em></span><span>Диадок<em>●</em></span><span>1С<em>●</em></span><span>Банковские выписки<em>●</em></span><span>XML-фиды<em>●</em></span><span>1С<em>●</em></span><span>2GIS<em>●</em></span><span>Яндекс.Карты<em>●</em></span><span>Web Push<em>●</em></span><span>PWA<em>●</em></span><span>Ozon<em>●</em></span><span>Wildberries<em>●</em></span><span>Яндекс.Маркет<em>●</em></span><span>VK Маркет<em>●</em></span><span>Avito<em>●</em></span><span>Точка Банк<em>●</em></span><span>ПсковЛайн<em>●</em></span><span>СДЭК<em>●</em></span><span>Диадок<em>●</em></span><span>1С<em>●</em></span><span>Банковские выписки<em>●</em></span><span>XML-фиды<em>●</em></span><span>1С<em>●</em></span><span>2GIS<em>●</em></span><span>Яндекс.Карты<em>●</em></span><span>Web Push<em>●</em></span><span>PWA<em>●</em></span></div></div>
+
+<section class="section alt" id="updates">
+  <div class="section-head reveal">
+    <span class="eyebrow">Что нового</span>
+    <h2>Последние обновления</h2>
+    <p>Мы постоянно развиваем платформу. Листайте карточки — каждая новость рассказывает о свежей возможности WeLANS CRM.</p>
+  </div>
+  <div class="coverflow reveal" id="coverflow">
+    <article class="cf-card" data-url="https://welans.ru/promo-lending-wecrm-2026-12-22"><div class="cf-top"><span class="cf-date">2026-12-21</span><span class="cf-cat">WeLANS CRM</span></div><h3>Промо-лендинг WeLANS CRM — платформа на одном экране</h3><p class="cf-sum">Запустили промо-страницу продукта: все возможности платформы на одном экране — тёмная и светлая темы, маскот, адаптив под телефон.</p><span class="cf-more">Читать <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></article><article class="cf-card" data-url="https://welans.ru/этикетки-qr-коды-и-сканер-склад-в-кармане-1797719190941"><div class="cf-top"><span class="cf-date">2026-12-19</span><span class="cf-cat">WeLANS CRM</span></div><h3>Этикетки, QR-коды и сканер: склад в кармане</h3><p class="cf-sum">Печать этикеток из номенклатуры, конструктор этикеток со штрих- и QR-кодами и сканер в шапке каталога.</p><span class="cf-more">Читать <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></article><article class="cf-card" data-url="https://welans.ru/variativnye-tovary-1797298889267"><div class="cf-top"><span class="cf-date">2026-12-15</span><span class="cf-cat">WeLANS CRM</span></div><h3>Вариативные товары: одна карточка — много вариантов</h3><p class="cf-sum">Вариативные товары по нескольким параметрам: размер, цвет и другие характеристики в одной карточке.</p><span class="cf-more">Читать <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></article><article class="cf-card" data-url="https://welans.ru/tg-client-in-crm-20261213"><div class="cf-top"><span class="cf-date">2026-12-13</span><span class="cf-cat">WeLANS CRM</span></div><h3>Telegram теперь внутри CRM</h3><p class="cf-sum">Личные аккаунты сотрудников встроены в CRM — переписка и уведомления без лишних вкладок.</p><span class="cf-more">Читать <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></article><article class="cf-card" data-url="https://welans.ru/sborka-razborka-wecrm-2026-12"><div class="cf-top"><span class="cf-date">2026-12-11</span><span class="cf-cat">WeLANS CRM</span></div><h3>Сборка и разборка: производство со склада</h3><p class="cf-sum">Производство со склада с точным расчётом себестоимости по площади и дополнительным расходам.</p><span class="cf-more">Читать <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></article>
+    <button class="cf-btn cf-prev" type="button" aria-label="Предыдущая новость">‹</button>
+    <button class="cf-btn cf-next" type="button" aria-label="Следующая новость">›</button>
+  </div>
+  <div class="cf-dots reveal" id="cf-dots"></div>
+  <div style="text-align:center;margin-top:34px" class="reveal">
+    <a class="btn btn-ghost btn-lg" href="https://welans.ru/news/category/welans-crm-1796938500187" target="_blank" rel="noopener">Все новости</a>
+  </div>
+</section>
 
 <section class="section" id="modules">
   <div class="section-head reveal">
@@ -583,6 +620,49 @@ h1{font-size:clamp(34px,4.6vw,58px);font-weight:800}
       });
     });
   });
+  /* ---- 3D-coverflow «Последние обновления» ---- */
+  (function(){
+    var cf=document.getElementById('coverflow');if(!cf)return;
+    var cards=[].slice.call(cf.querySelectorAll('.cf-card'));
+    var dotsBox=document.getElementById('cf-dots'),N=cards.length,pos=0,timer=null;
+    function fmtDate(iso){try{return new Date(iso).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});}catch(e){return iso.slice(0,10);}}
+    /* живое обновление: последние 5 новостей категории «WeLANS CRM» */
+    fetch('/api/news?category=cmxi2scw2000a107e3350s3bx&limit=5').then(function(r){return r.ok?r.json():null;}).then(function(d){
+      if(!d||!d.news||!d.news.length)return;
+      d.news.slice(0,N).forEach(function(n,i){var c=cards[i];if(!c)return;
+        c.setAttribute('data-url','https://welans.ru/'+n.slug);
+        var h=c.querySelector('h3'),s=c.querySelector('.cf-sum'),dt=c.querySelector('.cf-date');
+        if(h)h.textContent=n.title;
+        if(s)s.textContent=(n.summary||'').replace(/<[^>]*>/g,'');
+        if(dt&&n.publishedAt)dt.textContent=fmtDate(n.publishedAt);});
+    }).catch(function(){});
+    cards.forEach(function(c,i){
+      var d=document.createElement('button');d.className='cf-dot'+(i===0?' active':'');d.type='button';d.setAttribute('aria-label','Новость '+(i+1));
+      d.addEventListener('click',function(){go(i);resetTimer();});dotsBox.appendChild(d);
+      c.addEventListener('click',function(){var u=c.getAttribute('data-url');if(u&&Math.abs(off(i))<0.5)window.open(u,'_blank');else go(i);});
+    });
+    var dots=[].slice.call(dotsBox.children);
+    function off(i){var o=i-pos;if(o>N/2)o-=N;if(o<-N/2)o+=N;return o;}
+    function render(){
+      cards.forEach(function(c,i){var o=off(i),ao=Math.abs(o);
+        c.style.transform='translateX('+(o*62)+'%) translateZ('+(-ao*190)+'px) rotateY('+(-o*32)+'deg) scale('+(1-ao*0.07)+')';
+        c.style.zIndex=20-ao;c.style.opacity=ao>2?0:1-ao*0.22;
+        c.classList.toggle('cf-on',ao<0.5);});
+      dots.forEach(function(d,i){d.classList.toggle('active',i===pos);});
+    }
+    function go(p){pos=((p%N)+N)%N;render();}
+    function resetTimer(){if(timer)clearInterval(timer);timer=setInterval(function(){go(pos+1);},5000);}
+    cf.querySelector('.cf-prev').addEventListener('click',function(){go(pos-1);resetTimer();});
+    cf.querySelector('.cf-next').addEventListener('click',function(){go(pos+1);resetTimer();});
+    cf.addEventListener('mouseenter',function(){if(timer)clearInterval(timer);});
+    cf.addEventListener('mouseleave',resetTimer);
+    var sx=null;
+    cf.addEventListener('pointerdown',function(e){sx=e.clientX;});
+    cf.addEventListener('pointerup',function(e){if(sx==null)return;var dx=e.clientX-sx;sx=null;
+      if(Math.abs(dx)>40){go(pos+(dx<0?1:-1));resetTimer();}});
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches){timer=null;}else{resetTimer();}
+    render();
+  })();
   if(matchMedia('(pointer:fine)').matches){
     document.querySelectorAll('.card').forEach(function(c){
       c.addEventListener('mousemove',function(e){var r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
