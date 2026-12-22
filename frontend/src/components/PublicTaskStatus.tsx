@@ -30,6 +30,7 @@ const CSS = `
 .pts-b2{width:360px;height:360px;background:#0ea5e9;bottom:-140px;right:-100px;animation-delay:-7s}
 .pts-root[data-theme="dark"] .pts-blob{opacity:.22}
 @keyframes pts-float{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,-30px) scale(1.12)}}
+.pts-toggle svg{width:22px;height:22px;display:block;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .pts-toggle{position:fixed;top:18px;right:18px;z-index:5;width:52px;height:52px;border-radius:50%;border:1px solid var(--pts-line);background:var(--pts-card);cursor:pointer;box-shadow:0 8px 24px var(--pts-shadow);transition:transform .3s;font-size:22px;line-height:1;padding:0}
 .pts-toggle:hover{transform:rotate(25deg) scale(1.08)}
 .pts-stage{perspective:1200px;width:100%;max-width:520px}
@@ -38,6 +39,7 @@ const CSS = `
 .pts-card:hover::before{opacity:1}
 .pts-logoimg{display:block;margin:0 auto 22px;height:30px;transform:translateZ(30px)}
 .pts-actions{position:fixed;top:18px;right:18px;z-index:5;display:flex;gap:12px}
+.pts-actions .pts-toggle{position:static}
 .pts-link{color:inherit;text-decoration:none;border-bottom:1px dashed var(--pts-muted);transition:color .2s}
 .pts-link:hover{color:var(--pts-text)}
 .pts-h1{text-align:center;font-size:24px;margin-bottom:4px;transform:translateZ(45px)}
@@ -86,6 +88,8 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
   const [error, setError] = useState('');
   const [task, setTask] = useState<any>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const param = new URLSearchParams(window.location.search).get('theme');
+    if (param === 'light' || param === 'dark') return param;
     const saved = localStorage.getItem('wecrm-status-theme');
     if (saved === 'light' || saved === 'dark') return saved;
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -149,9 +153,15 @@ export function PublicTaskStatus({ ticketNumber }: { ticketNumber: string }) {
       <style>{CSS}</style>
       <div className="pts-blob pts-b1" /><div className="pts-blob pts-b2" />
       <div className="pts-actions">
-        <a className="pts-toggle" href={`${window.location.origin}/shop`} target="_blank" rel="noreferrer" title="Витрина" aria-label="Витрина">🛍️</a>
+        <a className="pts-toggle" href={`${window.location.origin}/shop`} target="_blank" rel="noreferrer" title="Витрина" aria-label="Витрина">
+          <svg viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+        </a>
         <button className="pts-toggle" onClick={toggleTheme} title="Сменить тему" aria-label="Сменить тему">
-          {theme === 'dark' ? '☀️' : '🌙'}
+          {theme === 'dark' ? (
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          ) : (
+            <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          )}
         </button>
       </div>
       <div className="pts-stage">
