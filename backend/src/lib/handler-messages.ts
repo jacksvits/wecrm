@@ -262,7 +262,8 @@ async function evalCondition(cond: HandlerCondition, facts: HandlerFacts): Promi
     case 'contact.recent': {
       const hours = parseInt(v, 10);
       if (!hours || hours < 1) return false;
-      return (await facts.countRecentGreetedTasks(hours)) > 0;
+      const count = await facts.countRecentGreetedTasks(hours);
+      return cond.op === 'not_within' ? count === 0 : count > 0;
     }
     case 'time.range': {
       const inside = inTimeRange(facts.nowMinutes, v);

@@ -44,7 +44,7 @@ const HANDLER_COND_PARAMS: { value: string; label: string; valueKind: "none" | "
   { value: "task.channel", label: "Канал задачи", valueKind: "channel", ops: [{ value: "eq", label: "равен" }, { value: "neq", label: "не равен" }] },
   { value: "task.manager_replied", label: "Менеджер ответил в обсуждении", valueKind: "none", ops: [{ value: "is", label: "да" }, { value: "is_not", label: "нет" }] },
   { value: "task.greeted", label: "Авто-сообщение уже отправлено в задачу", valueKind: "none", ops: [{ value: "is", label: "да" }, { value: "is_not", label: "нет" }] },
-  { value: "contact.recent", label: "Задачи контакта с авто-сообщением за последние", valueKind: "number", placeholder: "часов", ops: [{ value: "within", label: "были за N часов" }] },
+  { value: "contact.recent", label: "Задачи контакта с авто-сообщением за последние", valueKind: "number", placeholder: "часов", ops: [{ value: "within", label: "были за N часов" }, { value: "not_within", label: "не было за N часов" }] },
   { value: "time.range", label: "Текущее время", valueKind: "text", placeholder: "09:00-18:00", ops: [{ value: "in", label: "в диапазоне" }, { value: "not_in", label: "вне диапазона" }] },
 ];
 
