@@ -47,15 +47,26 @@ export function TenantSwitcher({ panelPosition = 'up', inRow = false }: { panelP
   const { user } = useAuth() ;
   const [open, setOpen] = useState(false) ;
   const [tenants, setTenants] = useState<TenantItem[]>([]) ;
+  const [loading, setLoading] = useState(false) ;
+  const [error, setError] = useState('') ;
   const [loadingId, setLoadingId] = useState<string | null>(null) ;
   const panelRef = useRef<HTMLDivElement>(null) ;
 
+  // Запрос при КАЖДОМ открытии панели (не только при пустом списке) —
+  // иначе провалившийся/устаревший стейт не лечился до перезагрузки страницы
   useEffect(() => {
-    if (open && tenants.length === 0) {
-      api.platform.tenants()
-        .then((data: any) => setTenants((data?.tenants || []).filter((t: TenantItem) => t.status === 'active')))
-        .catch(() => {}) ;
-    }
+    if (!open) return ;
+    setLoading(true) ;
+    setError('') ;
+    api.platform.tenants()
+      .then((data: any) => {
+        setTenants((data?.tenants || []).filter((t: TenantItem) => t.status === 'active')) ;
+      })
+      .catch((e: any) => {
+        setTenants([]) ;
+        setError(e?.message || 'Ошибка загрузки списка организаций') ;
+      })
+      .finally(() => setLoading(false)) ;
   }, [open]) ;
 
   useEffect(() => {
@@ -93,7 +104,13 @@ export function TenantSwitcher({ panelPosition = 'up', inRow = false }: { panelP
           boxShadow: '0 8px 24px rgba(0,0,0,0.25)', padding: '4px 0', zIndex: 50,
         }}>
           <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--text-muted)' }}>Перейти в организацию</div>
-          {tenants.length === 0 && (
+          {loading && (
+            <div style={{ padding: '8px 12px', fontSize: 13, color: 'var(--text-muted)' }}>Загрузка…</div>
+          )}
+          {!loading && error && (
+            <div style={{ padding: '8px 12px', fontSize: 12, color: '#b91c1c' }}>{error}</div>
+          )}
+          {!loading && !error && tenants.length === 0 && (
             <div style={{ padding: '8px 12px', fontSize: 13, color: 'var(--text-muted)' }}>Нет активных организаций</div>
           )}
           {tenants.map(t => (
