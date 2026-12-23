@@ -49,12 +49,11 @@ interface ManagerProps {
   deleteFn: (id: string) => Promise<any>;
   keyHint?: string;
   fieldsButton?: boolean;
-  tabToggle?: boolean;
   titleBadge?: string;
   extraHeaderButtons?: React.ReactNode;
 }
 
-function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fieldsButton, tabToggle, titleBadge, extraHeaderButtons }: ManagerProps) {
+function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fieldsButton, titleBadge, extraHeaderButtons }: ManagerProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [items, setItems] = useState<DictItem[]>([]);
@@ -68,7 +67,6 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fie
     textColor: "#1565c0",
     sortOrder: 0,
     isActive: true,
-    showTab: false,
   });
   const [fieldsFor, setFieldsFor] = useState<DictItem | null>(null);
 
@@ -89,13 +87,13 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fie
 
   const openCreate = () => {
     setEditingId(null);
-    setForm({ key: "", label: "", color: "#e3f2fd", textColor: "#1565c0", sortOrder: items.length, isActive: true, showTab: false });
+    setForm({ key: "", label: "", color: "#e3f2fd", textColor: "#1565c0", sortOrder: items.length, isActive: true });
     setShowForm(true);
   };
 
   const openEdit = (t: DictItem) => {
     setEditingId(t.id);
-    setForm({ key: t.key, label: t.label, color: t.color, textColor: t.textColor, sortOrder: t.sortOrder, isActive: t.isActive, showTab: t.showTab ?? false });
+    setForm({ key: t.key, label: t.label, color: t.color, textColor: t.textColor, sortOrder: t.sortOrder, isActive: t.isActive });
     setShowForm(true);
   };
 
@@ -238,19 +236,6 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fie
               Активен
             </label>
           </div>
-          {tabToggle && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-              <input
-                type="checkbox"
-                id={`dict-tab-${title}`}
-                checked={form.showTab}
-                onChange={(e) => setForm({ ...form, showTab: e.target.checked })}
-              />
-              <label htmlFor={`dict-tab-${title}`} style={{ fontSize: 14, cursor: "pointer" }}>
-                Отображать вкладку в контакте
-              </label>
-            </div>
-          )}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <button
               type="button"
@@ -324,19 +309,6 @@ function DictManager({ title, listFn, createFn, updateFn, deleteFn, keyHint, fie
                   }}
                 >
                   Неактивен
-                </span>
-              )}
-              {t.showTab && (
-                <span
-                  style={{
-                    padding: "2px 8px",
-                    borderRadius: 6,
-                    fontSize: 11,
-                    background: "#dbeafe",
-                    color: "#1e40af",
-                  }}
-                >
-                  Вкладка
                 </span>
               )}
             </div>
@@ -569,7 +541,6 @@ export function ContactDataGroups() {
           key={g.id}
           title={g.label}
           fieldsButton={true}
-          tabToggle={true}
           titleBadge={g.showInContact ? "В контакте" : undefined}
           listFn={() => Promise.resolve(allDirections.filter((d) => d.groupId === g.id))}
           createFn={(data) => api.contactAccessDirections.create({ ...data, groupId: g.id })}

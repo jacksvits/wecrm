@@ -213,7 +213,8 @@ export function TaskDiscussionContact({
   const [editError, setEditError] = useState("");
   const [activeSection, setActiveSection] = useState<string>("tasks");
   // Вкладки направлений доступов: show_tab у записи + «Отображать в контакте» у группы
-  const [dirTabs, setDirTabs] = useState<{ key: string; label: string }[]>([]);
+  const [groupTabs, setGroupTabs] = useState<{ id: string; key: string; label: string }[]>([]);
+  const [allDirs, setAllDirs] = useState<any[]>([]);
   // Видимость пилюли «Доступы» — по опции «Отображать в контакте» группы «Доступы»
   const [accessGroupVisible, setAccessGroupVisible] = useState(true);
   // Данные вкладок подгружаются лениво (при первом открытии вкладки)
@@ -237,8 +238,10 @@ export function TaskDiscussionContact({
   const loadAccessDicts = () => {
     Promise.all([api.contactAccessDirections.list(), api.contactDataGroups.list()])
       .then(([dirs, groups]: [any[], any[]]) => {
-        const allowed = new Set(groups.filter((g: any) => g.showInContact).map((g: any) => g.id));
-        setDirTabs(dirs.filter((d: any) => d.isActive && d.showTab && allowed.has(d.groupId)).map((d: any) => ({ key: d.key, label: d.label })));
+        setAllDirs(dirs);
+        setGroupTabs(groups
+          .filter((g: any) => g.isActive && g.showInContact && g.id !== 'cdg_accesses')
+          .map((g: any) => ({ id: g.id, key: g.key, label: g.label })));
         const defGroup = groups.find((g: any) => g.key === "accesses" || g.id === "cdg_accesses");
         setAccessGroupVisible(defGroup ? !!defGroup.showInContact : true);
       })
@@ -534,8 +537,9 @@ export function TaskDiscussionContact({
     orders: orders !== null ? String(orders.length) : "",
     reserves: reserves !== null ? String(reserves.length) : "",
   };
-  for (const t of dirTabs) {
-    sectionCounts[`dir:${t.key}`] = accesses !== null ? String(accesses.filter((a) => a.direction === t.key).length) : "";
+  for (const g of groupTabs) {
+    const gdirKeys = allDirs.filter((d) => d.groupId === g.id).map((d) => d.key);
+    sectionCounts[`group:${g.key}`] = accesses !== null ? String(accesses.filter((a) => gdirKeys.includes(a.direction)).length) : "";
   }
 
   const sectionTabStyle = (active: boolean): React.CSSProperties => ({
@@ -764,15 +768,15 @@ export function TaskDiscussionContact({
             )}
           </button>
           ))}
-        {canReadAccesses && dirTabs.map((t) => (
+        {canReadAccesses && groupTabs.map((g) => (
           <button
-            key={`dir:${t.key}`}
-            onClick={() => switchSection(`dir:${t.key}`)}
-            style={sectionTabStyle(activeSection === `dir:${t.key}`)}
+            key={`group:${g.key}`}
+            onClick={() => switchSection(`group:${g.key}`)}
+            style={sectionTabStyle(activeSection === `group:${g.key}`)}
           >
-            {t.label}
-            {sectionCounts[`dir:${t.key}`] !== "" && (
-              <span style={{ fontSize: 11, opacity: 0.8 }}>({sectionCounts[`dir:${t.key}`]})</span>
+            {g.label}
+            {sectionCounts[`group:${g.key}`] !== "" && (
+              <span style={{ fontSize: 11, opacity: 0.8 }}>({sectionCounts[`group:${g.key}`]})</span>
             )}
           </button>
         ))}
@@ -1045,11 +1049,11 @@ export function TaskDiscussionContact({
             ))
           ))}
 
-        {activeSection.startsWith("dir:") && canReadAccesses && (
+        {activeSection.startsWith("group:") && canReadAccesses && (
           <ContactAccesses
             contactId={contact.id}
             canEdit={canEditAccesses}
-            directionFilter={activeSection.slice(4)}
+            groupFilter={activeSection.slice(6)}
           />
         )}
 

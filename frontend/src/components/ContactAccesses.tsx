@@ -51,6 +51,8 @@ interface Props {
   // Когда задано (вкладка направления в карточке контакта) — показываем и создаём
   // записи только этого направления, без выбора направления в форме.
   directionFilter?: string;
+  // Когда задано (вкладка группы в карточке контакта) — только направления и записи этой группы.
+  groupFilter?: string;
 }
 
 const inputStyle: React.CSSProperties = { padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', fontSize: 14, width: '100%', boxSizing: 'border-box', background: 'var(--bg-card)', color: 'var(--text-color)' };
@@ -65,9 +67,10 @@ function parseExtra(raw: string | undefined): Record<string, any> {
   }
 }
 
-export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter }: Props) {
+export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter, groupFilter }: Props) {
   const [accesses, setAccesses] = useState<ContactAccess[]>([]);
   const [directions, setDirections] = useState<DirectionInfo[]>([]);
+  const [groups, setGroups] = useState<any[]>([]);
   const [allFields, setAllFields] = useState<FieldDef[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null); // null | 'new' | id
@@ -76,6 +79,13 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [visiblePasswords, setVisiblePasswords] = useState<Set<string>>(new Set());
+  // Режим вкладки группы: только направления и записи этой группы
+  const groupId = groupFilter ? (groups.find((g: any) => g.key === groupFilter)?.id ?? null) : null;
+  const visibleDirections = groupFilter ? directions.filter((d: any) => (d as any).groupId === groupId) : directions;
+  const effDirection = visibleDirections.some(d => d.key === direction) ? direction : (visibleDirections[0]?.key ?? direction);
+  const visibleAccesses = groupFilter
+    ? accesses.filter(a => visibleDirections.some(d => d.key === a.direction))
+    : (directionFilter ? accesses.filter(a => a.direction === directionFilter) : accesses);
   const [copied, setCopied] = useState('');
 
   useEffect(() => {
@@ -88,6 +98,9 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
       .catch(() => setDirections(LEGACY_DIRECTIONS.map(d => ({ id: '', key: d.key, label: d.label, color: d.bg, textColor: d.text }))));
     api.accessDirectionFields.list()
       .then(setAllFields)
+      .catch(() => {});
+    api.contactDataGroups.list()
+      .then(setGroups)
       .catch(() => {});
   };
   useEffect(() => { loadDicts(); }, []);
@@ -123,7 +136,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
 
   const resetForm = () => {
     setEditingId(null);
-    setDirection(directions[0]?.key || 'videoregistrator');
+    setDirection(visibleDirections[0]?.key || 'videoregistrator');
     setValues({});
     setError('');
   };
@@ -145,7 +158,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
   };
 
   const openNew = () => {
-    const dir = directions[0]?.key || 'videoregistrator';
+    const dir = visibleDirections[0]?.key || 'videoregistrator';
     setEditingId('new');
     setDirection(dir);
     const init: Record<string, any> = {};
@@ -161,9 +174,9 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
     setError('');
     try {
       if (editingId === 'new') {
-        await api.contactAccesses.create({ contactId, direction, values });
+        await api.contactAccesses.create({ contactId, direction: effDirection, values });
       } else if (editingId) {
-        await api.contactAccesses.update(editingId, { direction, values });
+        await api.contactAccesses.update(editingId, { direction: effDirection, values });
       }
       resetForm();
       await load();
@@ -336,7 +349,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
 
   if (loading) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>Загрузка...</div>;
 
-  const activeFields = fieldsOf(direction);
+  const activeFields = fieldsOf(effDirection);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -351,7 +364,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
             <div>
               <label style={labelStyle}>Направление</label>
               <select
-                value={direction}
+                value={effDirection}
                 onChange={(e) => {
                   const d = e.target.value;
                   setDirection(d);
@@ -363,7 +376,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
                 }}
                 style={{ ...inputStyle, cursor: 'pointer' }}
               >
-                {directions.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
+                {visibleDirections.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
               </select>
             </div>
           )}
@@ -408,7 +421,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
         </div>
       )}
 
-      {(directionFilter ? accesses.filter(a => a.direction === directionFilter) : accesses).length > 0 ? (directionFilter ? accesses.filter(a => a.direction === directionFilter) : accesses).map((access) => {
+      {visibleAccesses.length > 0 ? visibleAccesses.map((access) => {
         const dir = getDirection(access.direction);
         const fields = fieldsOf(access.direction);
         return (
