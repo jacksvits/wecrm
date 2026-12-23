@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { Contact, Task, Deal } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -36,10 +36,12 @@ const kindColors: Record<string, { bg: string; text: string }> = {
 export function ContactDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const onTagClick = useTaskHashtagClick();
   const { user } = useAuth();
   const [contact, setContact] = useState<Contact | null>(null);
-  const [activeTab, setActiveTab] = useState<string>('info');
+  // Вкладка может быть задана ссылкой: /contacts/:id?tab=devices&device=<id> (переход из виджета WeAgent)
+  const [activeTab, setActiveTab] = useState<string>(searchParams.get('tab') || 'info');
   // Вкладки направлений доступов (show_tab в справочнике)
   const [accessGroupTabs, setAccessGroupTabs] = useState<{ id: string; key: string; label: string }[]>([]);
   // Видимость вкладки «Доступы» — по опции «Отображать в контакте» группы «Доступы»
@@ -411,7 +413,7 @@ export function ContactDetail() {
       )}
 
       {activeTab === 'devices' && (
-        <ContactDevices contactId={contact.id} />
+        <ContactDevices contactId={contact.id} expandDeviceId={searchParams.get('device') || undefined} />
       )}
 
       {activeTab === 'tasks' && (

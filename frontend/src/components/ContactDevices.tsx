@@ -36,11 +36,12 @@ function disksText(disks?: ClientDevice['disks']): string {
   return disks.map((x) => `${x.model || 'Диск'} (${x.sizeGb} ГБ, своб. ${x.freeGb} ГБ)`).join('; ');
 }
 
-export function ContactDevices({ contactId }: { contactId: string }) {
+export function ContactDevices({ contactId, expandDeviceId }: { contactId: string; expandDeviceId?: string }) {
   const { user } = useAuth();
   const [devices, setDevices] = useState<ClientDevice[]>([]);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  // Авторазвёртывание устройства при переходе из виджета WeAgent (?device=<id>)
+  const [expanded, setExpanded] = useState<string | null>(expandDeviceId ?? null);
   const [editingComment, setEditingComment] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [saving, setSaving] = useState(false);

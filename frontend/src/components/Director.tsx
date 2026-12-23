@@ -331,6 +331,8 @@ export function Director() {
   const [pushStatusUsers, setPushStatusUsers] = useState<any[]>([]);
   // Устройства клиентов, подключённые через WeAgent (виджет директора)
   const [weagentDevices, setWeagentDevices] = useState<any[]>([]);
+  // Виджет WeAgent показывается только при активном плагине «Учёт компьютеров»
+  const [computerPluginActive, setComputerPluginActive] = useState(false);
   const [billingSubs, setBillingSubs] = useState<any[]>([]);
   const [editingSubId, setEditingSubId] = useState<string | null>(null);
   const [editSubForm, setEditSubForm] = useState<{ price: string; period: string; status: string; comment: string }>({ price: '', period: 'month', status: 'new', comment: '' });
@@ -394,6 +396,14 @@ export function Director() {
       api.users.online().then(setOnlineUsers).catch(() => {});
     }, 30000);
     return () => clearInterval(interval);
+  }, []);
+
+  // Статус плагина «Учёт компьютеров» (гейт виджета WeAgent)
+  useEffect(() => {
+    fetch("/api/computer-plugin/status", { headers: { ...(localStorage.getItem("token") ? { "X-Auth-Token": localStorage.getItem("token")! } : {}) } })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setComputerPluginActive(d.isActive === true) })
+      .catch(() => {});
   }, []);
 
   // Виджет «Устройства WeAgent»: фоновое обновление списка устройств
@@ -560,6 +570,7 @@ export function Director() {
   const begetActive = begetPlugin?.isActive === true;
   const begetPartner = begetPlugin?.isPartner === true;
   const widgetAllowed = (w: WidgetDef) => {
+    if (w.id === "widget-weagent-devices") return computerPluginActive;
     if (w.id === "widget-beget") return begetActive;
     if (w.id === "widget-beget-partner") return begetActive && begetPartner;
     if (w.id === "stat-tochka" || w.id === "widget-tochka") return tochkaConnected === true;
@@ -812,11 +823,23 @@ export function Director() {
                     key={d.id}
                     style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", borderRadius: 10, background: "var(--bg-input)" }}
                   >
-                    <div style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--bg-hover)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "var(--text-muted)" }}>
-                      <i className="fa-solid fa-desktop" />
+                    <div
+                      onClick={() => d.contact?.id && navigate(`/contacts/${d.contact.id}`)}
+                      title={d.contact?.id ? "Открыть контакт владельца" : undefined}
+                      style={{ width: 32, height: 32, borderRadius: "50%", background: d.contact?.avatar ? "transparent" : "var(--bg-hover)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 600, color: "var(--text-muted)", overflow: "hidden", cursor: d.contact?.id ? "pointer" : "default", flexShrink: 0 }}
+                    >
+                      {d.contact?.avatar
+                        ? <img src={d.contact.avatar} alt={d.contact?.name || ""} style={{ width: 32, height: 32, borderRadius: "50%", objectFit: "cover" }} />
+                        : d.contact?.name
+                          ? d.contact.name.charAt(0).toUpperCase()
+                          : <i className="fa-solid fa-desktop" />}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500 }}>{d.hostname}</div>
+                      <div
+                        onClick={() => d.contact?.id && navigate(`/contacts/${d.contact.id}?tab=devices&device=${d.id}`)}
+                        title={d.contact?.id ? "Полная информация об устройстве" : undefined}
+                        style={{ fontSize: 13, fontWeight: 500, cursor: d.contact?.id ? "pointer" : "default", color: d.contact?.id ? "#1565c0" : undefined }}
+                      >{d.hostname}</div>
                       <div style={{ fontSize: 11, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {[d.contact?.name, d.username, d.osCaption].filter(Boolean).join(" · ")}
                       </div>
