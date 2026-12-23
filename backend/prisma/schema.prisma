@@ -2507,6 +2507,14 @@ model TapoPluginSettings {
   @@map("tapo_plugin_settings")
 }
 
+model ComputerPluginSettings {
+  id        Int      @id @default(1)
+  isActive  Boolean  @default(false) @map("is_active")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("computer_plugin_settings")
+}
+
 model Reservation {
   id          String      @id @default(cuid())
   number      Int         @unique

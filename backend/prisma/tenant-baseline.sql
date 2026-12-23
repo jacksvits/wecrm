@@ -2316,6 +2316,16 @@ CREATE TABLE public.tapo_plugin_settings (
     extra_cameras text DEFAULT '[]'::text NOT NULL
 );
 
+--
+-- Name: computer_plugin_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.computer_plugin_settings (
+    id integer DEFAULT 1 NOT NULL,
+    is_active boolean DEFAULT false NOT NULL,
+    updated_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 
 --
 -- Name: task_assignees; Type: TABLE; Schema: public; Owner: -
@@ -3971,6 +3981,13 @@ ALTER TABLE ONLY public.stock_movements
 
 ALTER TABLE ONLY public.tapo_plugin_settings
     ADD CONSTRAINT tapo_plugin_settings_pkey PRIMARY KEY (id);
+
+--
+-- Name: computer_plugin_settings computer_plugin_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.computer_plugin_settings
+    ADD CONSTRAINT computer_plugin_settings_pkey PRIMARY KEY (id);
 
 
 --
@@ -7124,3 +7141,4 @@ INSERT INTO public._prisma_migrations VALUES ('0729d11f-9cba-4ef5-a205-a160b6516
 INSERT INTO public._prisma_migrations VALUES ('eabe7bf5-5dad-4fd5-830c-5b5ba6b9e4b0', '3595bb6a3f297179012b8d7cb3aa2f18e076bdff2a6bc02ac1e4441a14d03d14', '2026-12-23T01:45:00.000000+03:00', '20261223014500_access_direction_show_tab', NULL, NULL, '2026-12-23T01:45:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('7f4e2a1f-46e1-45ed-8fb6-4845d65a98c4', 'e405c2f363672e1de54d2180cd3bcc5cf0f0b9a8949d7119ed723fb2faf73aa4', '2026-12-23T02:05:00.000000+03:00', '20261223020000_contact_data_groups', NULL, NULL, '2026-12-23T02:05:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('ef94c2fd-8d33-4ce0-ae9d-1445ce3323f9', 'fb2b0a774517a190f421702cbe183e4d9008cd2dcef3295f3d53de6e8213a7a6', '2026-12-23T02:15:00.000000+03:00', '20261223021000_contact_group_show_in_contact', NULL, NULL, '2026-12-23T02:15:00.000000+03:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('8b2f03b6-a320-4fe5-bc96-3179f456f468', '846ce8f4c0046c31c644565d4dd99ba382542c68f9947a560d51c4cebfd191b7', '2026-12-23T19:58:00.000000+03:00', '20261223120000_computer_plugin_settings', NULL, NULL, '2026-12-23T19:58:00.000000+03:00', 1);

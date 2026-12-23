@@ -25,6 +25,7 @@ export const CRM_PLUGINS: { key: string; label: string }[] = [
   { key: 'hikvision', label: 'Камеры Hik-Connect' },
   { key: 'cdek', label: 'CDEK' },
   { key: 'tapo', label: 'Камеры Tapo' },
+  { key: 'computer', label: 'Учёт компьютеров' },
   { key: 'rss', label: 'Парсинг RSS' },
   { key: 'yandexMetrika', label: 'Яндекс.Метрика' },
   { key: 'avito', label: 'Авито' },

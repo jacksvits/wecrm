@@ -212,6 +212,14 @@ export function TaskDiscussionContact({
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState("");
   const [activeSection, setActiveSection] = useState<string>("tasks");
+  // Плагин «Учёт компьютеров»: включает пилюлю «Устройства»
+  const [computerPluginActive, setComputerPluginActive] = useState(false);
+  useEffect(() => {
+    fetch('/api/computer-plugin/status', { headers: { ...(localStorage.getItem('token') ? { 'X-Auth-Token': localStorage.getItem('token')! } : {}) } })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setComputerPluginActive(d.isActive === true) })
+      .catch(() => {});
+  }, []);
   // Вкладки направлений доступов: show_tab у записи + «Отображать в контакте» у группы
   const [groupTabs, setGroupTabs] = useState<{ id: string; key: string; label: string }[]>([]);
   const [allDirs, setAllDirs] = useState<any[]>([]);
@@ -759,7 +767,7 @@ export function TaskDiscussionContact({
         className="no-scrollbar"
       >
         {(Object.keys(SECTION_TITLES) as SectionKey[])
-          .filter((key) => key !== "accesses" || (canReadAccesses && accessGroupVisible))
+          .filter((key) => (key !== "accesses" || (canReadAccesses && accessGroupVisible)) && (key !== "devices" || computerPluginActive))
           .map((key) => (
           <button
             key={key}
