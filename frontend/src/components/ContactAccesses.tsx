@@ -354,7 +354,7 @@ export function ContactAccesses({ contactId, canEdit, canDelete, directionFilter
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {canEdit && editingId === null && (
-        <button onClick={openNew} style={{ padding: '10px 16px', borderRadius: 12, border: '1px dashed var(--border-color)', background: 'transparent', cursor: 'pointer', fontSize: 14, color: '#1565c0', alignSelf: 'flex-start' }}>+ Добавить доступ</button>
+        <button onClick={openNew} style={{ padding: '10px 16px', borderRadius: 12, border: '1px dashed var(--border-color)', background: 'transparent', cursor: 'pointer', fontSize: 14, color: '#1565c0', alignSelf: 'flex-start' }}>+ Добавить</button>
       )}
 
       {editingId !== null && (
