@@ -6837,59 +6837,16 @@ ALTER TABLE ONLY public.contact_access_directions
 -- Data for Name: contact_access_directions; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.contact_access_directions VALUES ('cad_seed_videoregistrator', 'videoregistrator', 'Видеорегистратор', '#e3f2fd', '#1565c0', 0, true, now(), now());
-INSERT INTO public.contact_access_directions VALUES ('cad_seed_cloud', 'cloud', 'Облачное хранилище', '#e8f5e9', '#2e7d32', 1, true, now(), now());
-INSERT INTO public.contact_access_directions VALUES ('cad_seed_remote', 'remote', 'Удалённое управление', '#f3e5f5', '#7b1fa2', 2, true, now(), now());
-INSERT INTO public.contact_access_directions VALUES ('cad_seed_site_admin', 'site_admin', 'Админка сайта', '#fff3e0', '#e65100', 3, true, now(), now());
-INSERT INTO public.contact_access_directions VALUES ('cad_seed_server', 'server', 'Сервер', '#eceff1', '#455a64', 4, true, now(), now());
-INSERT INTO public.contact_access_directions VALUES ('cad_seed_account', 'account', 'Учётная запись', '#e0f7fa', '#00838f', 5, true, now(), now());
-INSERT INTO public.contact_access_directions VALUES ('cad_seed_router', 'router', 'Роутер', '#fffde7', '#f9a825', 6, true, now(), now());
 
 --
 -- Data for Name: access_direction_fields; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_description', 'cad_seed_videoregistrator', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_comment', 'cad_seed_videoregistrator', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_url', 'cad_seed_videoregistrator', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_login', 'cad_seed_videoregistrator', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_videoregistrator_password', 'cad_seed_videoregistrator', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_description', 'cad_seed_cloud', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_comment', 'cad_seed_cloud', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_url', 'cad_seed_cloud', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_login', 'cad_seed_cloud', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_cloud_password', 'cad_seed_cloud', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_description', 'cad_seed_remote', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_comment', 'cad_seed_remote', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_url', 'cad_seed_remote', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_login', 'cad_seed_remote', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_remote_password', 'cad_seed_remote', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_description', 'cad_seed_site_admin', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_comment', 'cad_seed_site_admin', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_url', 'cad_seed_site_admin', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_login', 'cad_seed_site_admin', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_site_admin_password', 'cad_seed_site_admin', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_description', 'cad_seed_server', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_comment', 'cad_seed_server', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_url', 'cad_seed_server', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_login', 'cad_seed_server', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_server_password', 'cad_seed_server', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_description', 'cad_seed_account', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_comment', 'cad_seed_account', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_url', 'cad_seed_account', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_login', 'cad_seed_account', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_account_password', 'cad_seed_account', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_description', 'cad_seed_router', 'description', 'Описание', 'richtext', '[]', false, '', 0, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_comment', 'cad_seed_router', 'comment', 'Комментарий', 'richtext', '[]', false, '', 1, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_url', 'cad_seed_router', 'url', 'Ссылка', 'url', '[]', false, 'https://', 2, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_login', 'cad_seed_router', 'login', 'Логин', 'text', '[]', false, '', 3, true, now(), now());
-INSERT INTO public.access_direction_fields VALUES ('adf_seed_router_password', 'cad_seed_router', 'password', 'Пароль', 'password', '[]', false, '', 4, true, now(), now());
 
 --
 -- Data for Name: contact_data_groups; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.contact_data_groups VALUES ('cdg_accesses', 'accesses', 'Доступы', 0, true, now(), now());
 
 -- Prisma migration history for consistent tenant provisioning.
 INSERT INTO public._prisma_migrations VALUES ('480627d3-26a1-4bc9-bebb-34fc7a9a08c4', '60b90436a132029259c3c264075eca64dfdc01145f9d83004b683fb28590e7b9', '2026-12-18T23:55:32.908365+08:00', '1796939196000_platform_comments', NULL, NULL, '2026-12-18T23:55:32.908365+08:00', 1);
