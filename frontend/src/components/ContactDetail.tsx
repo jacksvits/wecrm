@@ -43,7 +43,7 @@ export function ContactDetail() {
   // Вкладки направлений доступов (show_tab в справочнике)
   const [accessGroupTabs, setAccessGroupTabs] = useState<{ id: string; key: string; label: string }[]>([]);
   // Видимость вкладки «Доступы» — по опции «Отображать в контакте» группы «Доступы»
-  const [accessGroupVisible, setAccessGroupVisible] = useState(true);
+  const [accessGroups, setAccessGroups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [contactTypes, setContactTypes] = useState<ContactType[]>([]);
   const loadAccessDicts = () => {
@@ -54,8 +54,7 @@ export function ContactDetail() {
         setAccessGroupTabs(groups
           .filter((g: any) => g.isActive && g.showInContact && g.id !== 'cdg_accesses')
           .map((g: any) => ({ id: g.id, key: g.key, label: g.label })));
-        const defGroup = groups.find((g: any) => g.key === "accesses" || g.id === "cdg_accesses");
-        setAccessGroupVisible(defGroup ? !!defGroup.showInContact : true);
+        setAccessGroups(groups);
       })
       .catch(() => {});
   };
@@ -169,6 +168,10 @@ export function ContactDetail() {
   if (loading) return <div style={{ padding: 40, textAlign: 'center' }}>Загрузка...</div>;
   if (!contact) return <div style={{ padding: 40, textAlign: 'center' }}>Контакт не найден</div>;
 
+  // Вариант Б: вкладка «Доступы» — только при включённой группе; без группы показываем,
+  // только если в контакте есть записи доступов (чтобы данные не стали недоступны)
+  const defAccessGroup = accessGroups.find((g: any) => g.key === "accesses" || g.id === "cdg_accesses");
+  const accessGroupVisible = defAccessGroup ? !!defAccessGroup.showInContact : ((contact._count?.accesses ?? 0) > 0);
   const tc = getTypeColor(contact.type);
   const kc = kindColors[contact.kind] || kindColors.contact;
 
@@ -442,7 +445,7 @@ export function ContactDetail() {
         </div>
       )}
 
-      {activeTab === 'accesses' && (
+      {activeTab === 'accesses' && accessGroupVisible && (
         <ContactAccesses contactId={contact.id} canEdit={canEditAccesses} canDelete={canDeleteAccesses} />
       )}
 

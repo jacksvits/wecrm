@@ -216,7 +216,7 @@ export function TaskDiscussionContact({
   const [groupTabs, setGroupTabs] = useState<{ id: string; key: string; label: string }[]>([]);
   const [allDirs, setAllDirs] = useState<any[]>([]);
   // Видимость пилюли «Доступы» — по опции «Отображать в контакте» группы «Доступы»
-  const [accessGroupVisible, setAccessGroupVisible] = useState(true);
+  const [accessGroups, setAccessGroups] = useState<any[]>([]);
   // Данные вкладок подгружаются лениво (при первом открытии вкладки)
   const [devices, setDevices] = useState<ClientDevice[] | null>(null);
   const [accesses, setAccesses] = useState<ContactAccess[] | null>(null);
@@ -242,8 +242,7 @@ export function TaskDiscussionContact({
         setGroupTabs(groups
           .filter((g: any) => g.isActive && g.showInContact && g.id !== 'cdg_accesses')
           .map((g: any) => ({ id: g.id, key: g.key, label: g.label })));
-        const defGroup = groups.find((g: any) => g.key === "accesses" || g.id === "cdg_accesses");
-        setAccessGroupVisible(defGroup ? !!defGroup.showInContact : true);
+        setAccessGroups(groups);
       })
       .catch(() => {});
   };
@@ -537,6 +536,11 @@ export function TaskDiscussionContact({
     orders: orders !== null ? String(orders.length) : "",
     reserves: reserves !== null ? String(reserves.length) : "",
   };
+  // Вариант Б: пилюля «Доступы» — только при включённой группе; без группы показываем,
+  // только если есть записи доступов (чтобы данные не стали недоступны)
+  const defAccessGroup = accessGroups.find((g: any) => g.key === "accesses" || g.id === "cdg_accesses");
+  const hasAccessRecords = accesses !== null ? accesses.length > 0 : ((contact as any)._count?.accesses ?? 0) > 0;
+  const accessGroupVisible = defAccessGroup ? !!defAccessGroup.showInContact : hasAccessRecords;
   for (const g of groupTabs) {
     const gdirKeys = allDirs.filter((d) => d.groupId === g.id).map((d) => d.key);
     sectionCounts[`group:${g.key}`] = accesses !== null ? String(accesses.filter((a) => gdirKeys.includes(a.direction)).length) : "";
@@ -885,7 +889,7 @@ export function TaskDiscussionContact({
             ))
           ))}
 
-        {activeSection === "accesses" && canEditAccesses && !addingAccess && (
+        {activeSection === "accesses" && accessGroupVisible && canEditAccesses && !addingAccess && (
           <button
             onClick={() => {
               setAccessError("");
@@ -903,7 +907,7 @@ export function TaskDiscussionContact({
           </button>
         )}
 
-        {activeSection === "accesses" && addingAccess && (
+        {activeSection === "accesses" && accessGroupVisible && addingAccess && (
           <div
             style={{
               display: "flex",
@@ -987,7 +991,7 @@ export function TaskDiscussionContact({
           </div>
         )}
 
-        {activeSection === "accesses" &&
+        {activeSection === "accesses" && accessGroupVisible &&
           (accesses === null ? (
             <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Загрузка...</div>
           ) : accesses.length === 0 && !addingAccess ? (
