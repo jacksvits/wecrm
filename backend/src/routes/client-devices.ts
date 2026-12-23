@@ -33,7 +33,7 @@ router.get('/', async (req: AuthRequest, res) => {
       if (!isManagerOrAdmin(req)) return res.status(403).json({ error: 'Недостаточно прав' });
       const devices = await (prisma as any).clientDevice.findMany({
         orderBy: { lastSeenAt: 'desc' },
-        include: { contact: { select: { id: true, name: true, avatar: true } } },
+        include: { contact: { select: { id: true, name: true, avatarUrl: true } } },
       });
       return res.json(devices.map(withOnline));
     }
@@ -55,7 +55,7 @@ router.get('/', async (req: AuthRequest, res) => {
     const devices = await (prisma as any).clientDevice.findMany({
       where: { contactId: { in: contactIds } },
       orderBy: { hostname: 'asc' },
-      include: { contact: { select: { id: true, name: true, avatar: true } } },
+      include: { contact: { select: { id: true, name: true, avatarUrl: true } } },
     });
     res.json(devices.map(withOnline));
   } catch (e: any) {

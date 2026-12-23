@@ -826,10 +826,10 @@ export function Director() {
                     <div
                       onClick={() => d.contact?.id && navigate(`/contacts/${d.contact.id}`)}
                       title={d.contact?.id ? "Открыть контакт владельца" : undefined}
-                      style={{ width: 32, height: 32, borderRadius: "50%", background: d.contact?.avatar ? "transparent" : "var(--bg-hover)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 600, color: "var(--text-muted)", overflow: "hidden", cursor: d.contact?.id ? "pointer" : "default", flexShrink: 0 }}
+                      style={{ width: 32, height: 32, borderRadius: "50%", background: d.contact?.avatarUrl ? "transparent" : "var(--bg-hover)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 600, color: "var(--text-muted)", overflow: "hidden", cursor: d.contact?.id ? "pointer" : "default", flexShrink: 0 }}
                     >
-                      {d.contact?.avatar
-                        ? <img src={d.contact.avatar} alt={d.contact?.name || ""} style={{ width: 32, height: 32, borderRadius: "50%", objectFit: "cover" }} />
+                      {d.contact?.avatarUrl
+                        ? <img src={d.contact.avatarUrl} alt={d.contact?.name || ""} style={{ width: 32, height: 32, borderRadius: "50%", objectFit: "cover" }} />
                         : d.contact?.name
                           ? d.contact.name.charAt(0).toUpperCase()
                           : <i className="fa-solid fa-desktop" />}
