@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ContactTypeManager } from "./ContactTypeManager";
 import { ContactCustomFieldsManager } from "./ContactCustomFieldsManager";
 import { ContactDataGroups, DeviceTypeManager } from "./AdditionalDataManagers";
@@ -7,6 +7,14 @@ type SubTab = "types" | "customFields" | "additionalData";
 
 export function ContactSettings() {
   const [subTab, setSubTab] = useState<SubTab>("types");
+  // Плагин «Учёт компьютеров»: секция «Виды устройств» — только при активном плагине
+  const [computerPluginActive, setComputerPluginActive] = useState(false);
+  useEffect(() => {
+    fetch("/api/computer-plugin/status", { headers: { ...(localStorage.getItem("token") ? { "X-Auth-Token": localStorage.getItem("token")! } : {}) } })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d) setComputerPluginActive(d.isActive === true) })
+      .catch(() => {});
+  }, []);
 
   const subTabStyle = (active: boolean): React.CSSProperties => ({
     padding: "6px 14px",
@@ -36,7 +44,7 @@ export function ContactSettings() {
       {subTab === "additionalData" && (
         <div>
           <ContactDataGroups />
-          <DeviceTypeManager />
+          {computerPluginActive && <DeviceTypeManager />}
         </div>
       )}
     </div>
