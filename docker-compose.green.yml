@@ -79,9 +79,6 @@ services:
     image: wecrm-frontend:green
     ports:
     - 127.0.0.1:3002:80
-    # Порт 3000 жёстко прописан в nginx welans.ru (welans-extra) — blue и green
-    # никогда не активны одновременно, конфликта портов не будет
-    - 127.0.0.1:3000:80
     ulimits:
       nofile:
         soft: 65536
