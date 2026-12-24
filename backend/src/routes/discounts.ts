@@ -1,0 +1,94 @@
+import { Router } from 'express';
+import { prisma } from '../lib/prisma.js';
+import { authMiddleware } from '../middleware/auth.js';
+
+const router = Router();
+router.use(authMiddleware);
+
+const KINDS = ['products', 'category', 'promocode', 'order_sum'];
+const VALUE_TYPES = ['percent', 'fixed'];
+
+function parseBody(b: any) {
+  const kind = KINDS.includes(b?.kind) ? b.kind : 'products';
+  const valueType = VALUE_TYPES.includes(b?.valueType) ? b.valueType : 'percent';
+  const title = String(b?.title || '').trim();
+  if (!title) throw new Error('Укажите название акции');
+  const value = Number(b?.value ?? 0);
+  if (!Number.isFinite(value) || value < 0) throw new Error('Скидка должна быть числом от 0');
+  if (valueType === 'percent' && value > 100) throw new Error('Процент скидки не может быть больше 100');
+  if (kind === 'promocode' && !String(b?.promoCode || '').trim()) throw new Error('Укажите промокод');
+  const numOrNull = (v: any) => (v === '' || v === null || v === undefined || isNaN(Number(v)) ? null : Number(v));
+  const cashbackPercent = Number(b?.cashbackPercent ?? 0);
+  if (!Number.isFinite(cashbackPercent) || cashbackPercent < 0 || cashbackPercent > 100) throw new Error('Кэшбэк — от 0 до 100%');
+  const limitUses = numOrNull(b?.limitUses);
+  const minOrderSum = numOrNull(b?.minOrderSum);
+  const dateOrNull = (v: any) => (v ? new Date(v) : null);
+  return {
+    title, kind, valueType, value,
+    promoCode: kind === 'promocode' ? String(b.promoCode).trim() : (b?.promoCode ? String(b.promoCode).trim() : null),
+    productIds: Array.isArray(b?.productIds) ? b.productIds.map(String) : [],
+    categoryId: kind === 'category' ? (b?.categoryId || null) : (b?.categoryId || null),
+    minOrderSum: kind === 'order_sum' ? minOrderSum : minOrderSum,
+    limitUses: limitUses != null && limitUses > 0 ? Math.floor(limitUses) : null,
+    cashbackPercent,
+    startAt: dateOrNull(b?.startAt), endAt: dateOrNull(b?.endAt),
+    isActive: b?.isActive !== undefined ? !!b.isActive : true,
+    description: b?.description || null,
+    sortOrder: Number(b?.sortOrder || 0) || 0,
+  };
+}
+
+router.get('/', async (_req, res) => {
+  try {
+    const list = await prisma.discountCampaign.findMany({ orderBy: [{ isActive: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }] });
+    res.json(list);
+  } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+// Поиск товаров для выбора в кампании
+router.get('/products', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const list = await prisma.product.findMany({
+      where: { onVitrine: true, isActive: true, ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { sku: { contains: q, mode: 'insensitive' } }] } : {}) },
+      select: { id: true, name: true, sku: true },
+      orderBy: { name: 'asc' }, take: 50,
+    });
+    res.json(list);
+  } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+router.get('/categories', async (_req, res) => {
+  try {
+    const list = await prisma.productCategory.findMany({ select: { id: true, name: true, parentId: true }, orderBy: { name: 'asc' } });
+    res.json(list);
+  } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+router.post('/', async (req: any, res) => {
+  if (!['admin', 'manager'].includes(req.user?.role) && !req.user?.stockAccess) return res.status(403).json({ error: 'Недостаточно прав' });
+  try {
+    const data = parseBody(req.body || {});
+    const c = await prisma.discountCampaign.create({ data });
+    res.json(c);
+  } catch (e: any) { res.status(400).json({ error: e.message }); }
+});
+
+router.patch('/:id', async (req: any, res) => {
+  if (!['admin', 'manager'].includes(req.user?.role) && !req.user?.stockAccess) return res.status(403).json({ error: 'Недостаточно прав' });
+  try {
+    const data = parseBody(req.body || {});
+    const c = await prisma.discountCampaign.update({ where: { id: req.params.id }, data });
+    res.json(c);
+  } catch (e: any) { res.status(400).json({ error: e.message }); }
+});
+
+router.delete('/:id', async (req: any, res) => {
+  if (!['admin', 'manager'].includes(req.user?.role) && !req.user?.stockAccess) return res.status(403).json({ error: 'Недостаточно прав' });
+  try {
+    await prisma.discountCampaign.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (e: any) { res.status(400).json({ error: e.message }); }
+});
+
+export default router;

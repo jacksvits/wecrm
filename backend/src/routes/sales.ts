@@ -132,6 +132,22 @@ router.patch('/:id', async (req: any, res) => {
           });
         }
       }
+      // Возврат баллов по отмене заказа витрины: списанные возвращаем, кэшбэк забираем (без минуса на кошельке)
+      try {
+        const sp = Number((sale as any).pointsSpent || 0);
+        const pe = Number((sale as any).pointsEarned || 0);
+        if (status === 'cancelled' && (sp > 0 || pe > 0)) {
+          const w = await (tx as any).contactWallet.findUnique({ where: { contactId: sale.contactId } });
+          if (w) {
+            let delta = sp - pe;
+            if (w.balance + delta < 0) delta = -w.balance;
+            if (delta !== 0) {
+              await (tx as any).contactWallet.update({ where: { contactId: sale.contactId }, data: { balance: w.balance + delta } });
+              await (tx as any).walletTransaction.create({ data: { contactId: sale.contactId, amount: delta, reason: 'refund', saleId: sale.id, comment: 'Возврат баллов по отмене заказа' } });
+            }
+          }
+        }
+      } catch { /* таблицы кошелька могут отсутствовать до миграции */ }
       return tx.sale.update({
         where: { id: sale.id },
         data: { status },

@@ -1,3 +1,4 @@
+import VitrineDiscountsPanel from './VitrineDiscountsPanel';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type DragEvent as ReactDragEvent } from 'react';
 import ReactQuill from './LazyQuill' ;
 import { format } from 'date-fns';
@@ -27,6 +28,7 @@ const quillFormats = ['bold', 'italic', 'underline', 'strike', 'list', 'bullet',
 
 const TABS = [
   { key: 'vitrine', label: 'Витрина' },
+  { key: 'discounts', label: 'Скидки и акции' },
   { key: 'sales', label: 'Заказы' },
   { key: 'reserves', label: 'Резервы' },
   { key: 'subscriptions', label: 'Подписки' },
@@ -129,7 +131,7 @@ export function Products() {
   const isGuest = (user as any)?.isGuest === true;
   const visibleTabs = TABS.filter((t) => {
     if (isGuest) return t.key === 'vitrine';
-    if (t.key === 'stockgroup') return isPrivileged;
+    if (t.key === 'stockgroup' || t.key === 'discounts') return isPrivileged;
     return true;
   });
   const [products, setProducts] = useState<Product[]>([]);
@@ -1010,6 +1012,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       </div>
 
       {/* Верхний уровень «Складского учёта»: контуры + инвентаризация + статистика + OZON */}
+      {tab === 'discounts' && <VitrineDiscountsPanel />}
       {tab === 'stockgroup' && (
         <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-color)', marginBottom: 8, flexWrap: 'wrap' }}>
           {STOCK_DIVISION_TABS.map(st => {

@@ -2577,6 +2577,10 @@ model Sale {
   userId        String?
   comment       String?
   total         Decimal   @default(0)
+  discountSum  Float     @default(0) @map("discount_sum")
+  pointsSpent  Float     @default(0) @map("points_spent")
+  pointsEarned Float     @default(0) @map("points_earned")
+  promoCode    String?   @map("promo_code")
   status        String    @default("new")
   paymentMethod String?
   paymentId     String?
@@ -3336,4 +3340,53 @@ model WordpressOrder {
   @@index([contactId])
   @@index([dealId])
   @@map("wordpress_orders")
+}
+
+
+model DiscountCampaign {
+  id              String    @id @default(cuid())
+  title           String
+  kind            String    @default("products") // products | category | promocode | order_sum
+  valueType       String    @default("percent") @map("value_type") // percent | fixed
+  value           Float     @default(0)
+  promoCode       String?   @map("promo_code")
+  productIds      String[]  @default([]) @map("product_ids")
+  categoryId      String?   @map("category_id")
+  minOrderSum     Float?    @map("min_order_sum")
+  limitUses       Int?      @map("limit_uses")
+  usedCount       Int       @default(0) @map("used_count")
+  cashbackPercent Float     @default(0) @map("cashback_percent")
+  startAt         DateTime? @map("start_at")
+  endAt           DateTime? @map("end_at")
+  isActive        Boolean   @default(true) @map("is_active")
+  description     String?
+  sortOrder       Int       @default(0) @map("sort_order")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@map("discount_campaigns")
+}
+
+model ContactWallet {
+  id        String   @id @default(cuid())
+  contactId String   @unique @map("contact_id")
+  balance   Float    @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("contact_wallets")
+}
+
+model WalletTransaction {
+  id         String   @id @default(cuid())
+  contactId  String   @map("contact_id")
+  amount     Float
+  reason     String // cashback | spend | bonus | adjust | refund
+  campaignId String?  @map("campaign_id")
+  saleId     String?  @map("sale_id")
+  comment    String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([contactId])
+  @@map("wallet_transactions")
 }

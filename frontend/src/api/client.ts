@@ -23,6 +23,23 @@ export type MenuLinkItem = { key: string; title: string; url: string; isActive: 
 type AdBlockInput = Omit<Partial<AdBlock>, 'images'> & { images?: string[] };
 
 export const api = {
+  discounts: {
+    list: () => fetchApi('/api/discounts'),
+    create: (data: any) => fetchApi('/api/discounts', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: string, data: any) => fetchApi(`/api/discounts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    remove: (id: string) => fetchApi(`/api/discounts/${id}`, { method: 'DELETE' }),
+    products: (q = '') => fetchApi(`/api/discounts/products?q=${encodeURIComponent(q)}`),
+    categories: () => fetchApi('/api/discounts/categories'),
+  },
+  wallet: {
+    get: (contactId: string) => fetchApi(`/api/wallet/${contactId}`),
+    adjust: (contactId: string, data: { amount: number; comment?: string }) => fetchApi(`/api/wallet/${contactId}/adjust`, { method: 'POST', body: JSON.stringify(data) }),
+  },
+  vitrinePromo: {
+    campaigns: (): Promise<any[]> => fetch(`${API_URL}/api/vitrine-promo/campaigns`).then(r => r.ok ? r.json() : []),
+    cartCalc: (data: any): Promise<any> => fetch(`${API_URL}/api/vitrine-promo/cart-calc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(r => r.json()),
+    checkout: (data: any): Promise<any> => fetch(`${API_URL}/api/vitrine-promo/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Ошибка оформления заказа'); return j; }),
+  },
   labels: {
     templates: (): Promise<LabelTemplate[]> => fetchApi('/api/label-templates'),
     createTemplate: (data: Partial<LabelTemplate>): Promise<LabelTemplate> => fetchApi('/api/label-templates', { method: 'POST', body: JSON.stringify(data) }),

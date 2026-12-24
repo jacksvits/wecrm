@@ -1,3 +1,4 @@
+import ContactWalletSection from './ContactWalletSection';
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -217,13 +218,14 @@ export function ContactDetail() {
       </div>
 
       <div style={{ display: 'flex', gap: 4, marginBottom: 16, borderBottom: '1px solid var(--border-color)' }}>
-        {[{ key: 'info' as const, label: 'Основная информация' }, ...(computerPluginActive ? [{ key: 'devices' as const, label: `Устройства (${(contact as any).devicesTotal ?? contact._count?.devices ?? 0})` }] : []), { key: 'tasks' as const, label: `Задачи (${contact._count?.tasks || 0})` }, { key: 'deals' as const, label: `Сделки (${contact._count?.deals || 0})` }, { key: 'projects' as const, label: `Проекты (${contact.projects?.length || 0})` }, { key: 'accesses' as const, label: `Доступы (${contact._count?.accesses || 0})` },
+        {[{ key: 'info' as const, label: 'Основная информация' }, ...(computerPluginActive ? [{ key: 'devices' as const, label: `Устройства (${(contact as any).devicesTotal ?? contact._count?.devices ?? 0})` }] : []), { key: 'tasks' as const, label: `Задачи (${contact._count?.tasks || 0})` }, { key: 'deals' as const, label: `Сделки (${contact._count?.deals || 0})` }, { key: 'projects' as const, label: `Проекты (${contact.projects?.length || 0})` }, { key: 'wallet' as const, label: 'Баллы' }, { key: 'accesses' as const, label: `Доступы (${contact._count?.accesses || 0})` },
         ...accessGroupTabs.map(g => ({ key: `accessgroup:${g.key}` as const, label: g.label })),
       ].filter(tab => tab.key !== 'accesses' || (canReadAccesses && accessGroupVisible)).map((tab) => (
           <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ padding: '10px 20px', border: 'none', borderBottom: activeTab === tab.key ? '2px solid #1565c0' : '2px solid transparent', background: 'transparent', color: activeTab === tab.key ? '#1565c0' : 'var(--text-muted)', fontWeight: activeTab === tab.key ? 600 : 400, cursor: 'pointer', fontSize: 14, transition: 'all 0.15s' }}>{tab.label}</button>
         ))}
       </div>
 
+      {activeTab === 'wallet' && <ContactWalletSection contactId={contact.id} />}
       {activeTab === 'info' && (
         <div style={{ display: 'grid', gap: 12, maxWidth: 600 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 8, padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>

@@ -29,6 +29,16 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     try { return localStorage.getItem('wecrm_vitrine_view') === 'list' ? 'list' : 'cards'; } catch { return 'cards'; }
   });
   const [inStockOnly, setInStockOnly] = useState(true);
+  // Скидки и акции на витрине: активные кампании, фильтр «Со скидкой», расчёт корзины и кошелёк баллов
+  const [campaigns, setCampaigns] = useState<any[]>([]);
+  const [onlyDiscount, setOnlyDiscount] = useState(false);
+  const [promoInput, setPromoInput] = useState('');
+  const [promoApplied, setPromoApplied] = useState('');
+  const [cartCalc, setCartCalc] = useState<any>(null);
+  const [buyerPhone, setBuyerPhone] = useState('');
+  const [buyerEmail, setBuyerEmail] = useState('');
+  const [buyerName, setBuyerName] = useState('');
+  const [useAllPoints, setUseAllPoints] = useState(false);
   // Изображение товара по умолчанию из настроек дизайна (у товаров без фото)
   const defaultProductImage = useBrandProductDefaultImage();
   // Стиль карточек из настроек дизайна: gloss (глянец) | flat (классика) | neomorph
@@ -438,6 +448,32 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   }, []);
 
   const origin = window.location.origin;
+  const categorySubtreeIds = (rootId: string): Set<string> => {
+    const out = new Set<string>([rootId]);
+    const stack = [rootId];
+    while (stack.length) {
+      const cur = stack.pop()!;
+      categories.forEach((c: any) => { if (c.parentId === cur && !out.has(c.id)) { out.add(c.id); stack.push(c.id); } });
+    }
+    return out;
+  };
+  const discountInfoFor = (prod: any, basePrice: number): { percent: number; finalPrice: number } | null => {
+    if (!basePrice || basePrice <= 0 || !campaigns.length) return null;
+    let bestAmount = 0;
+    for (const c of campaigns) {
+      if (c.kind === 'products') {
+        if (!(c.productIds || []).includes(prod.id)) continue;
+      } else if (c.kind === 'category') {
+        if (!c.categoryId || !categorySubtreeIds(c.categoryId).has(prod.categoryId)) continue;
+      } else continue;
+      const amt = c.valueType === 'percent' ? basePrice * Math.min(Number(c.value) || 0, 100) / 100 : Math.min(basePrice, Number(c.value) || 0);
+      if (amt > bestAmount) bestAmount = amt;
+    }
+    if (bestAmount <= 0) return null;
+    const finalPrice = Math.max(0, Math.round((basePrice - bestAmount) * 100) / 100);
+    const percent = Math.max(1, Math.round(((basePrice - finalPrice) / basePrice) * 100));
+    return { percent, finalPrice };
+  };
 
   const cards = useMemo<VitrineCard[]>(() => products.map((p) => {
     // Нулевая цена = не выводить: сначала показываем самую минимальную цену
@@ -458,8 +494,10 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
       ? pVariants.reduce((s, v) => s + (Number(v.stockTotal) || 0), 0)
       : (p.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
     // Товар без фото показываем с изображением по умолчанию из настроек дизайна
-    return { product: p, price, inStock, image: ((p.images || [])[0] || (defaultProductImage ? { url: defaultProductImage } : undefined)) as any };
-  }), [products, defaultProductImage]);
+    const di = discountInfoFor(p as any, Number(price?.price || 0));
+    const priced: any = di ? { ...(price || {}), price: di.finalPrice, oldPrice: price?.price, discountPercent: di.percent } : price;
+    return { product: p, price: priced, inStock, image: ((p.images || [])[0] || (defaultProductImage ? { url: defaultProductImage } : undefined)) as any };
+  }), [products, defaultProductImage, campaigns, categories]);
 
   const freeQty = (p: Product) =>
     (p.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
@@ -509,6 +547,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     }
     // Услуги не зависят от остатков — фильтр «В наличии» их не скрывает
     if (inStockOnly) list = list.filter((c) => c.inStock || c.product.kind === 'service');
+    if (onlyDiscount) list = list.filter((c: any) => Number(c.price?.discountPercent || 0) > 0);
     const s = effectiveSearch.trim().toLowerCase();
     if (s) {
       list = list.filter((c) =>
@@ -519,7 +558,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cards, activeCategoryId, inStockOnly, categories, effectiveSearch]);
+  }, [cards, activeCategoryId, inStockOnly, categories, effectiveSearch, onlyDiscount]);
 
   // Теги, указанные в показанных карточках (алфавит) — источник фильтра на витрине
   const availableTags = useMemo(() => {
@@ -705,36 +744,57 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     paymentMethod === 'invoice' ? (cashlessPriceOf(it.productId) ?? it.price) : it.price;
 
   const cartTotal = cart.reduce((s, i) => s + effPrice(i) * i.quantity, 0);
+  const cartLinePrice = (it: any) => {
+    const l = cartCalc?.lines?.find((x: any) => x.productId === it.productId);
+    return l ? Number(l.unitPrice) : effPrice(it);
+  };
+  useEffect(() => {
+    api.vitrinePromo.campaigns().then(list => setCampaigns(Array.isArray(list) ? list : [])).catch(() => {});
+  }, []);
+  useEffect(() => { if (user?.email) setBuyerEmail(prev => prev || user.email); }, [user?.email]);
+  useEffect(() => {
+    if (!cartOpen || !cart.length) { setCartCalc(null); return; }
+    const t = setTimeout(() => {
+      api.vitrinePromo.cartCalc({
+        items: cart.map(i => ({ productId: i.productId, quantity: i.quantity })),
+        promoCode: promoApplied || undefined,
+        phone: buyerPhone.trim() || undefined,
+        email: buyerEmail.trim() || undefined,
+      }).then(r => { if (r && !r.error) setCartCalc(r); }).catch(() => {});
+    }, 350);
+    return () => clearTimeout(t);
+  }, [cartOpen, cart, promoApplied, buyerPhone, buyerEmail]);
 
   const checkout = async () => {
-    // Оформление и оплата заказа — только для авторизованных пользователей
-    if (!user) {
-      alert('Для оформления заказа необходимо войти в аккаунт. Нажмите «Войти» в шапке страницы.');
-      return;
-    }
     if (!cart.length) { setSaleError('Корзина пуста'); return; }
+    if (!buyerPhone.trim() && !buyerEmail.trim()) { setSaleError('Укажите телефон или email — по ним привязывается кошелёк баллов'); return; }
     setSavingSale(true); setSaleError('');
     try {
       const deliveryNote = receiveMode === 'delivery' && deliveryAddress.trim() ? `Доставка: ${deliveryAddress.trim()}` : '';
-      const s: any = await api.sales.create({
-        // контрагент не передаём — backend подставит личный контакт автора (ФИО пользователя)
+      const usePoints = useAllPoints && cartCalc ? Number(cartCalc.maxSpendPoints || 0) : 0;
+      const s: any = await api.vitrinePromo.checkout({
+        name: (buyerName || user?.name || '').trim() || undefined,
+        phone: buyerPhone.trim() || undefined,
+        email: buyerEmail.trim() || undefined,
         comment: [deliveryNote, saleComment].filter(Boolean).join('\n') || undefined,
-        // Самовывоз — резерв/списание с выбранного склада; доставка — со склада по умолчанию
         warehouseId: receiveMode === 'pickup' && effPickupId ? effPickupId : undefined,
-        paymentMethod: paymentMethod === 'tochka' ? 'card' : paymentMethod,
-        items: cart.map(i => ({ productId: i.productId, quantity: i.quantity, price: effPrice(i) })),
+        paymentMethod: user ? (paymentMethod === 'tochka' ? 'card' : paymentMethod) : 'postpone',
+        promoCode: promoApplied || undefined,
+        usePoints,
+        items: cart.map(i => ({ productId: i.productId, quantity: i.quantity })),
       });
-      if (paymentMethod === 'tochka') {
-        // Заказ создан — дальше кнопка онлайн-оплаты (карта/СБП выбор на странице банка)
+      const parts = [`Заказ №${s.number} создан`];
+      if (s.discountSum > 0) parts.push(`скидка ${fmtMoney(s.discountSum)} ₽`);
+      if (s.pointsSpent > 0) parts.push(`списано ${fmtMoney(s.pointsSpent)} балл.`);
+      parts.push(`к оплате ${fmtMoney(s.total)} ₽`);
+      if (s.pointsEarned > 0) parts.push(`начислено ${fmtMoney(s.pointsEarned)} балл.`);
+      if (paymentMethod === 'tochka' && user && !usePoints) {
         setPaySale(s); setPayError('');
-        setSaleOk(`Заказ №${s.number} создан на сумму ${s.total} ₽. Оплатите его ниже.`);
-        setCart([]);
-        setSaleComment('');
+        setSaleOk(parts.join(', ') + '. Оплатите его ниже.');
       } else {
-        setSaleOk(`Заказ №${s.number} создан на сумму ${s.total} ₽`);
-        setCart([]);
-        setSaleComment('');
+        setSaleOk(parts.join(', ') + `. Баланс кошелька: ${fmtMoney(s.walletBalance)} балл.`);
       }
+      setCart([]); setCartCalc(null); setUseAllPoints(false); setPromoApplied(''); setPromoInput(''); setSaleComment('');
     } catch (e: any) {
       setSaleError(e.message || 'Ошибка создания заказа');
     } finally {
@@ -1008,6 +1068,9 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
             <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} />
             В наличии
           </label>
+<label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13, marginLeft: 12 }}>
+  <input type="checkbox" checked={onlyDiscount} onChange={e => setOnlyDiscount(e.target.checked)} /> Со скидкой
+</label>
         </aside>
         </div>
         {!embedded && (
@@ -1024,6 +1087,27 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               <polyline points="5 5 12 11 19 5" />
             </svg>
           </button>
+        )}
+        {campaigns.length > 0 && (
+          <div style={{ width: '100%', marginBottom: 12 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 8 }}>Акции и скидки</div>
+            <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
+              {campaigns.map(c => (
+                <div key={c.id} onClick={() => {
+                  if (c.categoryId) { setActiveCategoryId(c.categoryId); }
+                  else if (c.kind === 'promocode' && c.promoCode) { setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartOpen(true); }
+                  else { setOnlyDiscount(true); }
+                }} style={{ minWidth: 230, maxWidth: 290, flex: '0 0 auto', borderRadius: 12, border: '1px solid var(--border-color)', background: 'linear-gradient(135deg, rgba(239,68,68,0.08), rgba(255,255,255,0.6))', padding: 12, cursor: 'pointer' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <span style={{ background: '#ef4444', color: '#fff', borderRadius: 6, padding: '2px 7px', fontSize: 12, fontWeight: 700 }}>{c.valueType === 'percent' ? `−${c.value}%` : `−${c.value} ₽`}</span>
+                    {c.cashbackPercent > 0 && <span style={{ color: '#16a34a', fontSize: 11, fontWeight: 700 }}>+{c.cashbackPercent}% баллами</span>}
+                  </div>
+                  <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-primary)' }}>{c.title}</div>
+                  {c.endAt && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>до {new Date(c.endAt).toLocaleDateString('ru-RU')}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
         )}
         {!activeCategoryId && !effectiveSearch.trim() ? (
           <PromoMosaic onOpenCategory={(id) => setActiveCategoryId(id)} />
@@ -1159,7 +1243,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   </span>
                   <span className="vitrine-list-name">{p.name}</span>
                   <span className="vitrine-list-price">
-                    {price && Number(price.price) > 0 ? `${price.priceFrom ? 'от ' : ''}${fmtMoney(price.price)} ₽` : 'Договорная'}
+                    {price && Number(price.price) > 0 ? (<span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{(price as any).discountPercent > 0 && <span style={{ background: "#ef4444", color: "#fff", borderRadius: 6, padding: "1px 6px", fontSize: 11, fontWeight: 700 }}>−{(price as any).discountPercent}%</span>}<span>{price.priceFrom ? "от " : ""}{fmtMoney(price.price)} ₽</span>{(price as any).oldPrice && <span style={{ textDecoration: "line-through", fontWeight: 400, fontSize: 12, color: "var(--text-muted)" }}>{fmtMoney((price as any).oldPrice)} ₽</span>}</span>) : "Договорная"}
                   </span>
                   {p.kind === 'service' && p.isSubscription ? (
                     <button type="button" className="vitrine-list-action btn-reserve" style={{ whiteSpace: 'nowrap' }}
@@ -1200,6 +1284,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
           <div key={p.id} className={`vitrine-card vitrine-card--${cardStyle}`} onClick={() => openDetails(p)}
             style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', cursor: 'pointer' }}>
             <div className="vitrine-card-img" style={{ position: 'relative', width: '100%', paddingTop: '100%', background: 'var(--bg-hover)' }}>
+              {((p as any).prices && (() => { const vi = (p as any).prices.filter((x: any) => Number(x.price) > 0); const base = Number(vi.find((x: any) => x.priceType?.forVitrine)?.price ?? vi[0]?.price ?? 0); const d = discountInfoFor(p, base); return d ? <span style={{ position: "absolute", top: 8, left: 8, zIndex: 2, background: "#ef4444", color: "#fff", borderRadius: 8, padding: "3px 8px", fontSize: 12, fontWeight: 700, boxShadow: "0 2px 6px rgba(0,0,0,0.15)" }}>−{d.percent}%</span> : null; })())}
               {image ? (
                 <img src={`${origin}${image.url}`} alt={p.name} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
               ) : (
@@ -1238,7 +1323,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               )}
               <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <div className="vitrine-price" style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {price && Number(price.price) > 0 ? `${price.priceFrom ? 'от ' : ''}${fmtMoney(price.price)} ₽` : 'Договорная'}
+                  {price && Number(price.price) > 0 ? (<span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{(price as any).discountPercent > 0 && <span style={{ background: "#ef4444", color: "#fff", borderRadius: 6, padding: "1px 6px", fontSize: 11, fontWeight: 700 }}>−{(price as any).discountPercent}%</span>}<span>{price.priceFrom ? "от " : ""}{fmtMoney(price.price)} ₽</span>{(price as any).oldPrice && <span style={{ textDecoration: "line-through", fontWeight: 400, fontSize: 12, color: "var(--text-muted)" }}>{fmtMoney((price as any).oldPrice)} ₽</span>}</span>) : "Договорная"}
                 </div>
                 {p.kind !== 'service' && (
                   <div style={{ fontSize: 12, fontWeight: 500, color: inStock > 0 ? '#16a34a' : 'var(--text-muted)' }}>
@@ -1517,7 +1602,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.name}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{fmtMoney(effPrice(i))} ₽ × {fmtQty(i.quantity)} {i.unit} = <b style={{ color: 'var(--text-primary)' }}>{fmtMoney(effPrice(i) * i.quantity)} ₽</b></div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{fmtMoney(cartLinePrice(i))} ₽ × {fmtQty(i.quantity)} {i.unit} = <b style={{ color: 'var(--text-primary)' }}>{fmtMoney(cartLinePrice(i) * i.quantity)} ₽</b></div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
                       <button type="button" onClick={() => setCart(prev => prev.map(x => (x.productId === i.productId ? { ...x, quantity: Math.max(1, x.quantity - 1) } : x)))} style={{ width: 24, height: 24, borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer' }}>−</button>
                       <span style={{ fontSize: 13, minWidth: 24, textAlign: 'center', color: 'var(--text-primary)' }}>{fmtQty(i.quantity)}</span>
@@ -1530,12 +1615,42 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               ))}
             </div>
             <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                <span>Итого</span><span>{fmtMoney(cartTotal)} ₽</span>
-              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Промокод</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input value={promoInput} onChange={e => setPromoInput(e.target.value.toUpperCase())} placeholder="Введите промокод" style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 14, background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+            <button type="button" onClick={() => setPromoApplied(promoInput.trim())} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-hover)', cursor: 'pointer', fontSize: 13 }}>Применить</button>
+          </div>
+          {cartCalc?.promoError && <div style={{ fontSize: 12, color: '#dc2626' }}>{cartCalc.promoError}</div>}
+          {promoApplied && <div style={{ fontSize: 12, color: '#16a34a' }}>Промокод {promoApplied} применён <button type="button" onClick={() => { setPromoApplied(''); setPromoInput(''); }} style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button></div>}
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Бонусы и кэшбэк</span>
+          <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>Баланс кошелька: <b>{fmtMoney(Number(cartCalc?.walletBalance || 0))}</b> балл.</div>
+          {Number(cartCalc?.maxSpendPoints || 0) > 0 ? (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+              <input type="checkbox" checked={useAllPoints} onChange={e => setUseAllPoints(e.target.checked)} />
+              Списать баллы (макс. {fmtMoney(Number(cartCalc.maxSpendPoints))} балл. — до 50% заказа)
+            </label>
+          ) : (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Укажите телефон или email ниже, чтобы использовать свои баллы</div>
+          )}
+          {cartCalc && Number(cartCalc.cashbackPercent) > 0 && <div style={{ fontSize: 12, color: '#16a34a' }}>Кэшбэк {cartCalc.cashbackPercent}% — вернётся баллами на кошелёк</div>}
+        </div>
+        {cartCalc && Number(cartCalc.discountSum) > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-muted)' }}><span>Без скидки / скидка</span><span><s>{fmtMoney(cartCalc.subtotal)} ₽</s> −{fmtMoney(cartCalc.discountSum)} ₽</span></div>
+        )}
+        {cartCalc && useAllPoints && Number(cartCalc.maxSpendPoints) > 0 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#16a34a' }}><span>Оплата баллами</span><span>−{fmtMoney(Number(cartCalc.maxSpendPoints))} ₽</span></div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+          <span>Итого</span><span>{fmtMoney(cartCalc ? Math.max(0, cartCalc.totalBeforePoints - (useAllPoints ? Number(cartCalc.maxSpendPoints || 0) : 0)) : cartTotal)} ₽</span>
+        </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Заказчик</span>
-                <input value={user?.name || ''} readOnly title="Заказ оформляется на вас — ваше ФИО будет указано как контрагент" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-hover)', color: 'var(--text-primary)', fontSize: 14, outline: 'none', boxSizing: 'border-box' }} />
+                <span>Заказчик и контакты для баллов</span>
+            <input value={buyerName || user?.name || ''} onChange={e => setBuyerName(e.target.value)} placeholder="Имя (необязательно)" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box', marginBottom: 6 }} />
+            <input value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)} placeholder="Телефон" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box', marginBottom: 6 }} />
+            <input value={buyerEmail} onChange={e => setBuyerEmail(e.target.value)} placeholder="Email" type="email" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box' }} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               </div>
@@ -1829,7 +1944,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                            {price && Number(price.price) > 0 ? `${price.priceFrom ? 'от ' : ''}${fmtMoney(price.price)} ₽` : 'Договорная'}
+                            {price && Number(price.price) > 0 ? (<span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{(price as any).discountPercent > 0 && <span style={{ background: "#ef4444", color: "#fff", borderRadius: 6, padding: "1px 6px", fontSize: 11, fontWeight: 700 }}>−{(price as any).discountPercent}%</span>}<span>{price.priceFrom ? "от " : ""}{fmtMoney(price.price)} ₽</span>{(price as any).oldPrice && <span style={{ textDecoration: "line-through", fontWeight: 400, fontSize: 12, color: "var(--text-muted)" }}>{fmtMoney((price as any).oldPrice)} ₽</span>}</span>) : "Договорная"}
                             {p.kind !== 'service' && (inStock > 0 ? ` · в наличии: ${fmtQty(inStock)} ${p.unit}` : ' · нет в наличии')}
                           </div>
                         </div>

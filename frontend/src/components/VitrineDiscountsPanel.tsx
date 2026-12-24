@@ -1,0 +1,288 @@
+import { Suspense, useEffect, useState } from 'react';
+import ReactQuill from './LazyQuill';
+import { api } from '../api/client';
+
+const labelStyle: any = { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4, display: 'block' };
+const sectionStyle: any = { fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.04em', borderBottom: '1px solid var(--border-color)', paddingBottom: 6, marginBottom: 10, marginTop: 6 };
+const inputStyle: any = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box' };
+
+const KIND_LABELS: Record<string, string> = { products: 'На товары', category: 'На категорию', promocode: 'Промокод', order_sum: 'От суммы заказа' };
+
+const emptyForm: any = {
+  title: '', kind: 'products', valueType: 'percent', value: 10, promoCode: '',
+  productIds: [], categoryId: '', minOrderSum: '', limitUses: '', cashbackPercent: 0,
+  startAt: '', endAt: '', isActive: true, description: '', sortOrder: 0,
+};
+
+const toLocalInput = (d: any) => {
+  if (!d) return '';
+  const dt = new Date(d);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+};
+
+export default function VitrineDiscountsPanel() {
+  const [list, setList] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [modal, setModal] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [form, setForm] = useState<any>(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [cats, setCats] = useState<any[]>([]);
+  const [prodOpts, setProdOpts] = useState<any[]>([]);
+  const [prodQuery, setProdQuery] = useState('');
+  const [selectedNames, setSelectedNames] = useState<Record<string, string>>({});
+
+  const load = () => {
+    setLoading(true);
+    Promise.all([api.discounts.list(), api.discounts.categories()])
+      .then(([l, c]: any[]) => { setList(l); setCats(c); })
+      .catch((e: any) => setError(e.message || 'Ошибка загрузки'))
+      .finally(() => setLoading(false));
+  };
+  useEffect(load, []);
+
+  useEffect(() => {
+    if (!modal) return;
+    const t = setTimeout(() => {
+      api.discounts.products(prodQuery).then((r: any) => {
+        setProdOpts(r);
+        const names: Record<string, string> = {};
+        (r || []).forEach((p: any) => { names[p.id] = p.name; });
+        setSelectedNames(prev => ({ ...prev, ...names }));
+      }).catch(() => {});
+    }, 250);
+    return () => clearTimeout(t);
+  }, [prodQuery, modal]);
+
+  const openNew = () => { setEditId(null); setForm({ ...emptyForm }); setProdQuery(''); setModal(true); setError(''); };
+  const openEdit = (c: any) => {
+    setEditId(c.id);
+    setForm({
+      title: c.title, kind: c.kind, valueType: c.valueType, value: c.value,
+      promoCode: c.promoCode || '', productIds: c.productIds || [], categoryId: c.categoryId || '',
+      minOrderSum: c.minOrderSum ?? '', limitUses: c.limitUses ?? '', cashbackPercent: c.cashbackPercent || 0,
+      startAt: toLocalInput(c.startAt), endAt: toLocalInput(c.endAt), isActive: c.isActive,
+      description: c.description || '', sortOrder: c.sortOrder || 0,
+    });
+    setModal(true); setError('');
+  };
+
+  const save = async () => {
+    setSaving(true); setError('');
+    try {
+      const payload = { ...form, categoryId: form.categoryId || null, productIds: form.productIds || [] };
+      if (editId) await api.discounts.update(editId, payload); else await api.discounts.create(payload);
+      setModal(false); load();
+    } catch (e: any) { setError(e.message || 'Ошибка сохранения'); }
+    finally { setSaving(false); }
+  };
+
+  const remove = async (c: any) => {
+    if (!window.confirm(`Удалить акцию «${c.title}»?`)) return;
+    try { await api.discounts.remove(c.id); load(); } catch (e: any) { alert(e.message); }
+  };
+
+  const toggleProduct = (id: string) => {
+    const cur: string[] = form.productIds || [];
+    setForm({ ...form, productIds: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] });
+  };
+
+  const catName = (id: string | null) => {
+    const find = (cid: string): string => {
+      const node = cats.find(x => x.id === cid);
+      if (!node) return '';
+      const parent = node.parentId ? find(node.parentId) : '';
+      return parent ? `${parent} / ${node.name}` : node.name;
+    };
+    return id ? find(id) || '—' : '—';
+  };
+
+  const fmtVal = (c: any) => c.valueType === 'percent' ? `${c.value}%` : `${c.value} ₽`;
+  const set = (k: string, v: any) => setForm((prev: any) => ({ ...prev, [k]: v }));
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 760, lineHeight: 1.5 }}>
+          Скидки и акции действуют на встроенной витрине (/shop). На позицию применяется максимальная скидка из подходящих акций; от суммы заказа — одна лучшая. Кэшбэк начисляется баллами на кошелёк покупателя (привязка по телефону/email при заказе).
+        </div>
+        <button onClick={openNew} className="btn-action" style={{ padding: '9px 18px', fontWeight: 600 }}>+ Создать акцию</button>
+      </div>
+      {error && !modal && <div style={{ color: '#ef4444', marginBottom: 8 }}>{error}</div>}
+      {loading ? <div style={{ color: 'var(--text-muted)' }}>Загрузка...</div> : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <thead>
+              <tr style={{ textAlign: 'left', color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase' }}>
+                <th style={{ padding: '8px 10px' }}>Акция</th>
+                <th style={{ padding: '8px 10px' }}>Тип</th>
+                <th style={{ padding: '8px 10px' }}>Скидка</th>
+                <th style={{ padding: '8px 10px' }}>Кэшбэк</th>
+                <th style={{ padding: '8px 10px' }}>Период</th>
+                <th style={{ padding: '8px 10px' }}>Применений</th>
+                <th style={{ padding: '8px 10px' }}>Статус</th>
+                <th style={{ padding: '8px 10px' }}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {!list.length && <tr><td colSpan={8} style={{ padding: 20, color: 'var(--text-muted)' }}>Акций пока нет — создайте первую</td></tr>}
+              {list.map(c => (
+                <tr key={c.id} style={{ borderTop: '1px solid var(--border-color)', opacity: c.isActive ? 1 : 0.6 }}>
+                  <td style={{ padding: '10px' }}>
+                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{c.title}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      {c.kind === 'promocode' && `Промокод: ${c.promoCode}`}
+                      {c.kind === 'category' && `Категория: ${catName(c.categoryId)}`}
+                      {c.kind === 'products' && `Товаров: ${(c.productIds || []).length}`}
+                      {c.kind === 'order_sum' && `От суммы: ${c.minOrderSum ? c.minOrderSum + ' ₽' : 'любая'}`}
+                    </div>
+                  </td>
+                  <td style={{ padding: '10px' }}>{KIND_LABELS[c.kind] || c.kind}</td>
+                  <td style={{ padding: '10px', fontWeight: 700, color: '#ef4444' }}>{fmtVal(c)}</td>
+                  <td style={{ padding: '10px', color: '#16a34a', fontWeight: 600 }}>{c.cashbackPercent > 0 ? `+${c.cashbackPercent}%` : '—'}</td>
+                  <td style={{ padding: '10px', fontSize: 12, color: 'var(--text-muted)' }}>
+                    {c.startAt ? new Date(c.startAt).toLocaleDateString('ru-RU') : '—'} → {c.endAt ? new Date(c.endAt).toLocaleDateString('ru-RU') : 'бессрочно'}
+                  </td>
+                  <td style={{ padding: '10px' }}>{c.usedCount}{c.limitUses ? ` / ${c.limitUses}` : ''}</td>
+                  <td style={{ padding: '10px' }}>
+                    <span style={{ padding: '2px 8px', borderRadius: 8, fontSize: 11, background: c.isActive ? '#dcfce7' : '#f3f4f6', color: c.isActive ? '#166534' : '#6b7280' }}>{c.isActive ? 'Активна' : 'Выкл.'}</span>
+                  </td>
+                  <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
+                    <button onClick={() => openEdit(c)} style={{ marginRight: 6, padding: '5px 10px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: 12 }}>Изменить</button>
+                    <button onClick={() => remove(c)} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #fca5a5', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontSize: 12 }}>Удалить</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {modal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={() => setModal(false)}>
+          <div style={{ background: 'var(--bg-card)', borderRadius: 14, width: '100%', maxWidth: 760, maxHeight: '92vh', overflowY: 'auto', padding: 20 }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div style={{ fontSize: 17, fontWeight: 700 }}>{editId ? 'Редактировать акцию' : 'Новая акция / скидка'}</div>
+              <button onClick={() => setModal(false)} style={{ border: 'none', background: 'transparent', fontSize: 18, cursor: 'pointer', color: 'var(--text-muted)' }}>✕</button>
+            </div>
+
+            <div style={sectionStyle}>Основное</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 10 }}>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <span style={labelStyle}>Название акции</span>
+                <input style={inputStyle} value={form.title} onChange={e => set('title', e.target.value)} placeholder="Например: Скидка 20% на ножи" />
+              </div>
+              <div>
+                <span style={labelStyle}>Тип скидки</span>
+                <select style={inputStyle} value={form.kind} onChange={e => set('kind', e.target.value)}>
+                  <option value="products">На выбранные товары</option>
+                  <option value="category">На категорию</option>
+                  <option value="promocode">Промокод</option>
+                  <option value="order_sum">От суммы заказа</option>
+                </select>
+              </div>
+              <div>
+                <span style={labelStyle}>Порядок в ленте акций</span>
+                <input type="number" style={inputStyle} value={form.sortOrder} onChange={e => set('sortOrder', e.target.value)} />
+              </div>
+              {form.kind === 'promocode' && (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <span style={labelStyle}>Промокод (вводится покупателем в корзине)</span>
+                  <input style={inputStyle} value={form.promoCode} onChange={e => set('promoCode', e.target.value.toUpperCase())} placeholder="WELCOME10" />
+                </div>
+              )}
+            </div>
+
+            <div style={sectionStyle}>Условия и кэшбэк</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 10 }}>
+              <div>
+                <span style={labelStyle}>Вид значения скидки</span>
+                <select style={inputStyle} value={form.valueType} onChange={e => set('valueType', e.target.value)}>
+                  <option value="percent">Процент (%)</option>
+                  <option value="fixed">Сумма (₽)</option>
+                </select>
+              </div>
+              <div>
+                <span style={labelStyle}>{form.valueType === 'percent' ? 'Размер скидки, %' : 'Размер скидки, ₽'}</span>
+                <input type="number" step="0.01" min="0" style={inputStyle} value={form.value} onChange={e => set('value', e.target.value)} />
+              </div>
+              <div>
+                <span style={labelStyle}>Кэшбэк баллами с заказа, %</span>
+                <input type="number" step="0.01" min="0" max="100" style={inputStyle} value={form.cashbackPercent} onChange={e => set('cashbackPercent', e.target.value)} />
+              </div>
+            </div>
+
+            {form.kind === 'products' && (
+              <div style={{ marginBottom: 10 }}>
+                <span style={labelStyle}>Товары акции (отмечено: {(form.productIds || []).length})</span>
+                <input style={{ ...inputStyle, marginBottom: 6 }} value={prodQuery} onChange={e => set('prodQuery', e.target.value)} placeholder="Поиск по названию или артикулу..." />
+                <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, padding: 6 }}>
+                  {prodOpts.map((p: any) => (
+                    <label key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 6px', fontSize: 13, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={(form.productIds || []).includes(p.id)} onChange={() => toggleProduct(p.id)} />
+                      <span>{p.name}</span><span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{p.sku || ''}</span>
+                    </label>
+                  ))}
+                  {!prodOpts.length && <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 6 }}>Товары не найдены</div>}
+                </div>
+              </div>
+            )}
+            {(form.kind === 'category' || form.kind === 'order_sum') && (
+              <div style={{ marginBottom: 10 }}>
+                {form.kind === 'category' ? (
+                  <>
+                    <span style={labelStyle}>Категория витрины (включая подкатегории)</span>
+                    <select style={inputStyle} value={form.categoryId || ''} onChange={e => set('categoryId', e.target.value)}>
+                      <option value="">— Выберите категорию —</option>
+                      {cats.map((c: any) => <option key={c.id} value={c.id}>{catName(c.id)}</option>)}
+                    </select>
+                  </>
+                ) : (
+                  <>
+                    <span style={labelStyle}>Минимальная сумма заказа для скидки, ₽</span>
+                    <input type="number" min="0" style={inputStyle} value={form.minOrderSum} onChange={e => set('minOrderSum', e.target.value)} placeholder="Например: 5000" />
+                  </>
+                )}
+              </div>
+            )}
+            <div style={{ marginBottom: 10 }}>
+              <span style={labelStyle}>Ограничение числа применений (пусто — без лимита)</span>
+              <input type="number" min="0" style={{ ...inputStyle, maxWidth: 260 }} value={form.limitUses} onChange={e => set('limitUses', e.target.value)} />
+            </div>
+
+            <div style={sectionStyle}>Период и статус</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 10 }}>
+              <div>
+                <span style={labelStyle}>Начало действия</span>
+                <input type="datetime-local" style={inputStyle} value={form.startAt} onChange={e => set('startAt', e.target.value)} />
+              </div>
+              <div>
+                <span style={labelStyle}>Окончание действия</span>
+                <input type="datetime-local" style={inputStyle} value={form.endAt} onChange={e => set('endAt', e.target.value)} />
+              </div>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, marginBottom: 10, cursor: 'pointer' }}>
+              <input type="checkbox" checked={form.isActive} onChange={e => set('isActive', e.target.checked)} />
+              Активна (показывается на витрине и применяется к заказам)
+            </label>
+
+            <div style={sectionStyle}>Описание акции на витрине</div>
+            <div style={{ marginBottom: 12 }}>
+              <Suspense fallback={<div style={{ padding: 12, color: 'var(--text-muted)' }}>Загрузка редактора...</div>}>
+                <ReactQuill theme="snow" value={form.description || ''} onChange={(html: string) => set('description', html)} style={{ background: 'var(--bg-card)', marginBottom: 36 }} />
+              </Suspense>
+            </div>
+
+            {error && <div style={{ color: '#ef4444', fontSize: 13, marginBottom: 10 }}>{error}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button onClick={() => setModal(false)} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'transparent', cursor: 'pointer' }}>Отмена</button>
+              <button onClick={save} disabled={saving} className="btn-action" style={{ padding: '9px 22px', fontWeight: 600 }}>{saving ? 'Сохранение...' : 'Сохранить'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
