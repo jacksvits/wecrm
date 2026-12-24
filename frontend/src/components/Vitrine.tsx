@@ -32,6 +32,47 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   // Скидки и акции на витрине: активные кампании, фильтр «Со скидкой», расчёт корзины и кошелёк баллов
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [onlyDiscount, setOnlyDiscount] = useState(false);
+  // Мобильный слайдер акций: определение ширины экрана, индекс активного слайда и плавная прокрутка
+  const [isMobilePromo, setIsMobilePromo] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
+  const [promoIdx, setPromoIdx] = useState(0);
+  const promoTrackRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onResize = () => setIsMobilePromo(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const goPromo = (idx: number) => {
+    const track = promoTrackRef.current;
+    if (!track || !campaigns.length) return;
+    const n = campaigns.length;
+    const i = ((idx % n) + n) % n;
+    const child = track.children[i] as HTMLElement | undefined;
+    if (!child) return;
+    const left = track.scrollLeft + (child.getBoundingClientRect().left - track.getBoundingClientRect().left) - (track.clientWidth - child.clientWidth) / 2;
+    track.scrollTo({ left, behavior: 'smooth' });
+    setPromoIdx(i);
+  };
+  const onPromoTrackScroll = () => {
+    const track = promoTrackRef.current;
+    if (!track) return;
+    const center = track.getBoundingClientRect().left + track.clientWidth / 2;
+    let best = 0, bestDist = Number.POSITIVE_INFINITY;
+    Array.from(track.children).forEach((ch, idx) => {
+      const r = (ch as HTMLElement).getBoundingClientRect();
+      const d = Math.abs(r.left + r.width / 2 - center);
+      if (d < bestDist) { bestDist = d; best = idx; }
+    });
+    setPromoIdx(best);
+  };
+  const promoAction = (c: any) => {
+    if (c.kind === 'promocode' && c.promoCode) {
+      setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartOpen(true);
+    } else if (c.categoryId) {
+      setActiveCategoryId(c.categoryId);
+    } else {
+      setOnlyDiscount(true);
+    }
+  };
   const [promoInput, setPromoInput] = useState('');
   const [promoApplied, setPromoApplied] = useState('');
   const [cartCalc, setCartCalc] = useState<any>(null);
@@ -1052,15 +1093,87 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         </div>
       )}
       {campaigns.length > 0 && (
+        isMobilePromo ? (
+          <div style={{ margin: '0 12px 12px', flexShrink: 0 }}>
+            <style>{'.vitrine-promo-slider::-webkit-scrollbar{display:none}'}</style>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, padding: '0 2px' }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>🔥 Акции и скидки</span>
+              {campaigns.length > 1 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)', marginRight: 4 }}>{promoIdx + 1} / {campaigns.length}</span>
+                  <button type="button" onClick={() => goPromo(promoIdx - 1)} aria-label="Предыдущая акция" style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 16, cursor: 'pointer', padding: 0, lineHeight: 1 }}>‹</button>
+                  <button type="button" onClick={() => goPromo(promoIdx + 1)} aria-label="Следующая акция" style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 16, cursor: 'pointer', padding: 0, lineHeight: 1 }}>›</button>
+                </div>
+              )}
+            </div>
+            <div
+              ref={promoTrackRef}
+              onScroll={onPromoTrackScroll}
+              className="vitrine-promo-slider"
+              style={{
+                display: 'flex', gap: 10, overflowX: 'auto', scrollSnapType: 'x mandatory',
+                WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', msOverflowStyle: 'none',
+                borderRadius: 16, padding: '2px 0',
+              }}
+            >
+              {campaigns.map((c, i) => {
+                const palettes = [
+                  'linear-gradient(135deg, #fff1f2 0%, #ffedd5 100%)',
+                  'linear-gradient(135deg, #eef2ff 0%, #fae8ff 100%)',
+                  'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
+                  'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+                ];
+                const borders = ['rgba(239,68,68,0.3)', 'rgba(124,58,237,0.25)', 'rgba(22,163,74,0.25)', 'rgba(217,119,6,0.3)'];
+                const actionLabel = c.kind === 'promocode' && c.promoCode ? `Промокод ${c.promoCode} →` : 'Смотреть акцию →';
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() => promoAction(c)}
+                    style={{
+                      flex: '0 0 auto', width: '87%', maxWidth: 460, boxSizing: 'border-box',
+                      scrollSnapAlign: 'center', borderRadius: 16, border: `1px solid ${borders[i % borders.length]}`,
+                      background: palettes[i % palettes.length], padding: '16px 16px 14px', cursor: 'pointer',
+                      boxShadow: '0 4px 14px rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ background: '#ef4444', color: '#fff', borderRadius: 8, padding: '4px 10px', fontSize: 16, fontWeight: 800, boxShadow: '0 2px 6px rgba(239,68,68,0.3)' }}>{c.valueType === 'percent' ? `−${c.value}%` : `−${c.value} ₽`}</span>
+                      {c.cashbackPercent > 0 && (
+                        <span style={{ background: '#16a34a', color: '#fff', borderRadius: 8, padding: '4px 9px', fontSize: 12, fontWeight: 700 }}>+{c.cashbackPercent}% баллами</span>
+                      )}
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3, color: '#1e293b' }}>{c.title}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
+                      <span style={{ fontSize: 11, color: '#64748b' }}>{c.endAt ? `до ${new Date(c.endAt).toLocaleDateString('ru-RU')}` : 'Бессрочная акция'}</span>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: '#dc2626' }}>{actionLabel}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {campaigns.length > 1 && (
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 10 }}>
+                {campaigns.map((c: any, i: number) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-label={`Слайд ${i + 1}`}
+                    onClick={() => goPromo(i)}
+                    style={{
+                      width: promoIdx === i ? 20 : 8, height: 8, borderRadius: 4, border: 'none', padding: 0, cursor: 'pointer',
+                      background: promoIdx === i ? '#ef4444' : '#cbd5e1', transition: 'all 0.2s ease',
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
           <div style={{ marginBottom: 14, flexShrink: 0 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 8 }}>Акции и скидки</div>
             <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
               {campaigns.map(c => (
-                <div key={c.id} onClick={() => {
-                  if (c.categoryId) { setActiveCategoryId(c.categoryId); }
-                  else if (c.kind === 'promocode' && c.promoCode) { setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartOpen(true); }
-                  else { setOnlyDiscount(true); }
-                }} style={{ minWidth: 230, maxWidth: 290, flex: '0 0 auto', borderRadius: 12, border: '1px solid var(--border-color)', background: 'linear-gradient(135deg, rgba(239,68,68,0.14), rgba(249,115,22,0.10))', borderColor: 'rgba(239,68,68,0.25)', padding: '12px 14px', cursor: 'pointer', boxShadow: '0 2px 10px rgba(239,68,68,0.08)' }}>
+                <div key={c.id} onClick={() => promoAction(c)} style={{ minWidth: 230, maxWidth: 290, flex: '0 0 auto', borderRadius: 12, border: '1px solid rgba(239,68,68,0.25)', background: 'linear-gradient(135deg, rgba(239,68,68,0.14), rgba(249,115,22,0.10))', padding: '12px 14px', cursor: 'pointer', boxShadow: '0 2px 10px rgba(239,68,68,0.08)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                     <span style={{ background: '#ef4444', color: '#fff', borderRadius: 6, padding: '2px 7px', fontSize: 12, fontWeight: 700 }}>{c.valueType === 'percent' ? `−${c.value}%` : `−${c.value} ₽`}</span>
                     {c.cashbackPercent > 0 && <span style={{ color: '#16a34a', fontSize: 11, fontWeight: 700 }}>+{c.cashbackPercent}% баллами</span>}
@@ -1071,8 +1184,9 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               ))}
             </div>
           </div>
-        )}
-<div ref={layoutRef} className="vitrine-layout" style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
+        )
+      )}
+      <div ref={layoutRef} className="vitrine-layout" style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
         <div className={'vitrine-cat-wrap' + (catPanelOpen ? '' : ' collapsed') + (embedded ? ' embedded' : '')}>
         <aside className={'vitrine-catalog' + (catalogOpen ? ' open' : '') + (embedded ? ' embedded' + (catalogOpen ? '' : ' cat-collapsed') : '')} style={{ width: 240, flexShrink: 0, overflowY: 'auto', paddingRight: 4 }}>
           <div className="vitrine-catalog-head" style={{ justifyContent: 'space-between', alignItems: 'center', padding: '2px 2px 8px' }}>
