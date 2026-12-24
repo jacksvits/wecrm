@@ -31,7 +31,7 @@ async function validateDependentPriceType(opts: { id?: string; basePriceTypeId?:
   return null;
 }
 
-const PRICE_TYPE_FLAG_COLUMNS = new Set(['for_vitrine', 'for_vk', 'for_ozon', 'for_wb', 'for_avito', 'is_retail', 'for_cashless']);
+const PRICE_TYPE_FLAG_COLUMNS = new Set(['for_vitrine', 'for_vk', 'for_ozon', 'for_wb', 'for_avito', 'for_wordpress', 'is_retail', 'for_cashless']);
 async function setPriceTypeFlag(column: string, id: string, value: boolean) {
   if (!PRICE_TYPE_FLAG_COLUMNS.has(column)) throw new Error(`Неизвестная колонка флага: ${column}`);
   await prisma.$executeRaw`UPDATE price_types SET ${Prisma.raw(column)} = ${value} WHERE id = ${id}`;
