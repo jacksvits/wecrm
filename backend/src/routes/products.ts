@@ -2014,6 +2014,7 @@ router.post('/merge', async (req, res) => {
           for (const vp of v.prices) {
             const kp = await tx.productPrice.findUnique({ where: { productId_priceTypeId: { productId: keepId, priceTypeId: vp.priceTypeId } } });
             if (!kp) await tx.productPrice.update({ where: { id: vp.id }, data: { productId: keepId } });
+            else if ((kp.price ?? 0) === 0 && (vp.price ?? 0) > 0) await tx.productPrice.update({ where: { id: kp.id }, data: { price: vp.price } });
           }
           // Фото привязываем к основной
           const maxSort = await tx.productImage.aggregate({ where: { productId: keepId }, _max: { sortOrder: true } });

@@ -5375,6 +5375,10 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
   const [result, setResult] = useState<{ done: number; failed: number; messages: string[]; merged?: number; deactivated?: number } | null>(null);
   // Неотмеченные группы (по умолчанию выбраны все)
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
+  // Виды цен — чтобы показать цены по каждому виду в карточках группы
+  const [dupPriceTypes, setDupPriceTypes] = useState<{ id: string; label: string; color?: string; sortOrder?: number; isActive?: boolean }[]>([]);
+  useEffect(() => { api.products.priceTypes.list('sale').then(setDupPriceTypes).catch(() => {}); }, []);
+  const fmtPriceVal = (v: any) => Number(v ?? 0).toLocaleString('ru-RU');
 
   useEffect(() => { setUnchecked(new Set()); setResult(null); }, [byName, bySku, byBarcode]);
   // Группы дублей: одинаковые значения ВСЕХ выбранных полей (пустые значения в группу не попадают)
@@ -5472,7 +5476,7 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
         </div>
         {mode === 'merge' && (
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>
-            Остатки дублей складываются с остатками основной карточки (по тем же складам); переносятся недостающие цены, фото, описание, теги и флаг выгрузки на сайт. Дубли удаляются — если на них есть документы/движения, они автоматически деактивируются, сохраняя историю.
+            Остатки дублей складываются с остатками основной карточки (по тем же складам); переносятся цены по всем видам цен (в пустые и нулевые ячейки основной), фото, описание, теги и флаг выгрузки на сайт. Дубли удаляются — если на них есть документы/движения, они автоматически деактивируются, сохраняя историю.
           </div>
         )}
 
@@ -5508,6 +5512,18 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
                       <span style={{ fontSize: 12 }}>остаток: <b>{stock}</b></span>
                       {it.isActive === false && <span style={{ fontSize: 11, color: '#dc2626' }}>неактивна</span>}
                       <span style={{ fontSize: 11, fontWeight: 600, color: isKeep ? 'var(--accent, #007AFF)' : 'var(--text-muted)' }}>{isKeep ? 'Оставить' : (mode === 'merge' ? 'В основную' : mode === 'delete' ? 'Удалить' : mode === 'deactivate' ? 'Деактивировать' : '')}</span>
+                      <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingLeft: 24, fontSize: 11 }}>
+                        <span style={{ padding: '1px 6px', borderRadius: 6, background: KIND_COLORS[it.kind] || '#f0f0f0', color: 'var(--text-primary)' }}>{KIND_LABELS[it.kind] || it.kind}</span>
+                        {(dupPriceTypes.length ? dupPriceTypes.filter(t => t.isActive !== false) : []).map(pt => {
+                          const pr = (it.prices || []).find((x: any) => x.priceTypeId === pt.id);
+                          const val = pr ? Number(pr.price) : null;
+                          return (
+                            <span key={pt.id} style={{ padding: '2px 7px', borderRadius: 6, background: val != null && val > 0 ? '#dcfce7' : '#f3f4f6', color: val != null && val > 0 ? '#166534' : 'var(--text-muted)', fontWeight: val != null && val > 0 ? 600 : 400 }}>
+                              {pt.label}: {val != null ? `${fmtPriceVal(val)} ₽` : '—'}
+                            </span>
+                          );
+                        })}
+                      </div>
                     </label>
                   );
                 })}
