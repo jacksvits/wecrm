@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { syncProductsNow, syncOrdersNow } from '../lib/wordpress-sync.js';
+import { getWpSettings, wooApi, wooBaseUrl } from '../lib/wordpress.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -52,6 +53,116 @@ router.get('/products', async (req, res) => {
     res.json({ items });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /api/wordpress/orders-site?status=&page= — живые заказы магазина WooCommerce
+// (все заказы сайта, независимо от импорта в сделки) + справочник статусов
+router.get('/orders-site', async (req, res) => {
+  try {
+    const s = await getWpSettings();
+    if (!s || !s.isActive || !s.siteUrl || !s.consumerKey || !s.consumerSecret) {
+      return res.status(400).json({ error: 'Плагин «WordPress» не активен или не заполнены ключи' });
+    }
+    const page = Math.max(1, Number(req.query.page ?? 1) || 1);
+    const status = String(req.query.status || '').trim();
+    const perPage = 50;
+    const qs = `?per_page=${perPage}&page=${page}&orderby=date&order=desc` + (status && status !== 'any' ? `&status=${encodeURIComponent(status)}` : '');
+    const base = wooBaseUrl(s.siteUrl);
+    const sep = qs.startsWith('?') ? '&' : '?';
+    const auth = `consumer_key=${encodeURIComponent(s.consumerKey)}&consumer_secret=${encodeURIComponent(s.consumerSecret)}`;
+    const url = `${base}/orders${qs}${sep}${auth}`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    const text = await r.text();
+    if (!r.ok) {
+      let msg = `HTTP ${r.status}`;
+      try { msg = JSON.parse(text)?.message ?? msg; } catch { /* не JSON */ }
+      throw new Error(`WooCommerce API: ${msg}`);
+    }
+    const rawOrders: any[] = JSON.parse(text);
+    const total = Number(r.headers.get('x-wp-total') || rawOrders.length);
+
+    // Справочник статусов магазина
+    let statuses: Record<string, string> = {};
+    try { statuses = await wooApi('GET', '/orders/statuses', s); } catch { /* не критично */ }
+
+    // Локальные связки «заказ → сделка/контакт»
+    const ids = rawOrders.map(o => Number(o.id)).filter(Boolean);
+    const local = ids.length
+      ? await prisma.wordpressOrder.findMany({ where: { wooOrderId: { in: ids } }, include: { deal: { select: { title: true, stage: true } } } })
+      : [];
+    const byWoo = new Map(local.map(l => [l.wooOrderId, l]));
+
+    const items = rawOrders.map(o => {
+      const l = byWoo.get(Number(o.id));
+      const b = o.billing ?? {};
+      const sh = o.shipping ?? {};
+      return {
+        id: o.id,
+        number: String(o.number ?? o.id),
+        status: o.status,
+        total: Number(o.total ?? 0),
+        shippingTotal: Number(o.shipping_total ?? 0),
+        currency: o.currency ?? 'RUB',
+        dateCreated: o.date_created_gmt ? o.date_created_gmt + 'Z' : (o.date_created ?? null),
+        customer: {
+          name: `${b.first_name ?? ''} ${b.last_name ?? ''}`.trim() || o.shipping?.first_name || 'Покупатель сайта',
+          email: b.email ?? '',
+          phone: b.phone ?? '',
+          address: [b.address_1, b.address_2, b.city, b.state, b.postcode].filter(Boolean).join(', '),
+        },
+        shippingAddress: [sh.address_1, sh.city, sh.postcode].filter(Boolean).join(', '),
+        paymentMethod: o.payment_method_title ?? '',
+        note: o.customer_note ?? '',
+        orderKey: o.order_key ?? '',
+        items: (o.line_items ?? []).map((li: any) => ({
+          name: li.name,
+          sku: li.sku ?? '',
+          quantity: li.quantity,
+          total: Number(li.total ?? 0),
+          price: li.price,
+        })),
+        dealId: l?.dealId ?? null,
+        dealTitle: l?.deal?.title ?? null,
+        dealStage: l?.deal?.stage ?? null,
+      };
+    });
+    res.json({ items, total, page, perPage, statuses });
+  } catch (e: any) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// POST /api/wordpress/orders-site/:id/status — смена статуса заказа НА САЙТЕ (+ локально и в сделке)
+router.post('/orders-site/:id/status', async (req, res) => {
+  try {
+    const s = await getWpSettings();
+    if (!s || !s.isActive || !s.siteUrl || !s.consumerKey || !s.consumerSecret) {
+      return res.status(400).json({ error: 'Плагин «WordPress» не активен или не заполнены ключи' });
+    }
+    const wooId = Number(req.params.id);
+    const status = String(req.body?.status || '').trim();
+    if (!wooId || !status) return res.status(400).json({ error: 'Укажите статус заказа' });
+
+    // Меняем статус на самом сайте WooCommerce
+    await wooApi('PUT', `/orders/${wooId}`, s, { status });
+
+    // Синхронизируем локальную запись и связанную сделку (по маппингу статусов)
+    await prisma.wordpressOrder.updateMany({ where: { wooOrderId: wooId }, data: { status } });
+    let statusMap: Record<string, string> = {};
+    try { statusMap = JSON.parse(s.orderStatusMap || '{}'); } catch { /* пусто */ }
+    const targetStage = statusMap[status];
+    if (targetStage) {
+      const stExists = await prisma.status.findFirst({ where: { entityType: 'deal', name: targetStage, isActive: true } });
+      if (stExists) {
+        const rows = await prisma.wordpressOrder.findMany({ where: { wooOrderId: wooId }, select: { dealId: true } });
+        const dealIds = rows.map(r => r.dealId).filter(Boolean) as string[];
+        if (dealIds.length) await prisma.deal.updateMany({ where: { id: { in: dealIds } }, data: { stage: targetStage } });
+      }
+    }
+    res.json({ ok: true, status });
+  } catch (e: any) {
+    res.status(400).json({ error: e.message });
   }
 });
 

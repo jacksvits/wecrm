@@ -217,6 +217,8 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     state: (): Promise<any> => fetchApi('/api/wordpress/state'),
     products: (limit = 200): Promise<any> => fetchApi(`/api/wordpress/products?limit=${limit}`),
     orders: (limit = 100): Promise<any> => fetchApi(`/api/wordpress/orders?limit=${limit}`),
+    ordersSite: (status = '', page = 1): Promise<any> => fetchApi(`/api/wordpress/orders-site?status=${encodeURIComponent(status)}&page=${page}`),
+    setOrderStatus: (id: number, status: string): Promise<any> => fetchApi(`/api/wordpress/orders-site/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
   },
   cdek: {
     shipments: (params?: { dealId?: string; contactId?: string }): Promise<any[]> =>

@@ -12,6 +12,7 @@ import StockDocuments from './StockDocuments';
 import { QrScanner } from './QrScanner';
 import { primeAudio } from '../lib/sound';
 import OzonOrdersPanel from './OzonOrdersPanel';
+import WordpressOrdersPanel from './WordpressOrdersPanel';
 import SupplierNomenclature from './SupplierNomenclature';
 
 const quillModules = {
@@ -111,7 +112,8 @@ export function Products() {
   // Подсветка строк группы аналогов (клик по бейджу «N аналогов»)
   const [analogHighlight, setAnalogHighlight] = useState<string | null>(null);
   // Страница «Заказы»: под-вкладки Витрина | OZON Заказы (OZON — только при активном плагине)
-  const [ordersTab, setOrdersTab] = useState<'vitrine' | 'ozon'>('vitrine');
+  const [ordersTab, setOrdersTab] = useState<'vitrine' | 'ozon' | 'wordpress'>('vitrine');
+  const [wpSiteInfo, setWpSiteInfo] = useState<{ enabled: boolean; domain: string }>({ enabled: false, domain: '' });
   const [ozonEnabled, setOzonEnabled] = useState(false);
   const [ozonReserves, setOzonReserves] = useState<any[]>([]);
   const [allWarehouses, setAllWarehouses] = useState<Warehouse[]>([]); // все склады обоих контуров (фильтр истории движений)
@@ -244,15 +246,19 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 
   const load = async () => {
     try {
-      const [p, w, t, c, tg, ozs] = await Promise.all([
+      const [p, w, t, c, tg, ozs, ozWp] = await Promise.all([
         api.products.list({ division: stockDivision ?? 'sale' }),
         api.products.warehouses.list(stockDivision ?? 'sale'),
         api.products.priceTypes.list(stockDivision ?? 'sale'),
         api.products.categories.list(stockDivision ?? 'sale'),
         api.products.tags(),
         api.ozonPlugin.get().catch(() => null),
+        api.wordpressPlugin.get().catch(() => null),
       ]);
       setOzonEnabled(!!(ozs as any)?.isActive);
+      const wpUrl = String((ozWp as any)?.siteUrl || '');
+      const wpDomain = wpUrl.replace(/^https?:\/\//i, '').split('/')[0] || '';
+      setWpSiteInfo({ enabled: !!(ozWp as any)?.isActive && !!wpDomain, domain: wpDomain });
       api.products.warehouses.list().then(setAllWarehouses).catch(() => setAllWarehouses([]));
       setProducts(p);
       setWarehouses(w);
@@ -1122,6 +1128,19 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               }}>
               Витрина
             </button>
+            {wpSiteInfo.enabled && (
+              <button
+                onClick={() => setOrdersTab('wordpress')}
+                style={{
+                  padding: '10px 16px', border: 'none',
+                  background: ordersTab === 'wordpress' ? 'var(--bg-hover)' : 'transparent',
+                  color: ordersTab === 'wordpress' ? '#007AFF' : 'var(--text-primary)',
+                  borderBottom: ordersTab === 'wordpress' ? '2px solid #007AFF' : '2px solid transparent',
+                  cursor: 'pointer', fontSize: 14, fontWeight: 500, borderRadius: '8px 8px 0 0',
+                }}>
+                Заказы - {wpSiteInfo.domain}
+              </button>
+            )}
             {ozonEnabled && (
               <button
                 onClick={() => setOrdersTab('ozon')}
@@ -1138,6 +1157,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           </div>
           {ordersTab === 'vitrine' && <SalesTab prefixes={prefixes} />}
           {ordersTab === 'ozon' && ozonEnabled && <OzonOrdersPanel />}
+          {ordersTab === 'wordpress' && wpSiteInfo.enabled && <WordpressOrdersPanel domain={wpSiteInfo.domain} />}
         </div>
       )}
 
