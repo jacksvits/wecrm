@@ -87,7 +87,11 @@ router.get('/orders-site', async (req, res) => {
     try {
       const rawStatuses = await wooApi('GET', '/orders/statuses', s);
       // WC /orders/statuses отдаёт { slug: { name, slug } | string } — приводим к строкам
-      if (rawStatuses && typeof rawStatuses === 'object') {
+      if (Array.isArray(rawStatuses)) {
+        for (const item of rawStatuses) {
+          if (item && item.slug) statuses[String(item.slug)] = String(item.name || item.slug);
+        }
+      } else if (rawStatuses && typeof rawStatuses === 'object') {
         for (const [k, v] of Object.entries(rawStatuses)) {
           statuses[k] = typeof v === 'string' ? v : String((v as any)?.name || k);
         }
