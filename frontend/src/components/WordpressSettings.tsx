@@ -92,7 +92,7 @@ export default function WordpressSettings() {
         pushProducts: data.pushProducts ?? true,
         syncPrice: data.syncPrice ?? true,
         syncStock: data.syncStock ?? true,
-        importOrders: data.importOrders ?? true,
+        importOrders: data.importOrders ?? false,
         orderStatusMap: data.orderStatusMap ?? {},
         orderSyncMinutes: data.orderSyncMinutes ?? 15,
         productSyncMinutes: data.productSyncMinutes ?? 15,

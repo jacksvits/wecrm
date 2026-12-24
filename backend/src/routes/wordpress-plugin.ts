@@ -49,7 +49,7 @@ router.get('/', authMiddleware, async (_req, res) => {
       pushProducts: s?.pushProducts ?? true,
       syncPrice: s?.syncPrice ?? true,
       syncStock: s?.syncStock ?? true,
-      importOrders: s?.importOrders ?? true,
+      importOrders: s?.importOrders ?? false,
       orderStatusMap: safeJson(s?.orderStatusMap, {}),
       descriptionTemplate: s?.descriptionTemplate ?? '',
       lastProductSyncAt: s?.lastProductSyncAt ?? null,

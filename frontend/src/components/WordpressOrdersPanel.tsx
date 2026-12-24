@@ -34,7 +34,6 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [statusBusy, setStatusBusy] = useState<number | null>(null);
-  const [importBusy, setImportBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -76,20 +75,6 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
     }
   };
 
-  const importToDeals = async () => {
-    setImportBusy(true); setError(''); setNotice('');
-    try {
-      const r = await api.wordpress.syncOrders();
-      const s = r.stats || {};
-      setNotice(`Импорт в CRM: новых ${s.imported ?? 0}, обновлено ${s.updated ?? 0}, ошибок ${s.errors ?? 0}. Сделки — в разделе «Сделки».`);
-      await load();
-    } catch (e: any) {
-      setError(e.data?.error || e.message || 'Ошибка импорта в сделки');
-    } finally {
-      setImportBusy(false);
-    }
-  };
-
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -98,7 +83,6 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
           {Object.entries(statuses).filter(([k]) => k !== 'checkout-draft').map(([k, label]) => <option key={k} value={k}>{String(label)} ({k})</option>)}
         </select>
         <button onClick={() => load()} disabled={busy} style={{ ...btnStyle, opacity: busy ? 0.6 : 1 }}>{busy ? 'Загрузка…' : 'Обновить с сайта'}</button>
-        <button onClick={importToDeals} disabled={importBusy} title="Создать сделки и контакты для новых заказов сайта" style={{ ...btnStyle, opacity: importBusy ? 0.6 : 1 }}>{importBusy ? 'Импорт…' : 'Импортировать новые в сделки'}</button>
         <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 'auto' }}>Источник: {domain} · нажмите на строку, чтобы увидеть покупателя и состав</span>
       </div>
 
