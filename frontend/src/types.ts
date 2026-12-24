@@ -136,6 +136,7 @@ export interface PriceType {
   forOzon?: boolean;
   forWb?: boolean;
   forAvito?: boolean;
+  forWordpress?: boolean;
   kind?: string;
   basePriceTypeId?: string | null;
   markupPercent?: number | null;
