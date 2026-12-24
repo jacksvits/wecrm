@@ -1990,7 +1990,7 @@ router.post('/bulk-flags', async (req, res) => {
   try {
     const { ids, flag } = req.body;
     if (!Array.isArray(ids) || !ids.length) return res.status(400).json({ error: 'ids обязателен' });
-    const field = flag === 'vitrine' ? 'onVitrine' : flag === 'vk' ? 'syncToVk' : flag === 'ozon' ? 'syncToOzon' : flag === 'wb' ? 'syncToWb' : flag === 'avito' ? 'syncToAvito' : flag === 'drombaza' ? 'syncToDromBaza' : flag === 'yandexmarket' ? 'syncToYandexMarket' : null;
+    const field = flag === 'vitrine' ? 'onVitrine' : flag === 'vk' ? 'syncToVk' : flag === 'ozon' ? 'syncToOzon' : flag === 'wb' ? 'syncToWb' : flag === 'avito' ? 'syncToAvito' : flag === 'drombaza' ? 'syncToDromBaza' : flag === 'yandexmarket' ? 'syncToYandexMarket' : flag === 'wordpress' ? 'syncToWordpress' : null;
     if (!field) return res.status(400).json({ error: 'Некорректный флаг' });
     const existing = await prisma.product.findMany({ where: { id: { in: ids }, division: 'sale' }, select: { id: true, [field]: true } });
     const toSet = existing.filter((p: any) => !p[field]).map((p: any) => p.id);

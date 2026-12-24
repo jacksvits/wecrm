@@ -401,7 +401,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   // Фильтр «В наличии»: 'off' — без фильтра, 'all' — по всем складам, иначе id склада
   const [inStockWh, setInStockWh] = useState<'off' | 'all' | string>('off');
   // Быстрый фильтр по бейджу маркетплейса/витрины
-  const [badgeFilter, setBadgeFilter] = useState<'all' | 'vk' | 'ozon' | 'wb' | 'avito' | 'ym' | 'vitrine'>('all');
+  const [badgeFilter, setBadgeFilter] = useState<'all' | 'vk' | 'ozon' | 'wb' | 'avito' | 'ym' | 'vitrine' | 'wordpress'>('all');
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -413,6 +413,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     if (badgeFilter === 'avito') list = list.filter((p: any) => p.syncToAvito);
     if (badgeFilter === 'ym') list = list.filter((p: any) => p.syncToYandexMarket);
     if (badgeFilter === 'vitrine') list = list.filter(p => p.onVitrine);;
+    if (badgeFilter === 'wordpress') list = list.filter(p => (p as any).syncToWordpress || (p as any).source === 'wordpress');
     if (inStockWh !== 'off') list = list.filter(p => (p.stocks || []).reduce((sum, x) => sum + ((inStockWh === 'all' || (x as any).warehouseId === inStockWh) ? x.quantity : 0), 0) >= 1);
     if (!s) return list;
     return list.filter(p =>
@@ -581,7 +582,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   }, [catChildren]);
 
   // Массовое переключение флага: стоявший снимается, отсутствующий устанавливается
-  const BULK_FLAG_LABELS: Record<string, string> = { vitrine: '«На витрине»', vk: '«Товары в ВК»', ozon: '«Ozon»', wb: '«WB»', avito: '«Авито»', yandexmarket: '«Яндекс Маркет»' };
+  const BULK_FLAG_LABELS: Record<string, string> = { vitrine: '«На витрине»', vk: '«Товары в ВК»', ozon: '«Ozon»', wb: '«WB»', avito: '«Авито»', yandexmarket: '«Яндекс Маркет»', wordpress: '«WordPress»' };
   const bulkToggleFlag = async (flag: string) => {
     if (!flag || selected.size === 0) return;
     if (!confirm(`Переключить флаг ${BULK_FLAG_LABELS[flag]} у ${selected.size} выбранных позиций?\nУ товаров, где флаг стоит, он будет снят; где не стоит — установлен.`)) { setBulkFlag(''); return; }
@@ -1177,6 +1178,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               <option value="avito">Авито</option>
               <option value="ym">Яндекс Маркет</option>
               <option value="vk">ВКонтакте</option>
+              <option value="wordpress">WordPress</option>
               <option value="vitrine">На витрине</option>
             </select>
             {/* Настройка видимых колонок таблицы */}
@@ -1242,6 +1244,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                 <option value="wb">WB</option>
                 <option value="avito">Авито</option>
                 <option value="yandexmarket">Яндекс Маркет</option>
+                <option value="wordpress">WordPress</option>
               </select>
               <select
                 value={bulkTag}
@@ -2040,6 +2043,14 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
             WB
           </span>
         ))}
+        {((p as any).syncToWordpress || (p as any).source === 'wordpress') && (
+          <span
+            title={(p as any).syncToWordpress ? 'Выгружается на сайт WordPress (WooCommerce)' : 'Загружен из магазина WordPress'}
+            style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600, background: '#21759B', color: '#fff' }}
+          >
+            WP{(p as any).source === 'wordpress' ? ' ↓' : ''}
+          </span>
+        )}
         {(p as any).syncToAvito && ((p as any).avitoItemId ? (
           <span title={`Выгружено на Авито (объявление: ${(p as any).avitoItemId})`}
             style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600, background: '#0AB00A', color: '#fff' }}>
