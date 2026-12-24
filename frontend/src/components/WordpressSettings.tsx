@@ -55,6 +55,8 @@ export default function WordpressSettings() {
     syncStock: true,
     importOrders: true,
     orderStatusMap: {} as Record<string, string>,
+    orderSyncMinutes: 15,
+    productSyncMinutes: 15,
     descriptionTemplate: '',
   });
   const [lastSync, setLastSync] = useState<{ products: string | null; orders: string | null }>({ products: null, orders: null });
@@ -92,6 +94,8 @@ export default function WordpressSettings() {
         syncStock: data.syncStock ?? true,
         importOrders: data.importOrders ?? true,
         orderStatusMap: data.orderStatusMap ?? {},
+        orderSyncMinutes: data.orderSyncMinutes ?? 15,
+        productSyncMinutes: data.productSyncMinutes ?? 15,
         descriptionTemplate: data.descriptionTemplate ?? '',
       });
       setLastSync({ products: data.lastProductSyncAt ?? null, orders: data.lastOrderSyncAt ?? null });
@@ -126,6 +130,8 @@ export default function WordpressSettings() {
         syncStock: form.syncStock,
         importOrders: form.importOrders,
         orderStatusMap: form.orderStatusMap,
+        orderSyncMinutes: Number(form.orderSyncMinutes) || 0,
+        productSyncMinutes: Number(form.productSyncMinutes) || 0,
         descriptionTemplate: form.descriptionTemplate,
       });
       setSaved(true);
@@ -234,6 +240,13 @@ export default function WordpressSettings() {
           <input type="checkbox" checked={form.syncStock} onChange={e => setForm({ ...form, syncStock: e.target.checked })} />
           Синхронизировать остатки
         </label>
+        <label style={labelStyle}>Автосинхронизация товаров, минут (0 — только вручную)</label>
+        <input
+          value={String(form.productSyncMinutes)}
+          onChange={e => setForm({ ...form, productSyncMinutes: e.target.value.replace(/[^\d]/g, '') })}
+          style={{ ...inputStyle, maxWidth: 160 }}
+          inputMode="numeric"
+        />
       </div>
 
       <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border-color)' }}>
@@ -242,6 +255,13 @@ export default function WordpressSettings() {
           <input type="checkbox" checked={form.importOrders} onChange={e => setForm({ ...form, importOrders: e.target.checked })} />
           Импортировать заказы сайта как сделки с контактом покупателя
         </label>
+        <label style={labelStyle}>Автосинхронизация заказов, минут (0 — только вручную)</label>
+        <input
+          value={String(form.orderSyncMinutes)}
+          onChange={e => setForm({ ...form, orderSyncMinutes: e.target.value.replace(/[^\d]/g, '') })}
+          style={{ ...inputStyle, maxWidth: 160 }}
+          inputMode="numeric"
+        />
         <label style={labelStyle}>Статусы заказа → этап сделки</label>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 16px' }}>
           {WOO_STATUSES.map(ws => (

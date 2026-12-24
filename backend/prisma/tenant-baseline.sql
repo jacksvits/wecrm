@@ -3051,6 +3051,8 @@ CREATE TABLE public.wordpress_settings (
     last_product_sync_at timestamp(3),
     last_order_sync_at timestamp(3),
     updated_at timestamp(3) DEFAULT CURRENT_TIMESTAMP NOT NULL
+    order_sync_minutes integer DEFAULT 15 NOT NULL,
+    product_sync_minutes integer DEFAULT 15 NOT NULL,
 );
 
 Type: CONSTRAINT; Schema: public; Owner: -
@@ -7213,3 +7215,4 @@ INSERT INTO public._prisma_migrations VALUES ('7f4e2a1f-46e1-45ed-8fb6-4845d65a9
 INSERT INTO public._prisma_migrations VALUES ('ef94c2fd-8d33-4ce0-ae9d-1445ce3323f9', 'fb2b0a774517a190f421702cbe183e4d9008cd2dcef3295f3d53de6e8213a7a6', '2026-12-23T02:15:00.000000+03:00', '20261223021000_contact_group_show_in_contact', NULL, NULL, '2026-12-23T02:15:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('8b2f03b6-a320-4fe5-bc96-3179f456f468', '846ce8f4c0046c31c644565d4dd99ba382542c68f9947a560d51c4cebfd191b7', '2026-12-23T19:58:00.000000+03:00', '20261223120000_computer_plugin_settings', NULL, NULL, '2026-12-23T19:58:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('c89722d4-7297-4827-9228-aba408d0eee4', 'a31c0be28b3e1ad2c3511968c1be1199206fddd4da462600558e6055541fe5fd', '2026-12-24T21:00:00.000000+03:00', '20261224210000_wordpress_plugin', NULL, NULL, '2026-12-24T21:00:00.000000+03:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('958ca578-7b22-4caf-809f-17b132fbd44a', 'cb6ad8b2688aa75952f36b0236d902ab87a96116b257ac48ca2a56dac3be2788', '2026-12-24T23:00:00.000000+03:00', '20261224230000_wordpress_sync_intervals', NULL, NULL, '2026-12-24T23:00:00.000000+03:00', 1);

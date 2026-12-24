@@ -31,6 +31,8 @@ const saveSchema = z.object({
   importOrders: z.boolean().optional(),
   // Фронт шлёт объект {wooStatus: dealStage}; строку тоже принимаем (старые клиенты)
   orderStatusMap: z.union([z.record(z.string(), z.string()), z.string()]).optional(),
+  orderSyncMinutes: z.number().int().min(0).max(1440).optional(),
+  productSyncMinutes: z.number().int().min(0).max(1440).optional(),
   descriptionTemplate: z.string().max(20000).optional(),
 });
 
@@ -52,6 +54,8 @@ router.get('/', authMiddleware, async (_req, res) => {
       descriptionTemplate: s?.descriptionTemplate ?? '',
       lastProductSyncAt: s?.lastProductSyncAt ?? null,
       lastOrderSyncAt: s?.lastOrderSyncAt ?? null,
+      orderSyncMinutes: s?.orderSyncMinutes ?? 15,
+      productSyncMinutes: s?.productSyncMinutes ?? 15,
     });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -82,6 +86,8 @@ router.post('/', authMiddleware, async (req, res) => {
         ...(d.syncStock !== undefined ? { syncStock: d.syncStock } : {}),
         ...(d.importOrders !== undefined ? { importOrders: d.importOrders } : {}),
         ...(d.orderStatusMap !== undefined ? { orderStatusMap: typeof d.orderStatusMap === 'string' ? d.orderStatusMap : JSON.stringify(d.orderStatusMap ?? {}) } : {}),
+        ...(d.orderSyncMinutes !== undefined ? { orderSyncMinutes: d.orderSyncMinutes } : {}),
+        ...(d.productSyncMinutes !== undefined ? { productSyncMinutes: d.productSyncMinutes } : {}),
         ...(d.descriptionTemplate !== undefined ? { descriptionTemplate: d.descriptionTemplate } : {}),
       },
       create: {

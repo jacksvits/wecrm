@@ -3291,6 +3291,9 @@ model WordpressSettings {
   descriptionTemplate String @default("") @db.Text @map("description_template")
   lastProductSyncAt DateTime? @map("last_product_sync_at")
   lastOrderSyncAt   DateTime? @map("last_order_sync_at")
+  // Интервалы автосинхронизации (минуты, 0 — только вручную): заказы и товары раздельно
+  orderSyncMinutes   Int      @default(15) @map("order_sync_minutes")
+  productSyncMinutes Int      @default(15) @map("product_sync_minutes")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   @@map("wordpress_settings")
