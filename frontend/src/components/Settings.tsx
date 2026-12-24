@@ -35,6 +35,7 @@ import AvitoSettings from "./AvitoSettings";
 import AvitoMessagesSettings from "./AvitoMessagesSettings";
 import YandexMarketSettings from "./YandexMarketSettings";
 import CdekSettings from "./CdekSettings";
+import WordpressSettings from "./WordpressSettings";
 import { HikvisionSettings } from "./HikvisionSettings";
 import { TapoSettings } from "./TapoSettings";
 import { ComputerSettings } from "./ComputerSettings";
@@ -69,7 +70,7 @@ class PluginErrorBoundary extends React.Component<{ children: React.ReactNode },
   }
 }
 
-type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "dromBaza" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages" | "yandexMarket" | "computer";
+type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "dromBaza" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages" | "yandexMarket" | "computer" | "wordpress";
 
 // Интеграции («плагины»): карточка с группой, заголовком и статусом активности
 const PLUGINS: { key: PluginKey; label: string; group: string; description: string; helpSlug: string }[] = [
@@ -97,6 +98,7 @@ const PLUGINS: { key: PluginKey; label: string; group: string; description: stri
   { key: "tapo", helpSlug: "int-tapo", label: "Камеры Tapo", group: "Видеонаблюдение", description: "Онлайн-просмотр облачных камер TP-Link Tapo по логину/паролю аккаунта (для администраторов)" },
   { key: "computer", helpSlug: "int-computer", label: "Учёт компьютеров", group: "Устройства", description: "Учёт устройств клиентов через агента WeAGENT: ID для агента, установщик, вкладка «Устройства» в контакте и задачах" },
   { key: "cdek", helpSlug: "int-cdek", label: "CDEK", group: "Логистика", description: "Доставка заказов СДЭК: калькулятор стоимости, накладные, трекинг, квитанции" },
+  { key: "wordpress", helpSlug: "int-wordpress", label: "WordPress", group: "Маркетплейсы", description: "Синхронизация товаров, цен, остатков и заказов с интернет-магазином на WordPress + WooCommerce" },
   { key: "rss", helpSlug: "int-rss", label: "Парсинг RSS", group: "Контент", description: "Автоматический сбор новостей из RSS-лент в категорию «Коротко о свежем» (механика wprss_feed) + новости Google News по ключевым словам" },
   { key: "yandexMetrika", helpSlug: "int-yandex-metrika", label: "Яндекс Метрика", group: "Аналитика", description: "Статистика сайтов: визиты, источники трафика, аудитория — во вкладке «Рекламная статистика» страницы директора" },
   { key: "avito", helpSlug: "int-avito", label: "Авито", group: "Маркетплейсы", description: "Выгрузка товаров и услуг из витрины на Авито: объявления, цены, скрытие без остатков, импорт объявлений" },
@@ -131,6 +133,7 @@ function PluginIcon({ pluginKey }: { pluginKey: PluginKey }) {
     tapo: "M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z",
     computer: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z",
     cdek: "M3 7h11v10H3zM14 10h4l3 3v4h-7zM7 21a2 2 0 100-4 2 2 0 000 4zM18 21a2 2 0 100-4 2 2 0 000 4zM1 17h2M14 17h-1",
+    wordpress: "M4 5l4 14 4-10 4 10 4-14",
     rss: "M4 19a1 1 0 100-2 1 1 0 000 2zM4 15a5 5 0 015 5M4 11a9 9 0 019 9M4 7a13 13 0 0113 13",
     avito: "M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 10.5h7M8.5 13.5h7",
     avitoMessages: "M4 5h16v11H8l-4 4V5z",
@@ -205,6 +208,8 @@ function renderPluginSettings(pluginKey: PluginKey) {
       return <ComputerSettings />;
     case "cdek":
       return <CdekSettings />;
+    case "wordpress":
+      return <WordpressSettings />;
     case "rss":
       return <RssSettings />;
     default:
@@ -249,6 +254,7 @@ export function Settings() {
     wb: false,
     vpn: false,
     cdek: false,
+    wordpress: false,
     rss: false,
     yandexMetrika: false,
     avito: false,

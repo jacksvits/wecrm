@@ -206,6 +206,18 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     save: (data: any) => fetchApi('/api/cdek-plugin', { method: 'POST', body: JSON.stringify(data) }),
     test: (data?: any) => fetchApi('/api/cdek-plugin/test', { method: 'POST', body: JSON.stringify(data ?? {}) }),
   },
+  wordpressPlugin: {
+    get: (): Promise<any> => fetchApi('/api/wordpress-plugin'),
+    save: (data: any) => fetchApi('/api/wordpress-plugin', { method: 'POST', body: JSON.stringify(data) }),
+    test: (data?: any) => fetchApi('/api/wordpress-plugin/test', { method: 'POST', body: JSON.stringify(data ?? {}) }),
+  },
+  wordpress: {
+    syncProducts: (): Promise<any> => fetchApi('/api/wordpress/sync/products', { method: 'POST' }),
+    syncOrders: (): Promise<any> => fetchApi('/api/wordpress/sync/orders', { method: 'POST' }),
+    state: (): Promise<any> => fetchApi('/api/wordpress/state'),
+    products: (limit = 200): Promise<any> => fetchApi(`/api/wordpress/products?limit=${limit}`),
+    orders: (limit = 100): Promise<any> => fetchApi(`/api/wordpress/orders?limit=${limit}`),
+  },
   cdek: {
     shipments: (params?: { dealId?: string; contactId?: string }): Promise<any[]> =>
       fetchApi(`/api/cdek/shipments?${params?.dealId ? `dealId=${params.dealId}&` : ''}${params?.contactId ? `contactId=${params.contactId}` : ''}`),

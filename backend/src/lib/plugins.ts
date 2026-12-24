@@ -29,5 +29,6 @@ export const CRM_PLUGINS: { key: string; label: string }[] = [
   { key: 'rss', label: 'Парсинг RSS' },
   { key: 'yandexMetrika', label: 'Яндекс.Метрика' },
   { key: 'avito', label: 'Авито' },
+  { key: 'wordpress', label: 'WordPress (WooCommerce)' },
   { key: 'avitoMessages', label: 'Авито сообщения' },
 ];

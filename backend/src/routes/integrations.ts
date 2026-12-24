@@ -18,7 +18,7 @@ router.use(authMiddleware);
 // GET /api/integrations/status — статус активности интеграций («плагинов»)
 router.get('/status', async (_req, res) => {
   try {
-    const [email, telephony, max, telegram, vkAuth, vkMarket, vkCommunity, yandex, dgis, beget, pskovline, onec, tochka, vpn, diadoc, tochkaAcquiring, ozon, wb, avito, avitoMessages, hikvision, cdek, tapo, rss, yandexMetrika, computer] = await Promise.all([
+    const [email, telephony, max, telegram, vkAuth, vkMarket, vkCommunity, yandex, dgis, beget, pskovline, onec, tochka, vpn, diadoc, tochkaAcquiring, ozon, wb, avito, avitoMessages, hikvision, cdek, tapo, rss, yandexMetrika, computer, wordpress] = await Promise.all([
       prisma.emailSettings.findFirst({ select: { isActive: true } }),
       prisma.telephonySettings.findFirst({ select: { isActive: true } }),
       prisma.maxSettings.findFirst({ select: { isActive: true } }),
@@ -45,6 +45,7 @@ router.get('/status', async (_req, res) => {
       prisma.rssSettings.findFirst({ select: { isActive: true, sources: { where: { isActive: true }, select: { id: true } } } }),
       prisma.yandexMetrikaSettings.findFirst({ select: { isActive: true, token: true, counterId: true } }),
       prisma.computerPluginSettings.findFirst({ select: { isActive: true } }),
+      prisma.wordpressSettings.findFirst({ select: { isActive: true } }),
     ]);
     res.json({
       email: email?.isActive ?? false,
@@ -73,6 +74,7 @@ router.get('/status', async (_req, res) => {
       cdek: cdek?.isActive ?? false,
       tapo: tapo?.isActive ?? false,
       computer: computer?.isActive ?? false,
+      wordpress: wordpress?.isActive ?? false,
       rss: (rss?.isActive ?? false) && (rss?.sources?.length ?? 0) > 0,
       yandexMetrika: (yandexMetrika?.isActive ?? false) && !!yandexMetrika?.token && !!yandexMetrika?.counterId,
     });

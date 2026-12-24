@@ -199,6 +199,7 @@ model Contact {
   description      String?  @map("description")
   // Контакт помечен как СПАМ (кнопка «череп» на задаче из письма)
   isSpam           Boolean  @default(false) @map("is_spam")
+  wordpressOrders    WordpressOrder[]
   lastActivityTime DateTime? @map("last_activity_time")
   createdAt        DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -723,6 +724,7 @@ model Deal {
 
   @@map("deals")
   cdekShipments CdekShipment[]
+  wordpressOrders WordpressOrder[]
 }
 
 model Comment {
@@ -1715,6 +1717,11 @@ model Product {
   yandexMarketSyncedAt DateTime? @map("yandex_market_synced_at")
   onecId      String?  @unique @map("onec_id")
   onecSyncedAt DateTime? @map("onec_synced_at")
+  // «WordPress» (WooCommerce): синхронизировать позицию с сайтом (цены/остатки)
+  syncToWordpress Boolean   @default(false) @map("sync_to_wordpress")
+  wooProductId    Int?      @unique @map("woo_product_id")
+  wooSyncedAt     DateTime? @map("woo_synced_at")
+  wordpressLink   WordpressProductLink?
   isActive    Boolean  @default(true) @map("is_active")
   // «На витрине»: показывать товар во вкладке «Витрина» магазина
   onVitrine   Boolean  @default(false) @map("on_vitrine")
@@ -2040,6 +2047,8 @@ model PriceType {
   forDrom Boolean @default(false) @map("for_drom")
   // опция «Авито»: активный вид цен с этим флагом используется при синхронизации с Авито
   forAvito  Boolean  @default(false) @map("for_avito")
+  // опция «WordPress»: активный вид цен с этим флагом используется при синхронизации с WooCommerce
+  forWordpress Boolean @default(false) @map("for_wordpress")
   // Тип расчёта: fixed — цена задаётся вручную; dependent — вычисляется от базового вида цен с наценкой
   kind             String     @default("fixed") @map("kind")
   basePriceTypeId  String?    @map("base_price_type_id")
@@ -3255,4 +3264,73 @@ model LabelTemplate {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("label_templates")
+}
+
+// === Плагин «WordPress» (WooCommerce): синхронизация товаров, цен, остатков и заказов ===
+// Документация API: https://woocommerce.github.io/woocommerce-rest-api-docs (REST API v3)
+model WordpressSettings {
+  id             Int      @id @default(1)
+  isActive       Boolean  @default(false) @map("is_active")
+  // Адрес сайта на WordPress (например: https://shop.example.com)
+  siteUrl        String   @default("") @map("site_url")
+  // Ключи REST API WooCommerce (WooCommerce → Настройки → Дополнительно → REST API)
+  consumerKey    String   @default("") @map("consumer_key")
+  consumerSecret String   @default("") @map("consumer_secret")
+  // Склад CRM, с которым синхронизируются остатки сайта (приём с сайта / отгрузка на сайт)
+  warehouseId    String?  @map("warehouse_id")
+  // Направления синхронизации товаров
+  pullProducts   Boolean  @default(true) @map("pull_products") // сайт → CRM (новые карточки, цены)
+  pushProducts   Boolean  @default(true) @map("push_products") // CRM → сайт (цены, остатки)
+  syncPrice      Boolean  @default(true) @map("sync_price")
+  syncStock      Boolean  @default(true) @map("sync_stock")
+  // Создавать сделку в CRM для каждого нового заказа с сайта
+  importOrders   Boolean  @default(true) @map("import_orders")
+  // Маппинг статусов заказа WooCommerce → этап сделки (JSON: {"processing":"proposal",...})
+  orderStatusMap String   @default("{}") @db.Text @map("order_status_map")
+  // WYSIWYG-шаблон описания товара при выгрузке на сайт; {{name}}, {{sku}}, {{description}}
+  descriptionTemplate String @default("") @db.Text @map("description_template")
+  lastProductSyncAt DateTime? @map("last_product_sync_at")
+  lastOrderSyncAt   DateTime? @map("last_order_sync_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("wordpress_settings")
+}
+
+// Связь товаров CRM с товарами WooCommerce (для журнала и быстрого сопоставления)
+model WordpressProductLink {
+  id           String   @id @default(cuid())
+  productId    String   @unique @map("product_id")
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  wooProductId Int      @unique @map("woo_product_id")
+  wooSku       String   @default("") @map("woo_sku")
+  wooPrice     Float    @default(0) @map("woo_price")
+  wooStock     Float    @default(0) @map("woo_stock")
+  lastSyncAt   DateTime @default(now()) @map("last_sync_at")
+
+  @@map("wordpress_products")
+}
+
+// Заказы WooCommerce, импортированные в CRM (сделка + контакт)
+model WordpressOrder {
+  id         String   @id @default(cuid())
+  wooOrderId Int      @unique @map("woo_order_id")
+  number     String   @default("") @map("number")
+  status     String   @default("") @map("status")
+  total      Float    @default(0) @map("total")
+  currency   String   @default("RUB") @map("currency")
+  // Покупатель: JSON {name, email, phone, address}
+  customer   String   @default("{}") @db.Text @map("customer")
+  // Позиции заказа: JSON [{productId?, sku, name, quantity, price}]
+  items      String   @default("[]") @db.Text @map("items")
+  contactId  String?  @map("contact_id")
+  contact    Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId     String?  @map("deal_id")
+  deal       Deal?    @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  raw        String?  @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([contactId])
+  @@index([dealId])
+  @@map("wordpress_orders")
 }

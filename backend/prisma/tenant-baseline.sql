@@ -3008,7 +3008,52 @@ ALTER TABLE ONLY public.tasks ALTER COLUMN ticket_number SET DEFAULT nextval('pu
 
 
 --
--- Name: _prisma_migrations _prisma_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: _prisma_migrations _prisma_migrations_pkey; CREATE TABLE public.wordpress_orders (
+    id text NOT NULL,
+    woo_order_id integer NOT NULL,
+    number text DEFAULT ''::text NOT NULL,
+    status text DEFAULT ''::text NOT NULL,
+    total double precision DEFAULT 0 NOT NULL,
+    currency text DEFAULT 'RUB'::text NOT NULL,
+    customer text DEFAULT '{}'::text NOT NULL,
+    items text DEFAULT '[]'::text NOT NULL,
+    contact_id text,
+    deal_id text,
+    raw text,
+    created_at timestamp(3) DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.wordpress_products (
+    id text NOT NULL,
+    product_id text NOT NULL,
+    woo_product_id integer NOT NULL,
+    woo_sku text DEFAULT ''::text NOT NULL,
+    woo_price double precision DEFAULT 0 NOT NULL,
+    woo_stock double precision DEFAULT 0 NOT NULL,
+    last_sync_at timestamp(3) DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+CREATE TABLE public.wordpress_settings (
+    id integer DEFAULT 1 NOT NULL,
+    is_active boolean DEFAULT false NOT NULL,
+    site_url text DEFAULT ''::text NOT NULL,
+    consumer_key text DEFAULT ''::text NOT NULL,
+    consumer_secret text DEFAULT ''::text NOT NULL,
+    warehouse_id text,
+    pull_products boolean DEFAULT true NOT NULL,
+    push_products boolean DEFAULT true NOT NULL,
+    sync_price boolean DEFAULT true NOT NULL,
+    sync_stock boolean DEFAULT true NOT NULL,
+    import_orders boolean DEFAULT true NOT NULL,
+    order_status_map text DEFAULT '{}'::text NOT NULL,
+    description_template text DEFAULT ''::text NOT NULL,
+    last_product_sync_at timestamp(3),
+    last_order_sync_at timestamp(3),
+    updated_at timestamp(3) DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public._prisma_migrations
@@ -3173,6 +3218,15 @@ ALTER TABLE ONLY public.camera_settings
 
 ALTER TABLE ONLY public.cdek_settings
     ADD CONSTRAINT cdek_settings_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.wordpress_orders
+    ADD CONSTRAINT wordpress_orders_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.wordpress_products
+    ADD CONSTRAINT wordpress_products_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.wordpress_settings
+    ADD CONSTRAINT wordpress_settings_pkey PRIMARY KEY (id);
+
 
 
 --
@@ -4425,6 +4479,13 @@ CREATE UNIQUE INDEX calls_pbx_call_id_key ON public.calls USING btree (pbx_call_
 --
 
 CREATE INDEX cdek_shipments_contact_id_idx ON public.cdek_shipments USING btree (contact_id);
+CREATE UNIQUE INDEX products_woo_product_id_key ON public.products USING btree (woo_product_id);
+CREATE UNIQUE INDEX wordpress_orders_woo_order_id_key ON public.wordpress_orders USING btree (woo_order_id);
+CREATE INDEX wordpress_orders_contact_id_idx ON public.wordpress_orders USING btree (contact_id);
+CREATE INDEX wordpress_orders_deal_id_idx ON public.wordpress_orders USING btree (deal_id);
+CREATE UNIQUE INDEX wordpress_products_product_id_key ON public.wordpress_products USING btree (product_id);
+CREATE UNIQUE INDEX wordpress_products_woo_product_id_key ON public.wordpress_products USING btree (woo_product_id);
+
 
 
 --
@@ -5644,6 +5705,15 @@ ALTER TABLE ONLY public.calls
 
 ALTER TABLE ONLY public.cdek_shipments
     ADD CONSTRAINT cdek_shipments_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON UPDATE CASCADE ON DELETE SET NULL;
+ALTER TABLE ONLY public.wordpress_orders
+    ADD CONSTRAINT wordpress_orders_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.contacts(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.wordpress_orders
+    ADD CONSTRAINT wordpress_orders_deal_id_fkey FOREIGN KEY (deal_id) REFERENCES public.deals(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+ALTER TABLE ONLY public.wordpress_products
+    ADD CONSTRAINT wordpress_products_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
 
 
 --
@@ -7142,3 +7212,4 @@ INSERT INTO public._prisma_migrations VALUES ('eabe7bf5-5dad-4fd5-830c-5b5ba6b9e
 INSERT INTO public._prisma_migrations VALUES ('7f4e2a1f-46e1-45ed-8fb6-4845d65a98c4', 'e405c2f363672e1de54d2180cd3bcc5cf0f0b9a8949d7119ed723fb2faf73aa4', '2026-12-23T02:05:00.000000+03:00', '20261223020000_contact_data_groups', NULL, NULL, '2026-12-23T02:05:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('ef94c2fd-8d33-4ce0-ae9d-1445ce3323f9', 'fb2b0a774517a190f421702cbe183e4d9008cd2dcef3295f3d53de6e8213a7a6', '2026-12-23T02:15:00.000000+03:00', '20261223021000_contact_group_show_in_contact', NULL, NULL, '2026-12-23T02:15:00.000000+03:00', 1);
 INSERT INTO public._prisma_migrations VALUES ('8b2f03b6-a320-4fe5-bc96-3179f456f468', '846ce8f4c0046c31c644565d4dd99ba382542c68f9947a560d51c4cebfd191b7', '2026-12-23T19:58:00.000000+03:00', '20261223120000_computer_plugin_settings', NULL, NULL, '2026-12-23T19:58:00.000000+03:00', 1);
+INSERT INTO public._prisma_migrations VALUES ('c89722d4-7297-4827-9228-aba408d0eee4', 'a31c0be28b3e1ad2c3511968c1be1199206fddd4da462600558e6055541fe5fd', '2026-12-24T21:00:00.000000+03:00', '20261224210000_wordpress_plugin', NULL, NULL, '2026-12-24T21:00:00.000000+03:00', 1);
