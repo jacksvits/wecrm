@@ -400,6 +400,11 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const [kindFilter, setKindFilter] = useState<'all' | 'product' | 'service'>('all');
   // Фильтр «В наличии»: 'off' — без фильтра, 'all' — по всем складам, иначе id склада
   const [inStockWh, setInStockWh] = useState<'off' | 'all' | string>('off');
+  // Постраничный вывод номенклатуры
+  const [pageSize, setPageSize] = useState<'25' | '50' | '100' | '200' | 'all'>('50');
+  const [page, setPage] = useState(1);
+  // Модалка «Поиск дублей»
+  const [dupOpen, setDupOpen] = useState(false);
   // Быстрый фильтр по бейджу маркетплейса/витрины
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'vk' | 'ozon' | 'wb' | 'avito' | 'ym' | 'vitrine' | 'wordpress'>('all');
 
@@ -458,6 +463,16 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     const ids = new Set(catDescendants.get(selCat) ?? [selCat]);
     return filtered.filter(p => p.categoryId && ids.has(p.categoryId));
   }, [filtered, selCat, catDescendants]);
+
+  // Сброс страницы при изменении фильтров/размера страницы
+  useEffect(() => { setPage(1); }, [q, kindFilter, badgeFilter, inStockWh, selCat, pageSize]);
+  const pageSizeNum = pageSize === 'all' ? null : Number(pageSize);
+  const totalPages = pageSizeNum ? Math.max(1, Math.ceil(visible.length / pageSizeNum)) : 1;
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const pagedVisible = useMemo(() => {
+    if (!pageSizeNum) return visible;
+    return visible.slice((currentPage - 1) * pageSizeNum, currentPage * pageSizeNum);
+  }, [visible, pageSizeNum, currentPage]);
 
   // Количество позиций по узлам дерева (с учётом поиска/фильтров вида и наличия)
   const countByCat = useMemo(() => {
@@ -1181,8 +1196,14 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               <option value="wordpress">WordPress</option>
               <option value="vitrine">На витрине</option>
             </select>
+            <button
+              onClick={() => setDupOpen(true)}
+              style={{ ...btnGhost, marginLeft: 'auto', padding: '8px 12px', fontSize: 13 }}
+            >
+              Поиск дублей
+            </button>
             {/* Настройка видимых колонок таблицы */}
-            <div style={{ position: 'relative', marginLeft: 'auto' }}>
+            <div style={{ position: 'relative' }}>
               <button
                 onClick={() => setColsMenuOpen(v => !v)}
                 title="Колонки таблицы"
@@ -1270,8 +1291,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                     <input
                       type="checkbox"
                       style={{ width: 15, height: 15, cursor: 'pointer' }}
-                      checked={visible.length > 0 && visible.every(p => selected.has(p.id))}
-                      onChange={e => setSelected(e.target.checked ? new Set(visible.map(p => p.id)) : new Set())}
+                      checked={pagedVisible.length > 0 && pagedVisible.every(p => selected.has(p.id))}
+                      onChange={e => setSelected(e.target.checked ? new Set(pagedVisible.map(p => p.id)) : new Set())}
                     />
                   </th>
                   <th style={thStyle}>Позиция</th>
@@ -1284,7 +1305,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                 </tr>
               </thead>
               <tbody>
-                {visible.map(p => (
+                {pagedVisible.map(p => (
                   <ProductRow
                     key={p.id}
                     p={p}
@@ -1318,6 +1339,31 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                 )}
               </tbody>
             </table>
+
+            {/* Пагинация номенклатуры */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
+              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                Показано {pageSizeNum ? (pagedVisible.length ? `${(currentPage - 1) * pageSizeNum + 1}–${(currentPage - 1) * pageSizeNum + pagedVisible.length}` : '0') : visible.length} из {visible.length}
+              </span>
+              <select value={pageSize} onChange={e => setPageSize(e.target.value as any)} style={{ ...inputStyle, width: 'auto' }}>
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+                <option value="200">200</option>
+                <option value="all">Все</option>
+              </select>
+              {pageSizeNum && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
+                  <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={currentPage <= 1} style={btnGhost}>Назад</button>
+                  {dupPageButtons(totalPages, currentPage).map((pg, idx) => pg === '…'
+                    ? <span key={`e${idx}`} style={{ padding: '0 4px', color: 'var(--text-muted)' }}>…</span>
+                    : <button key={pg} onClick={() => setPage(pg)} style={{ ...btnGhost, fontWeight: pg === currentPage ? 700 : 400, background: pg === currentPage ? 'var(--accent, #007AFF)' : 'var(--bg-card)', color: pg === currentPage ? '#fff' : 'var(--text-primary)' }}>{pg}</button>
+                  )}
+                  <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={currentPage >= totalPages} style={btnGhost}>Вперёд</button>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Стр. {currentPage} из {totalPages}</span>
+                </div>
+              )}
+            </div>
           </div>
           </div>
         </div>
@@ -1905,6 +1951,9 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           onAddToCart={addScannedToCart}
           onReserve={reserveScanned}
         />
+      )}
+      {dupOpen && (
+        <DuplicatesModal products={products} onClose={() => setDupOpen(false)} onDone={async () => { await load(); }} />
       )}
       {productModal && (
         <ProductModal product={productModal} categories={categories} division={stockDivision ?? 'sale'}
@@ -5288,6 +5337,166 @@ function AssemblyHistoryWidget({ asmRefreshKey = 0, onRepeatOperation, onEditOpe
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Хелпер номеров страниц (с многоточиями) ---------- */
+function dupPageButtons(total: number, current: number): (number | '…')[] {
+  if (total <= 9) return Array.from({ length: total }, (_, i) => i + 1);
+  const set = new Set<number>([1, total, current - 1, current, current + 1]);
+  if (current <= 4) [2, 3, 4, 5].forEach(n => set.add(n));
+  if (current >= total - 3) [total - 4, total - 3, total - 2, total - 1].forEach(n => set.add(n));
+  const arr = [...set].filter(n => n >= 1 && n <= total).sort((a, b) => a - b);
+  const out: (number | '…')[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    if (i > 0 && arr[i] - arr[i - 1] > 1) out.push('…');
+    out.push(arr[i]);
+  }
+  return out;
+}
+
+/* ---------- Модалка «Поиск дублей» номенклатуры ---------- */
+function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClose: () => void; onDone: () => Promise<void> }) {
+  const [byName, setByName] = useState(true);
+  const [bySku, setBySku] = useState(false);
+  const [byBarcode, setByBarcode] = useState(false);
+  const [mode, setMode] = useState<'view' | 'deactivate' | 'delete'>('deactivate');
+  // Выбранная «основная» карточка по ключу группы (id)
+  const [keepByGroup, setKeepByGroup] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ done: number; failed: number; messages: string[] } | null>(null);
+
+  // Группы дублей: одинаковые значения ВСЕХ выбранных полей (пустые значения в группу не попадают)
+  const groups = useMemo(() => {
+    if (!byName && !bySku && !byBarcode) return [];
+    const map = new Map<string, any[]>();
+    for (const p of products) {
+      const parts: string[] = [];
+      let ok = true;
+      if (byName) { const v = String(p.name || '').trim().toLowerCase(); if (!v) ok = false; parts.push('n:' + v); }
+      if (bySku) { const v = String(p.sku || '').trim(); if (!v) ok = false; parts.push('s:' + v); }
+      if (byBarcode) { const v = String(p.barcode || '').trim(); if (!v) ok = false; parts.push('b:' + v); }
+      if (!ok) continue;
+      const key = parts.join('|');
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(p);
+    }
+    return [...map.entries()]
+      .filter(([, arr]) => arr.length > 1)
+      .map(([key, arr]) => {
+        // По умолчанию оставляем карточку с наибольшим остатком (при равенстве — активную)
+        const stockOf = (p: any) => (p.stocks || []).reduce((s: number, x: any) => s + Number(x.quantity || 0), 0);
+        const sorted = [...arr].sort((a, b) => (stockOf(b) - stockOf(a)) || (Number(b.isActive !== false) - Number(a.isActive !== false)));
+        return { key, items: arr, defaultKeep: sorted[0].id };
+      });
+  }, [products, byName, bySku, byBarcode]);
+
+  const totalDupItems = groups.reduce((sum, g) => {
+    const keep = keepByGroup[g.key] || g.defaultKeep;
+    return sum + g.items.filter(i => i.id !== keep).length;
+  }, 0);
+
+  const apply = async () => {
+    if (mode === 'view') return;
+    setBusy(true); setResult(null);
+    let done = 0; const messages: string[] = [];
+    let failed = 0;
+    for (const g of groups) {
+      const keep = keepByGroup[g.key] || g.defaultKeep;
+      const victims = g.items.filter(i => i.id !== keep);
+      for (const v of victims) {
+        try {
+          if (mode === 'delete') await api.products.delete(v.id);
+          else await api.products.update(v.id, { isActive: false });
+          done++;
+        } catch (e: any) {
+          failed++;
+          if (messages.length < 10) messages.push(`${v.name}: ${e.message || 'ошибка'}`);
+        }
+      }
+    }
+    setBusy(false);
+    setResult({ done, failed, messages });
+    await onDone();
+  };
+
+  return (
+    <div style={overlayStyle} onClick={onClose}>
+      <div style={{ background: 'var(--bg-card)', borderRadius: 16, padding: 24, width: '100%', maxWidth: 820, maxHeight: '86vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <h3 style={{ margin: 0 }}>Поиск дублей номенклатуры</h3>
+          <button onClick={onClose} style={btnGhost}>✕</button>
+        </div>
+
+        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>Искать дубли по полю</div>
+        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="checkbox" checked={byName} onChange={e => setByName(e.target.checked)} /> Название</label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="checkbox" checked={bySku} onChange={e => setBySku(e.target.checked)} /> Артикул (SKU)</label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="checkbox" checked={byBarcode} onChange={e => setByBarcode(e.target.checked)} /> Штрихкод</label>
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 14 }}>
+          Если отмечено несколько полей — в одну группу попадают позиции, совпадающие по всем выбранным полям сразу. Пустые значения не сравниваются.
+        </div>
+
+        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>Что делать с дублями</div>
+        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="radio" name="dupmode" checked={mode === 'deactivate'} onChange={() => setMode('deactivate')} /> Деактивировать дубли (скрыть из активных)</label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="radio" name="dupmode" checked={mode === 'delete'} onChange={() => setMode('delete')} /> Удалить дубли</label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="radio" name="dupmode" checked={mode === 'view'} onChange={() => setMode('view')} /> Только показать</label>
+        </div>
+
+        <div style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: 10 }}>
+          <div style={{ fontSize: 13, marginBottom: 10 }}>
+            Найдено групп: <b>{groups.length}</b>, лишних карточек: <b>{totalDupItems}</b>
+          </div>
+          {groups.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Дублей по выбранным полям не найдено</div>}
+          {groups.slice(0, 300).map(g => {
+            const keep = keepByGroup[g.key] || g.defaultKeep;
+            return (
+              <div key={g.key} style={{ border: '1px solid var(--border-color)', borderRadius: 10, padding: 12, marginBottom: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+                  {g.items[0].name} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({g.items.length} шт.)</span>
+                </div>
+                {g.items.map((it: any) => {
+                  const stock = (it.stocks || []).reduce((s: number, x: any) => s + Number(x.quantity || 0), 0);
+                  const isKeep = it.id === keep;
+                  return (
+                    <label key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px', borderRadius: 8, background: isKeep ? 'rgba(0,122,255,0.08)' : 'transparent', cursor: 'pointer', fontSize: 13, flexWrap: 'wrap' }}>
+                      <input type="radio" name={`keep-${g.key}`} checked={isKeep} onChange={() => setKeepByGroup(prev => ({ ...prev, [g.key]: it.id }))} />
+                      <span style={{ fontWeight: isKeep ? 600 : 400, flex: '1 1 240px' }}>{it.name}</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>SKU: {it.sku || '—'}</span>
+                      {it.source === 'wordpress' && <span style={{ padding: '1px 6px', borderRadius: 6, background: '#21759B', color: '#fff', fontSize: 11 }}>WP ↓</span>}
+                      {it.syncToWordpress && <span style={{ padding: '1px 6px', borderRadius: 6, background: '#21759B', color: '#fff', fontSize: 11 }}>WP</span>}
+                      {it.syncToOzon && <span style={{ padding: '1px 6px', borderRadius: 6, background: '#005BFF', color: '#fff', fontSize: 11 }}>OZON</span>}
+                      <span style={{ fontSize: 12 }}>остаток: <b>{stock}</b></span>
+                      {it.isActive === false && <span style={{ fontSize: 11, color: '#dc2626' }}>неактивна</span>}
+                      <span style={{ fontSize: 11, fontWeight: 600, color: isKeep ? 'var(--accent, #007AFF)' : 'var(--text-muted)' }}>{isKeep ? 'Оставить' : (mode === 'delete' ? 'Удалить' : mode === 'deactivate' ? 'Деактивировать' : '')}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            );
+          })}
+          {groups.length > 300 && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Показаны первые 300 групп (в обработку попадут все {groups.length}).</div>}
+        </div>
+
+        {result && (
+          <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: result.failed ? '#fee2e2' : '#dcfce7', color: result.failed ? '#dc2626' : '#16a34a', fontSize: 13 }}>
+            Обработано: {result.done}{result.failed ? `, не удалось: ${result.failed} (есть связанные документы/движения — выберите «Деактивировать»)` : ''}
+            {result.messages.length > 0 && <div style={{ fontSize: 12, marginTop: 4 }}>{result.messages.join('; ')}</div>}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 14, justifyContent: 'flex-end' }}>
+          <button onClick={onClose} style={btnGhost}>Закрыть</button>
+          {mode !== 'view' && (
+            <button onClick={apply} disabled={busy || !groups.length} style={{ ...btnPrimary, opacity: busy || !groups.length ? 0.5 : 1, background: mode === 'delete' ? '#dc2626' : btnPrimary.background }}>
+              {busy ? 'Выполняется…' : mode === 'delete' ? `Удалить дубли (${totalDupItems})` : `Деактивировать дубли (${totalDupItems})`}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
