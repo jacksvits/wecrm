@@ -100,6 +100,7 @@ import cdekPluginRoutes from './routes/cdek-plugin.js';
 import cdekRoutes from './routes/cdek.js';
 import wordpressPluginRoutes from './routes/wordpress-plugin.js';
 import wordpressRoutes from './routes/wordpress.js';
+import { startWordpressWorker } from './lib/wordpress-worker.js';
 import ozonPluginRoutes from './routes/ozon-plugin.js';
 import wbPluginRoutes from './routes/wb-plugin.js';
 import hikvisionPluginRoutes from './routes/hikvision-plugin.js';
@@ -442,6 +443,8 @@ if (process.env.STANDBY_MODE === '1') {
   console.log('[Standby] STANDBY_MODE=1 — фоновые циклы (Telegram-поллер, напоминания, tenant-синхронизации) не запускаются');
 } else {
   runTenantLoops();
+  // Авто-синхронизация WordPress (WooCommerce): заказы и товары по расписанию
+  startWordpressWorker();
 }
 
 startTranscriptionWorker();
