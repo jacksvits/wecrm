@@ -29,7 +29,8 @@ const saveSchema = z.object({
   syncPrice: z.boolean().optional(),
   syncStock: z.boolean().optional(),
   importOrders: z.boolean().optional(),
-  orderStatusMap: z.string().max(4000).optional(),
+  // Фронт шлёт объект {wooStatus: dealStage}; строку тоже принимаем (старые клиенты)
+  orderStatusMap: z.union([z.record(z.string(), z.string()), z.string()]).optional(),
   descriptionTemplate: z.string().max(20000).optional(),
 });
 
@@ -80,7 +81,7 @@ router.post('/', authMiddleware, async (req, res) => {
         ...(d.syncPrice !== undefined ? { syncPrice: d.syncPrice } : {}),
         ...(d.syncStock !== undefined ? { syncStock: d.syncStock } : {}),
         ...(d.importOrders !== undefined ? { importOrders: d.importOrders } : {}),
-        ...(d.orderStatusMap !== undefined ? { orderStatusMap: JSON.stringify(d.orderStatusMap ?? {}) } : {}),
+        ...(d.orderStatusMap !== undefined ? { orderStatusMap: typeof d.orderStatusMap === 'string' ? d.orderStatusMap : JSON.stringify(d.orderStatusMap ?? {}) } : {}),
         ...(d.descriptionTemplate !== undefined ? { descriptionTemplate: d.descriptionTemplate } : {}),
       },
       create: {
@@ -95,7 +96,7 @@ router.post('/', authMiddleware, async (req, res) => {
         syncPrice: d.syncPrice ?? true,
         syncStock: d.syncStock ?? true,
         importOrders: d.importOrders ?? true,
-        orderStatusMap: JSON.stringify(d.orderStatusMap ?? {}),
+        orderStatusMap: typeof d.orderStatusMap === 'string' ? d.orderStatusMap : JSON.stringify(d.orderStatusMap ?? {}),
         descriptionTemplate: d.descriptionTemplate ?? '',
       },
     });
