@@ -5373,7 +5373,10 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
   const [keepByGroup, setKeepByGroup] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ done: number; failed: number; messages: string[]; merged?: number; deactivated?: number } | null>(null);
+  // Неотмеченные группы (по умолчанию выбраны все)
+  const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
 
+  useEffect(() => { setUnchecked(new Set()); setResult(null); }, [byName, bySku, byBarcode]);
   // Группы дублей: одинаковые значения ВСЕХ выбранных полей (пустые значения в группу не попадают)
   const groups = useMemo(() => {
     if (!byName && !bySku && !byBarcode) return [];
@@ -5399,17 +5402,19 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
       });
   }, [products, byName, bySku, byBarcode]);
 
-  const totalDupItems = groups.reduce((sum, g) => {
+  const targetGroups = groups.filter(g => !unchecked.has(g.key));
+  const totalDupItems = targetGroups.reduce((sum, g) => {
     const keep = keepByGroup[g.key] || g.defaultKeep;
     return sum + g.items.filter(i => i.id !== keep).length;
   }, 0);
+  const toggleGroup = (key: string, on: boolean) => setUnchecked(prev => { const n = new Set(prev); if (on) n.delete(key); else n.add(key); return n; });
 
   const apply = async () => {
     if (mode === 'view') return;
     setBusy(true); setResult(null);
     if (mode === 'merge') {
       try {
-        const groupsPayload = groups.map(g => ({ keepId: keepByGroup[g.key] || g.defaultKeep, mergeIds: g.items.map(i => i.id).filter(id => id !== (keepByGroup[g.key] || g.defaultKeep)) }));
+        const groupsPayload = targetGroups.map(g => ({ keepId: keepByGroup[g.key] || g.defaultKeep, mergeIds: g.items.map(i => i.id).filter(id => id !== (keepByGroup[g.key] || g.defaultKeep)) }));
         const r = await api.products.merge(groupsPayload);
         setResult({ done: r.merged + r.deactivated, failed: 0, messages: r.errors, merged: r.merged, deactivated: r.deactivated });
       } catch (e: any) {
@@ -5421,7 +5426,7 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
     }
     let done = 0; const messages: string[] = [];
     let failed = 0;
-    for (const g of groups) {
+    for (const g of targetGroups) {
       const keep = keepByGroup[g.key] || g.defaultKeep;
       const victims = g.items.filter(i => i.id !== keep);
       for (const v of victims) {
@@ -5472,16 +5477,22 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
         )}
 
         <div style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: 10 }}>
-          <div style={{ fontSize: 13, marginBottom: 10 }}>
-            Найдено групп: <b>{groups.length}</b>, лишних карточек: <b>{totalDupItems}</b>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', fontSize: 13, marginBottom: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 600 }}>
+              <input type="checkbox" checked={groups.length > 0 && targetGroups.length === groups.length} onChange={e => setUnchecked(e.target.checked ? new Set() : new Set(groups.map(g => g.key)))} />
+              Выбрать все
+            </label>
+            <span>Отмечено: <b>{targetGroups.length}</b> из {groups.length} групп, позиций к обработке: <b>{totalDupItems}</b></span>
           </div>
           {groups.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Дублей по выбранным полям не найдено</div>}
           {groups.slice(0, 300).map(g => {
             const keep = keepByGroup[g.key] || g.defaultKeep;
+            const isSel = !unchecked.has(g.key);
             return (
-              <div key={g.key} style={{ border: '1px solid var(--border-color)', borderRadius: 10, padding: 12, marginBottom: 10 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
-                  {g.items[0].name} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({g.items.length} шт.)</span>
+              <div key={g.key} style={{ border: isSel ? '1px solid var(--accent, #007AFF)' : '1px solid var(--border-color)', borderRadius: 10, padding: 12, marginBottom: 10, opacity: isSel ? 1 : 0.55 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+                  <input type="checkbox" checked={isSel} onChange={e => toggleGroup(g.key, e.target.checked)} style={{ width: 16, height: 16, cursor: 'pointer' }} />
+                  <span>{g.items[0].name} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({g.items.length} шт.)</span></span>
                 </div>
                 {g.items.map((it: any) => {
                   const stock = (it.stocks || []).reduce((s: number, x: any) => s + Number(x.quantity || 0), 0);
@@ -5516,8 +5527,8 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
         <div style={{ display: 'flex', gap: 10, marginTop: 14, justifyContent: 'flex-end' }}>
           <button onClick={onClose} style={btnGhost}>Закрыть</button>
           {mode !== 'view' && (
-            <button onClick={apply} disabled={busy || !groups.length} style={{ ...btnPrimary, opacity: busy || !groups.length ? 0.5 : 1, background: mode === 'delete' ? '#dc2626' : btnPrimary.background }}>
-              {busy ? 'Выполняется…' : mode === 'merge' ? `Объединить дубли (${totalDupItems})` : mode === 'delete' ? `Удалить дубли (${totalDupItems})` : `Деактивировать дубли (${totalDupItems})`}
+            <button onClick={apply} disabled={busy || !targetGroups.length} style={{ ...btnPrimary, opacity: busy || !targetGroups.length ? 0.5 : 1, background: mode === 'delete' ? '#dc2626' : btnPrimary.background }}>
+              {busy ? 'Выполняется…' : mode === 'merge' ? `Объединить выбранные (${totalDupItems})` : mode === 'delete' ? `Удалить выбранные (${totalDupItems})` : `Деактивировать выбранные (${totalDupItems})`}
             </button>
           )}
         </div>
