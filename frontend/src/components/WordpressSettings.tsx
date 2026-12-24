@@ -30,15 +30,7 @@ const WOO_STATUSES = [
   { key: 'cancelled', label: 'Отменён' },
   { key: 'refunded', label: 'Возврат' },
 ];
-const DEAL_STAGES = [
-  { key: 'lead', label: 'Лид' },
-  { key: 'contact', label: 'Контакт' },
-  { key: 'proposal', label: 'Предложение' },
-  { key: 'negotiation', label: 'Переговоры' },
-  { key: 'contract', label: 'Договор' },
-  { key: 'won', label: 'Успех' },
-  { key: 'lost', label: 'Провал' },
-];
+
 
 export default function WordpressSettings() {
   const [loading, setLoading] = useState(true);
@@ -48,6 +40,8 @@ export default function WordpressSettings() {
   const [error, setError] = useState('');
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [warehouses, setWarehouses] = useState<{ id: string; name: string }[]>([]);
+  // Этапы воронки сделок тенанта — как на странице «Сделки»
+  const [dealStages, setDealStages] = useState<{ key: string; label: string }[]>([]);
 
   const [form, setForm] = useState({
     isActive: false,
@@ -79,10 +73,12 @@ export default function WordpressSettings() {
 
   async function load() {
     try {
-      const [data, wh] = await Promise.all([
+      const [data, wh, st] = await Promise.all([
         api.wordpressPlugin.get(),
         api.products.warehouses.list().catch(() => []),
+        api.statuses.list('deal').catch(() => []),
       ]);
+      setDealStages((Array.isArray(st) ? st : []).filter((x: any) => x.isActive !== false).map((x: any) => ({ key: x.name, label: x.label })));
       setWarehouses(Array.isArray(wh) ? wh : []);
       setForm({
         isActive: data.isActive ?? false,
@@ -256,8 +252,8 @@ export default function WordpressSettings() {
                 onChange={e => setForm({ ...form, orderStatusMap: { ...form.orderStatusMap, [ws.key]: e.target.value } })}
                 style={{ ...inputStyle, flex: 1, padding: '6px 10px' }}
               >
-                <option value="">— не импортировать в этот этап (Лид)</option>
-                {DEAL_STAGES.map(st => <option key={st.key} value={st.key}>{st.label}</option>)}
+                <option value="">— этап по умолчанию воронки</option>
+                {dealStages.map(st => <option key={st.key} value={st.key}>{st.label}</option>)}
               </select>
             </div>
           ))}

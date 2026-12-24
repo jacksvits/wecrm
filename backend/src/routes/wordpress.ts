@@ -6,7 +6,12 @@ import { getWpSettings, wooApi, wooListAll } from '../lib/wordpress.js';
 const router = Router();
 router.use(authMiddleware);
 
-const DEAL_STAGES = ['lead', 'contact', 'proposal', 'negotiation', 'contract', 'won', 'lost'];
+// Этапы берём из настроенных статусов сделок тенанта (а не из жёсткого списка):
+// маппинг статусов WooCommerce валиден, только если этап существует в воронке
+async function dealStageNames(): Promise<{ names: Set<string>; fallback: string }> {
+  const rows = await prisma.status.findMany({ where: { entityType: 'deal', isActive: true }, select: { name: true, isDefault: true } });
+  return { names: new Set(rows.map(r => r.name)), fallback: rows.find(r => r.isDefault)?.name ?? rows[0]?.name ?? 'lead' };
+}
 
 // Настройки плагина: активны и заполнены ключи
 async function requireSettings() {
@@ -234,7 +239,8 @@ router.post('/sync/orders', async (req, res) => {
           items.push({ productId, sku: liSku, name: li.name ?? '', quantity: Number(li.quantity ?? 0), price: Number(li.total ?? 0) / Math.max(Number(li.quantity ?? 1), 1) });
         }
 
-        const stage = DEAL_STAGES.includes(statusMap[o.status]) ? statusMap[o.status] : 'lead';
+        const { names, fallback } = await dealStageNames();
+        const stage = statusMap[o.status] && names.has(statusMap[o.status]) ? statusMap[o.status] : fallback;
         const deal = await prisma.deal.create({
           data: {
             title: `Сайт: заказ №${o.number ?? o.id}${customer.name ? ` — ${customer.name}` : ''}`,
