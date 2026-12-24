@@ -1402,6 +1402,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
           .filter((x: any) => Number(x.price) > 0)
           .sort((a: any, b: any) => Number(a.price) - Number(b.price));
         const dMainPrice = dPrices[0];
+        const dDisc = dMainPrice ? discountInfoFor(d, Number(dMainPrice.price)) : null;
         const dInStock = (dSrc.stocks || []).reduce((s, x) => s + Math.max(x.quantity - (x.reserved || 0), 0), 0);
         const dEffStock = dVariant ? Number(dVariant.stockTotal) : dInStock;
         const dDescription = dSrc.description || d.description;
@@ -1504,7 +1505,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>
                       {dMainPrice
-                        ? `${dMainPrice.priceFrom ? 'от ' : ''}${fmtMoney(dMainPrice.price)} ₽`
+                        ? (<>{dDisc && <span style={{ background: '#ef4444', color: '#fff', borderRadius: 6, padding: '2px 8px', fontSize: 13, fontWeight: 700, marginRight: 8 }}>−{dDisc.percent}%</span>}{dDisc ? dDisc.finalPrice.toLocaleString('ru-RU') : fmtMoney(dMainPrice.price)} ₽{dDisc ? <span style={{ textDecoration: 'line-through', fontSize: 15, fontWeight: 400, color: 'var(--text-muted)', marginLeft: 8 }}>{fmtMoney(Number(dMainPrice.price))} ₽</span> : ''}</>)
                         : dVariants.length > 1 && (d as any).variantMinPrice != null
                           ? `от ${fmtMoney((d as any).variantMinPrice)} ₽`
                           : 'Договорная'}

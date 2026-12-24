@@ -107,6 +107,17 @@ export async function computeCart(client: any, input: { items: CartItemIn[]; pro
     : [];
   const promoMatched = promoCampaigns.length > 0;
 
+  // Область действия промокода: категории (categoryIds / старое categoryId) и/или конкретные товары (productIds).
+  // Если ограничения не выбраны — действует на всю корзину. Категории включают подкатегории.
+  const promoCatList = (c: any): string[] => (Array.isArray(c.categoryIds) && c.categoryIds.length ? c.categoryIds : (c.categoryId ? [c.categoryId] : []));
+  const promoHasScope = (c: any) => promoCatList(c).length > 0 || (Array.isArray(c.productIds) && c.productIds.length > 0);
+  const promoCoversItem = (c: any, pid: string, catId?: string | null) => {
+    if (!promoHasScope(c)) return true;
+    const prodOk = Array.isArray(c.productIds) && c.productIds.includes(pid);
+    const catOk = promoCatList(c).some((cid: string) => inCategory(catId, cid));
+    return prodOk || catOk;
+  };
+
   const lineDiscounts = new Map<string, { amount: number; campaignId: string; campaignTitle: string }>();
   for (const it of items) {
     const p = prodMap.get(it.productId);
@@ -121,8 +132,7 @@ export async function computeCart(client: any, input: { items: CartItemIn[]; pro
       } else if (c.kind === 'category') {
         applies = inCategory(p?.categoryId, c.categoryId);
       } else if (c.kind === 'promocode' && promoCampaigns.some((pc: any) => pc.id === c.id) && c.valueType === 'percent') {
-        const prodOk = !c.productIds?.length || c.productIds.includes(it.productId);
-        applies = prodOk && inCategory(p?.categoryId, c.categoryId);
+        applies = promoCoversItem(c, it.productId, p?.categoryId);
       }
       if (!applies) continue;
       const amount = c.valueType === 'percent'
@@ -154,23 +164,32 @@ export async function computeCart(client: any, input: { items: CartItemIn[]; pro
   const afterLine = round2(lines.reduce((s, l) => s + l.adjusted, 0));
 
   // Скидки от суммы заказа: order_sum по порогу и фиксированный промокод — берём максимальную
-  let orderDisc = { amount: 0, campaignId: null as string | null };
+  let orderDisc: { amount: number; campaignId: string | null; eligibleIds: Set<string> | null } = { amount: 0, campaignId: null, eligibleIds: null };
+  const allLineIds = new Set(lines.map(l => l.productId));
   for (const c of campaigns) {
     let amount = 0;
+    let eligIds: Set<string> | null = null;
     if (c.kind === 'order_sum') {
       if (c.minOrderSum != null && afterLine < Number(c.minOrderSum)) continue;
       amount = c.valueType === 'percent' ? round2(afterLine * Math.min(Number(c.value) || 0, 100) / 100) : round2(Math.min(afterLine, Number(c.value) || 0));
+      eligIds = null;
     } else if (c.kind === 'promocode' && promoCampaigns.some((pc: any) => pc.id === c.id) && c.valueType === 'fixed') {
-      amount = round2(Math.min(afterLine, Number(c.value) || 0));
+      const covered = new Set(lines.filter(l => promoCoversItem(c, l.productId, prodMap.get(l.productId)?.categoryId)).map(l => l.productId));
+      const eligBase = round2(lines.filter(l => covered.has(l.productId)).reduce((s, l) => s + l.adjusted, 0));
+      if (eligBase <= 0) continue;
+      amount = round2(Math.min(eligBase, Number(c.value) || 0));
+      eligIds = covered;
     } else continue;
-    if (amount > orderDisc.amount) orderDisc = { amount, campaignId: c.id };
+    if (amount > orderDisc.amount) orderDisc = { amount, campaignId: c.id, eligibleIds: eligIds };
   }
 
   if (orderDisc.amount > 0 && afterLine > 0) {
-    // Распределяем скидку заказа пропорционально по строкам (допустимые копейки — в последнюю)
+    // Распределяем скидку заказа пропорционально по позициям, к которым она относится
+    const targetLines = lines.filter(l => !orderDisc.eligibleIds || orderDisc.eligibleIds.has(l.productId));
+    const targetSum = targetLines.reduce((s, l) => s + l.adjusted, 0) || afterLine;
     let allocated = 0;
-    lines.forEach((l, idx) => {
-      const share = idx === lines.length - 1 ? round2(orderDisc.amount - allocated) : round2(orderDisc.amount * (l.adjusted / afterLine));
+    targetLines.forEach((l, idx) => {
+      const share = idx === targetLines.length - 1 ? round2(orderDisc.amount - allocated) : round2(orderDisc.amount * (l.adjusted / targetSum));
       allocated = round2(allocated + share);
       l.lineTotal = Math.max(0, round2(l.lineTotal - share));
       l.unitPrice = l.quantity > 0 ? Number((l.lineTotal / l.quantity).toFixed(2)) : 0;
@@ -199,10 +218,20 @@ export async function computeCart(client: any, input: { items: CartItemIn[]; pro
     if (appliedIds.has(c.id) && Number(c.cashbackPercent) > cashbackPercent) cashbackPercent = Number(c.cashbackPercent);
   }
   const discountSum = round2(subtotal - totalBeforePoints);
+  // Проверяем, попала ли хоть одна позиция под ограничения промокода (иначе покажем понятную причину)
+  let promoScopeMiss = false;
+  if (promoCode && promoMatched && promoCampaigns.length) {
+    const anyCovers = lines.some(l => promoCampaigns.some((pc: any) => promoCoversItem(pc, l.productId, prodMap.get(l.productId)?.categoryId)));
+    promoScopeMiss = !anyCovers;
+  }
   return {
     lines, subtotal, discountSum, totalBeforePoints, cashbackPercent,
     appliedCampaignIds: [...appliedIds],
-    promoMatched, promoError: promoCode && !promoMatched ? 'Промокод не найден или неактивен' : null,
+    promoMatched,
+    promoScopeMiss,
+    promoError: promoCode
+      ? (!promoMatched ? 'Промокод не найден или неактивен' : (promoScopeMiss ? 'Этот промокод действует только на определённые товары или категории — в вашей корзине их сейчас нет' : null))
+      : null,
   };
 }
 

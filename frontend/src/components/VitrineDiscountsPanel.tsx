@@ -10,7 +10,7 @@ const KIND_LABELS: Record<string, string> = { products: 'На товары', cat
 
 const emptyForm: any = {
   title: '', kind: 'products', valueType: 'percent', value: 10, promoCode: '',
-  productIds: [], categoryId: '', minOrderSum: '', limitUses: '', cashbackPercent: 0,
+  productIds: [], categoryId: '', categoryIds: [], minOrderSum: '', limitUses: '', cashbackPercent: 0,
   startAt: '', endAt: '', isActive: true, description: '', sortOrder: 0,
 };
 
@@ -45,6 +45,17 @@ export default function VitrineDiscountsPanel() {
 
   useEffect(() => {
     if (!modal) return;
+    const selIds: string[] = form.productIds || [];
+    if (selIds.length) {
+      api.discounts.products('', selIds).then((r: any) => {
+        const names: Record<string, string> = {};
+        (r || []).forEach((p: any) => { names[p.id] = p.name; });
+        setSelectedNames(prev => ({ ...prev, ...names }));
+      }).catch(() => {});
+    }
+  }, [modal, (form.productIds || []).join(',')]);
+  useEffect(() => {
+    if (!modal) return;
     const t = setTimeout(() => {
       api.discounts.products(prodQuery).then((r: any) => {
         setProdOpts(r);
@@ -62,6 +73,7 @@ export default function VitrineDiscountsPanel() {
     setForm({
       title: c.title, kind: c.kind, valueType: c.valueType, value: c.value,
       promoCode: c.promoCode || '', productIds: c.productIds || [], categoryId: c.categoryId || '',
+      categoryIds: Array.isArray(c.categoryIds) && c.categoryIds.length ? c.categoryIds : (c.categoryId ? [c.categoryId] : []),
       minOrderSum: c.minOrderSum ?? '', limitUses: c.limitUses ?? '', cashbackPercent: c.cashbackPercent || 0,
       startAt: toLocalInput(c.startAt), endAt: toLocalInput(c.endAt), isActive: c.isActive,
       description: c.description || '', sortOrder: c.sortOrder || 0,
@@ -72,7 +84,8 @@ export default function VitrineDiscountsPanel() {
   const save = async () => {
     setSaving(true); setError('');
     try {
-      const payload = { ...form, categoryId: form.categoryId || null, productIds: form.productIds || [] };
+      const cids: string[] = Array.isArray(form.categoryIds) ? form.categoryIds : [];
+      const payload = { ...form, categoryIds: cids, categoryId: cids[0] || form.categoryId || null, productIds: form.productIds || [] };
       if (editId) await api.discounts.update(editId, payload); else await api.discounts.create(payload);
       setModal(false); load();
     } catch (e: any) { setError(e.message || 'Ошибка сохранения'); }
@@ -87,6 +100,11 @@ export default function VitrineDiscountsPanel() {
   const toggleProduct = (id: string) => {
     const cur: string[] = form.productIds || [];
     setForm({ ...form, productIds: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] });
+  };
+
+  const toggleCategoryMulti = (id: string) => {
+    const cur: string[] = form.categoryIds || [];
+    setForm({ ...form, categoryIds: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] });
   };
 
   const catName = (id: string | null) => {
@@ -145,7 +163,7 @@ export default function VitrineDiscountsPanel() {
                   <td style={{ padding: '10px' }}>
                     <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{c.title}</div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      {c.kind === 'promocode' && `Промокод: ${c.promoCode}`}
+                      {c.kind === 'promocode' && `Промокод: ${c.promoCode} · ${((c.categoryIds && c.categoryIds.length) || (c.categoryId) || (c.productIds && c.productIds.length)) ? 'ограничен' : 'на весь заказ'}`}
                       {c.kind === 'category' && `Категория: ${catName(c.categoryId)}`}
                       {c.kind === 'products' && `Товаров: ${(c.productIds || []).length}`}
                       {c.kind === 'order_sum' && `От суммы: ${c.minOrderSum ? c.minOrderSum + ' ₽' : 'любая'}`}
@@ -241,6 +259,46 @@ export default function VitrineDiscountsPanel() {
                 </div>
               </div>
             )}
+            {form.kind === 'promocode' && (
+              <div style={{ marginBottom: 12, padding: 12, borderRadius: 10, border: `1px solid ${(!(form.categoryIds || []).length && !(form.productIds || []).length) ? '#f59e0b' : '#16a34a'}`, background: 'var(--bg-card)' }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: (!(form.categoryIds || []).length && !(form.productIds || []).length) ? '#d97706' : '#16a34a', marginBottom: 8 }}>
+                  {(!(form.categoryIds || []).length && !(form.productIds || []).length)
+                    ? '⚠ Ограничения не выбраны — промокод сейчас действует на ВСЮ корзину!'
+                    : `✓ Ограничение задано: категорий — ${(form.categoryIds || []).length}, товаров — ${(form.productIds || []).length}. Скидка только на них.`}
+                </div>
+                <span style={labelStyle}>Категории для промокода (включая подкатегории, можно несколько)</span>
+                <div style={{ maxHeight: 170, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, padding: 6, marginBottom: 10 }}>
+                  {cats.map((c: any) => (
+                    <label key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 6px', fontSize: 13, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={(form.categoryIds || []).includes(c.id)} onChange={() => toggleCategoryMulti(c.id)} />
+                      <span>{catName(c.id)}</span>
+                    </label>
+                  ))}
+                  {!cats.length && <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 4 }}>Категории загружаются...</div>}
+                </div>
+                <span style={labelStyle}>Или конкретные товары / услуги для промокода (можно несколько)</span>
+                {(form.productIds || []).length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                    {(form.productIds || []).map((pid: string) => (
+                      <span key={pid} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: '#dcfce7', color: '#166534', borderRadius: 12, padding: '2px 8px', fontSize: 12 }}>
+                        {selectedNames[pid] || 'Товар'}
+                        <button type="button" onClick={() => toggleProduct(pid)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#166534', padding: 0 }}>✕</button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <input style={{ ...inputStyle, marginBottom: 6 }} value={prodQuery} onChange={e => set('prodQuery', e.target.value)} placeholder="Поиск товара или услуги по названию..." />
+                <div style={{ maxHeight: 150, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, padding: 6 }}>
+                  {prodOpts.map((p: any) => (
+                    <label key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 6px', fontSize: 13, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={(form.productIds || []).includes(p.id)} onChange={() => toggleProduct(p.id)} />
+                      <span>{p.name}</span><span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{p.sku || ''}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {(form.kind === 'category' || form.kind === 'order_sum') && (
               <div style={{ marginBottom: 10 }}>
                 {form.kind === 'category' ? (

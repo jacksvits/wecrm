@@ -28,7 +28,7 @@ export const api = {
     create: (data: any) => fetchApi('/api/discounts', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: any) => fetchApi(`/api/discounts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     remove: (id: string) => fetchApi(`/api/discounts/${id}`, { method: 'DELETE' }),
-    products: (q = '') => fetchApi(`/api/discounts/products?q=${encodeURIComponent(q)}`),
+    products: (q = '', ids: string[] = []) => fetchApi(`/api/discounts/products?q=${encodeURIComponent(q)}${ids.length ? `&ids=${encodeURIComponent(ids.join(','))}` : ''}`),
     categories: () => fetchApi('/api/discounts/categories'),
   },
   wallet: {

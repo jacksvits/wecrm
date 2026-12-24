@@ -34,7 +34,8 @@ function parseBody(b: any) {
     title, kind, valueType, value,
     promoCode: kind === 'promocode' ? String(b.promoCode).trim() : (b?.promoCode ? String(b.promoCode).trim() : null),
     productIds: Array.isArray(b?.productIds) ? b.productIds.map(String) : [],
-    categoryId: kind === 'category' ? (b?.categoryId || null) : (b?.categoryId || null),
+    categoryIds: Array.isArray(b?.categoryIds) ? b.categoryIds.map(String).filter(Boolean) : (b?.categoryId ? [String(b.categoryId)] : []),
+    categoryId: Array.isArray(b?.categoryIds) ? (b.categoryIds[0] || null) : (b?.categoryId || null),
     minOrderSum: kind === 'order_sum' ? minOrderSum : minOrderSum,
     limitUses: limitUses != null && limitUses > 0 ? Math.floor(limitUses) : null,
     cashbackPercent,
@@ -56,8 +57,11 @@ router.get('/', async (_req, res) => {
 router.get('/products', async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
+    const idsParam = String(req.query.ids || '').split(',').map(s => s.trim()).filter(Boolean);
     const list = await prisma.product.findMany({
-      where: { onVitrine: true, isActive: true, ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { sku: { contains: q, mode: 'insensitive' } }] } : {}) },
+      where: idsParam.length
+        ? { id: { in: idsParam } }
+        : { onVitrine: true, isActive: true, ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { sku: { contains: q, mode: 'insensitive' } }] } : {}) },
       select: { id: true, name: true, sku: true },
       orderBy: { name: 'asc' }, take: 50,
     });

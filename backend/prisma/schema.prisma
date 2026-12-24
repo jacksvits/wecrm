@@ -3352,6 +3352,7 @@ model DiscountCampaign {
   promoCode       String?   @map("promo_code")
   productIds      String[]  @default([]) @map("product_ids")
   categoryId      String?   @map("category_id")
+  categoryIds     String[]  @default([]) @map("category_ids")
   minOrderSum     Float?    @map("min_order_sum")
   limitUses       Int?      @map("limit_uses")
   usedCount       Int       @default(0) @map("used_count")
