@@ -1051,7 +1051,28 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
           </button>
         </div>
       )}
-      <div ref={layoutRef} className="vitrine-layout" style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
+      {campaigns.length > 0 && (
+          <div style={{ marginBottom: 14, flexShrink: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 8 }}>Акции и скидки</div>
+            <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
+              {campaigns.map(c => (
+                <div key={c.id} onClick={() => {
+                  if (c.categoryId) { setActiveCategoryId(c.categoryId); }
+                  else if (c.kind === 'promocode' && c.promoCode) { setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartOpen(true); }
+                  else { setOnlyDiscount(true); }
+                }} style={{ minWidth: 230, maxWidth: 290, flex: '0 0 auto', borderRadius: 12, border: '1px solid var(--border-color)', background: 'linear-gradient(135deg, rgba(239,68,68,0.14), rgba(249,115,22,0.10))', borderColor: 'rgba(239,68,68,0.25)', padding: '12px 14px', cursor: 'pointer', boxShadow: '0 2px 10px rgba(239,68,68,0.08)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <span style={{ background: '#ef4444', color: '#fff', borderRadius: 6, padding: '2px 7px', fontSize: 12, fontWeight: 700 }}>{c.valueType === 'percent' ? `−${c.value}%` : `−${c.value} ₽`}</span>
+                    {c.cashbackPercent > 0 && <span style={{ color: '#16a34a', fontSize: 11, fontWeight: 700 }}>+{c.cashbackPercent}% баллами</span>}
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>🔥 {c.title}</div>
+                  {c.endAt && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>до {new Date(c.endAt).toLocaleDateString('ru-RU')}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+<div ref={layoutRef} className="vitrine-layout" style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
         <div className={'vitrine-cat-wrap' + (catPanelOpen ? '' : ' collapsed') + (embedded ? ' embedded' : '')}>
         <aside className={'vitrine-catalog' + (catalogOpen ? ' open' : '') + (embedded ? ' embedded' + (catalogOpen ? '' : ' cat-collapsed') : '')} style={{ width: 240, flexShrink: 0, overflowY: 'auto', paddingRight: 4 }}>
           <div className="vitrine-catalog-head" style={{ justifyContent: 'space-between', alignItems: 'center', padding: '2px 2px 8px' }}>
@@ -1088,28 +1109,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
             </svg>
           </button>
         )}
-        {campaigns.length > 0 && (
-          <div style={{ width: '100%', marginBottom: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 8 }}>Акции и скидки</div>
-            <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
-              {campaigns.map(c => (
-                <div key={c.id} onClick={() => {
-                  if (c.categoryId) { setActiveCategoryId(c.categoryId); }
-                  else if (c.kind === 'promocode' && c.promoCode) { setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartOpen(true); }
-                  else { setOnlyDiscount(true); }
-                }} style={{ minWidth: 230, maxWidth: 290, flex: '0 0 auto', borderRadius: 12, border: '1px solid var(--border-color)', background: 'linear-gradient(135deg, rgba(239,68,68,0.08), rgba(255,255,255,0.6))', padding: 12, cursor: 'pointer' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <span style={{ background: '#ef4444', color: '#fff', borderRadius: 6, padding: '2px 7px', fontSize: 12, fontWeight: 700 }}>{c.valueType === 'percent' ? `−${c.value}%` : `−${c.value} ₽`}</span>
-                    {c.cashbackPercent > 0 && <span style={{ color: '#16a34a', fontSize: 11, fontWeight: 700 }}>+{c.cashbackPercent}% баллами</span>}
-                  </div>
-                  <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-primary)' }}>{c.title}</div>
-                  {c.endAt && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>до {new Date(c.endAt).toLocaleDateString('ru-RU')}</div>}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        {!activeCategoryId && !effectiveSearch.trim() ? (
+                {!activeCategoryId && !effectiveSearch.trim() ? (
           <PromoMosaic onOpenCategory={(id) => setActiveCategoryId(id)} />
         ) : (
         <div className={viewMode === 'cards' ? 'vitrine-grid' : 'vitrine-list'}>
