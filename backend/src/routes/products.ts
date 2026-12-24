@@ -1976,6 +1976,96 @@ router.delete('/:id', async (req, res) => {
  * POST /api/products/bulk-delete
  * Массовое удаление позиций { ids: string[] } (каскадно, как одиночное удаление)
  */
+/**
+ * POST /api/products/merge — объединение дублей номенклатуры.
+ * Body: { groups: [{ keepId, mergeIds: string[] }] }.
+ * Остатки суммируются на тех же складах, недостающие цены/описание/поля и фото
+ * переносятся на основную карточку; дубль удаляется. Если на дубле висят
+ * документы/движения (FK не даёт удалить) — дубль деактивируется (снятие флагов
+ * выгрузки), его данные остаются в истории.
+ */
+router.post('/merge', async (req, res) => {
+  const groups = Array.isArray(req.body?.groups) ? req.body.groups : [];
+  let merged = 0, deactivated = 0;
+  const errors: string[] = [];
+  for (const g of groups) {
+    const keepId = String(g?.keepId || '');
+    const mergeIds: string[] = (Array.isArray(g?.mergeIds) ? g.mergeIds : []).map(String).filter(id => id && id !== keepId);
+    if (!keepId || !mergeIds.length) continue;
+    for (const vid of mergeIds) {
+      try {
+        await prisma.$transaction(async (tx) => {
+          const k = await tx.product.findUnique({ where: { id: keepId } });
+          const v = await tx.product.findUnique({
+            where: { id: vid },
+            include: { stocks: true, prices: true, images: true },
+          });
+          if (!k || !v || k.id === v.id) return;
+
+          // Остатки суммируем по складам
+          for (const sb of v.stocks) {
+            await tx.stockBalance.upsert({
+              where: { productId_warehouseId: { productId: keepId, warehouseId: sb.warehouseId } },
+              update: { quantity: { increment: sb.quantity }, reserved: { increment: sb.reserved } },
+              create: { productId: keepId, warehouseId: sb.warehouseId, quantity: sb.quantity, reserved: sb.reserved },
+            });
+          }
+          // Недостающие у основной цены
+          for (const vp of v.prices) {
+            const kp = await tx.productPrice.findUnique({ where: { productId_priceTypeId: { productId: keepId, priceTypeId: vp.priceTypeId } } });
+            if (!kp) await tx.productPrice.update({ where: { id: vp.id }, data: { productId: keepId } });
+          }
+          // Фото привязываем к основной
+          const maxSort = await tx.productImage.aggregate({ where: { productId: keepId }, _max: { sortOrder: true } });
+          let sort = (maxSort._max.sortOrder ?? -1) + 1;
+          for (const im of v.images) {
+            await tx.productImage.update({ where: { id: im.id }, data: { productId: keepId, sortOrder: sort++ } });
+            await tx.fileAttachment.update({ where: { id: im.attachmentId }, data: { entityId: keepId } }).catch(() => {});
+          }
+          // Связь с товаром WordPress — если у основной её нет
+          const vLink = await tx.wordpressProductLink.findUnique({ where: { productId: vid } });
+          const kLink = await tx.wordpressProductLink.findUnique({ where: { productId: keepId } });
+          if (vLink && !kLink) {
+            await tx.wordpressProductLink.update({ where: { id: vLink.id }, data: { productId: keepId } });
+          }
+
+          // Удаляем дубль (остатки/цены/связки каскадно подчищаются)
+          await tx.product.delete({ where: { id: vid } });
+
+          // Обновляем основную карточку (после удаления дубля — без конфликта unique по wooProductId)
+          const tags = [...new Set([...(k.tags || []), ...(v.tags || [])])];
+          await tx.product.update({
+            where: { id: keepId },
+            data: {
+              tags,
+              ...( !k.description && v.description ? { description: v.description } : {} ),
+              ...( !k.brand && v.brand ? { brand: v.brand } : {} ),
+              ...( !k.barcode && v.barcode ? { barcode: v.barcode } : {} ),
+              ...( !k.categoryId && v.categoryId ? { categoryId: v.categoryId, category: v.category } : {} ),
+              ...( !k.tnved && v.tnved ? { tnved: v.tnved } : {} ),
+              syncToWordpress: k.syncToWordpress || v.syncToWordpress,
+              ...( !k.wooProductId && v.wooProductId ? { wooProductId: v.wooProductId, wooSyncedAt: v.wooSyncedAt } : {} ),
+            },
+          });
+        });
+        merged++;
+      } catch (err: any) {
+        // На дубль ссылаются документы/движения — удалять нельзя: деактивируем
+        try {
+          await prisma.product.update({
+            where: { id: vid },
+            data: { isActive: false, syncToWordpress: false, syncToOzon: false, syncToWb: false },
+          });
+          deactivated++;
+        } catch (e2: any) {
+          errors.push(`${vid}: ${e2.message || err.message}`);
+        }
+      }
+    }
+  }
+  res.json({ ok: true, merged, deactivated, errors });
+});
+
 router.post('/bulk-delete', async (req, res) => {
   try {
     const { ids } = req.body;

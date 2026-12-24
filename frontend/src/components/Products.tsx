@@ -1215,6 +1215,19 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                 <>
                   <div onClick={() => setColsMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
                   <div style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 50, minWidth: 250, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.15)', padding: '8px 0' }}>
+                    <div style={{ padding: '2px 14px 6px', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Строк на странице</div>
+                    <div style={{ display: 'flex', gap: 6, padding: '0 12px 8px', flexWrap: 'wrap' }}>
+                      {(['25', '50', '100', '200', 'all'] as const).map(sz => (
+                        <button
+                          key={sz}
+                          onClick={() => setPageSize(sz)}
+                          style={{ ...btnGhost, padding: '4px 10px', background: pageSize === sz ? 'var(--accent, #007AFF)' : 'var(--bg-card)', color: pageSize === sz ? '#fff' : 'var(--text-primary)' }}
+                        >
+                          {sz === 'all' ? 'Все' : sz}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ borderTop: '1px solid var(--border-color)', margin: '4px 0 6px' }} />
                     <div style={{ padding: '2px 14px 8px', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Колонки таблицы</div>
                     {columnList.map(c => (
                       <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', fontSize: 13, cursor: 'pointer', color: 'var(--text-primary)' }}>
@@ -1345,13 +1358,6 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                 Показано {pageSizeNum ? (pagedVisible.length ? `${(currentPage - 1) * pageSizeNum + 1}–${(currentPage - 1) * pageSizeNum + pagedVisible.length}` : '0') : visible.length} из {visible.length}
               </span>
-              <select value={pageSize} onChange={e => setPageSize(e.target.value as any)} style={{ ...inputStyle, width: 'auto' }}>
-                <option value="25">25</option>
-                <option value="50">50</option>
-                <option value="100">100</option>
-                <option value="200">200</option>
-                <option value="all">Все</option>
-              </select>
               {pageSizeNum && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
                   <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={currentPage <= 1} style={btnGhost}>Назад</button>
@@ -5362,11 +5368,11 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
   const [byName, setByName] = useState(true);
   const [bySku, setBySku] = useState(false);
   const [byBarcode, setByBarcode] = useState(false);
-  const [mode, setMode] = useState<'view' | 'deactivate' | 'delete'>('deactivate');
+  const [mode, setMode] = useState<'view' | 'deactivate' | 'delete' | 'merge'>('merge');
   // Выбранная «основная» карточка по ключу группы (id)
   const [keepByGroup, setKeepByGroup] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ done: number; failed: number; messages: string[] } | null>(null);
+  const [result, setResult] = useState<{ done: number; failed: number; messages: string[]; merged?: number; deactivated?: number } | null>(null);
 
   // Группы дублей: одинаковые значения ВСЕХ выбранных полей (пустые значения в группу не попадают)
   const groups = useMemo(() => {
@@ -5401,6 +5407,18 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
   const apply = async () => {
     if (mode === 'view') return;
     setBusy(true); setResult(null);
+    if (mode === 'merge') {
+      try {
+        const groupsPayload = groups.map(g => ({ keepId: keepByGroup[g.key] || g.defaultKeep, mergeIds: g.items.map(i => i.id).filter(id => id !== (keepByGroup[g.key] || g.defaultKeep)) }));
+        const r = await api.products.merge(groupsPayload);
+        setResult({ done: r.merged + r.deactivated, failed: 0, messages: r.errors, merged: r.merged, deactivated: r.deactivated });
+      } catch (e: any) {
+        setResult({ done: 0, failed: 1, messages: [e.message || 'Ошибка объединения'] });
+      }
+      setBusy(false);
+      await onDone();
+      return;
+    }
     let done = 0; const messages: string[] = [];
     let failed = 0;
     for (const g of groups) {
@@ -5442,10 +5460,16 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
 
         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>Что делать с дублями</div>
         <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="radio" name="dupmode" checked={mode === 'merge'} onChange={() => setMode('merge')} /> Объединить с основной</label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="radio" name="dupmode" checked={mode === 'deactivate'} onChange={() => setMode('deactivate')} /> Деактивировать дубли (скрыть из активных)</label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="radio" name="dupmode" checked={mode === 'delete'} onChange={() => setMode('delete')} /> Удалить дубли</label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 14 }}><input type="radio" name="dupmode" checked={mode === 'view'} onChange={() => setMode('view')} /> Только показать</label>
         </div>
+        {mode === 'merge' && (
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>
+            Остатки дублей складываются с остатками основной карточки (по тем же складам); переносятся недостающие цены, фото, описание, теги и флаг выгрузки на сайт. Дубли удаляются — если на них есть документы/движения, они автоматически деактивируются, сохраняя историю.
+          </div>
+        )}
 
         <div style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: 10 }}>
           <div style={{ fontSize: 13, marginBottom: 10 }}>
@@ -5472,7 +5496,7 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
                       {it.syncToOzon && <span style={{ padding: '1px 6px', borderRadius: 6, background: '#005BFF', color: '#fff', fontSize: 11 }}>OZON</span>}
                       <span style={{ fontSize: 12 }}>остаток: <b>{stock}</b></span>
                       {it.isActive === false && <span style={{ fontSize: 11, color: '#dc2626' }}>неактивна</span>}
-                      <span style={{ fontSize: 11, fontWeight: 600, color: isKeep ? 'var(--accent, #007AFF)' : 'var(--text-muted)' }}>{isKeep ? 'Оставить' : (mode === 'delete' ? 'Удалить' : mode === 'deactivate' ? 'Деактивировать' : '')}</span>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: isKeep ? 'var(--accent, #007AFF)' : 'var(--text-muted)' }}>{isKeep ? 'Оставить' : (mode === 'merge' ? 'В основную' : mode === 'delete' ? 'Удалить' : mode === 'deactivate' ? 'Деактивировать' : '')}</span>
                     </label>
                   );
                 })}
@@ -5484,7 +5508,7 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
 
         {result && (
           <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: result.failed ? '#fee2e2' : '#dcfce7', color: result.failed ? '#dc2626' : '#16a34a', fontSize: 13 }}>
-            Обработано: {result.done}{result.failed ? `, не удалось: ${result.failed} (есть связанные документы/движения — выберите «Деактивировать»)` : ''}
+            {result.merged !== undefined ? `Объединено и удалено дублей: ${result.merged}${result.deactivated ? `, деактивировано (есть документы): ${result.deactivated}` : ''}` : `Обработано: ${result.done}`}{result.failed ? `, не удалось: ${result.failed} (есть связанные документы/движения — выберите «Деактивировать»)` : ''}
             {result.messages.length > 0 && <div style={{ fontSize: 12, marginTop: 4 }}>{result.messages.join('; ')}</div>}
           </div>
         )}
@@ -5493,7 +5517,7 @@ function DuplicatesModal({ products, onClose, onDone }: { products: any[]; onClo
           <button onClick={onClose} style={btnGhost}>Закрыть</button>
           {mode !== 'view' && (
             <button onClick={apply} disabled={busy || !groups.length} style={{ ...btnPrimary, opacity: busy || !groups.length ? 0.5 : 1, background: mode === 'delete' ? '#dc2626' : btnPrimary.background }}>
-              {busy ? 'Выполняется…' : mode === 'delete' ? `Удалить дубли (${totalDupItems})` : `Деактивировать дубли (${totalDupItems})`}
+              {busy ? 'Выполняется…' : mode === 'merge' ? `Объединить дубли (${totalDupItems})` : mode === 'delete' ? `Удалить дубли (${totalDupItems})` : `Деактивировать дубли (${totalDupItems})`}
             </button>
           )}
         </div>
