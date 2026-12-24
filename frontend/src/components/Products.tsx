@@ -2247,7 +2247,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
     try { localStorage.setItem('wecrm_open_product', product.article); } catch { /* ignore */ }
     window.dispatchEvent(new CustomEvent('wecrm:open-product'));
   };
-  const [form, setForm] = useState<{ name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages: string[]; payLink: string; payLinkYear: string; crmRenewMonths: string; crmCameras: boolean; crmSubscriptions: boolean; crmAccounting: boolean; crmVideoNotes: boolean; crmCalls: boolean; crmIntegrations: string[]; sku: string; unit: string; barcode: string; weight: string; width: string; height: string; depth: string; brand: string; tnved: string; syncToVk: boolean; syncToOzon: boolean; syncToWb: boolean; syncToAvito: boolean; onVitrine: boolean; ownProduction: boolean; isSubscription: boolean; description: string; tags: string[] }>({
+  const [form, setForm] = useState<{ name: string; kind: 'product' | 'service' | 'crm_subscription'; crmAllowedPages: string[]; payLink: string; payLinkYear: string; crmRenewMonths: string; crmCameras: boolean; crmSubscriptions: boolean; crmAccounting: boolean; crmVideoNotes: boolean; crmCalls: boolean; crmIntegrations: string[]; sku: string; unit: string; barcode: string; weight: string; width: string; height: string; depth: string; brand: string; tnved: string; syncToVk: boolean; syncToOzon: boolean; syncToWb: boolean; syncToAvito: boolean; syncToWordpress: boolean; onVitrine: boolean; ownProduction: boolean; isSubscription: boolean; description: string; tags: string[] }>({
     name: isNew ? '' : product.name,
     kind: isNew ? 'product' : (product.kind as any) || 'product',
     crmAllowedPages: isNew ? [] : (Array.isArray((product as any).crmAllowedPages) ? (product as any).crmAllowedPages : []),
@@ -2269,6 +2269,7 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
     syncToOzon: isNew ? false : product.syncToOzon,
     syncToWb: isNew ? false : (product as any).syncToWb,
     syncToAvito: isNew ? false : ((product as any).syncToAvito ?? false),
+    syncToWordpress: isNew ? false : ((product as any).syncToWordpress ?? false),
     onVitrine: isNew ? false : product.onVitrine,
     ownProduction: isNew ? false : !!product.ownProduction,
     isSubscription: isNew ? false : product.isSubscription,
@@ -2579,6 +2580,13 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
             </div>
           )}
           {/* «Собственное производство»: товар реализации, дополнительно видимый в контуре «Производство» */}
+          {division === 'sale' && form.kind === 'product' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!form.syncToWordpress} onChange={e => setForm({ ...form, syncToWordpress: e.target.checked })} style={{ width: 16, height: 16 }} />
+              WordPress (WooCommerce)
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>— выгружать на сайт</span>
+            </label>
+          )}
           {division === 'sale' && form.kind !== 'crm_subscription' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
               <input type="checkbox" checked={form.ownProduction} onChange={e => setForm({ ...form, ownProduction: e.target.checked })} style={{ width: 16, height: 16 }} />

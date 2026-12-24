@@ -1251,7 +1251,7 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, kind, syncToVk, syncToOzon, syncToWb, syncToAvito, syncToDromBaza, syncToYandexMarket, onVitrine, isSubscription, categoryId, tags, division, ownProduction } = req.body;
+    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, kind, syncToVk, syncToOzon, syncToWb, syncToAvito, syncToDromBaza, syncToYandexMarket, syncToWordpress, onVitrine, isSubscription, categoryId, tags, division, ownProduction } = req.body;
     if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
     const productKind = ['service', 'crm_subscription'].includes(kind) ? kind : 'product';
     // Категория из дерева 1С (группы/виды номенклатуры)
@@ -1305,6 +1305,7 @@ router.post('/', async (req, res) => {
         syncToDromBaza: productKind === 'product' && !!syncToDromBaza,
         // «Яндекс Маркет» актуально только для товаров, не для услуг
         syncToYandexMarket: productKind === 'product' && !!syncToYandexMarket,
+        syncToWordpress: productKind === 'product' && !!syncToWordpress,
         onVitrine: !!onVitrine,
         // «Подписка» актуальна только для услуг
         isSubscription: productKind === 'service' && !!isSubscription,
@@ -1867,7 +1868,7 @@ router.get('/:id', async (req, res) => {
  */
 router.patch('/:id', async (req, res) => {
   try {
-    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, isActive, kind, syncToVk, syncToOzon, syncToWb, syncToAvito, syncToDromBaza, syncToYandexMarket, onVitrine, isSubscription, categoryId, tags, ownProduction } = req.body;
+    const { name, sku, description, category, subcategory, unit, barcode, weight, width, height, depth, brand, tnved, isActive, kind, syncToVk, syncToOzon, syncToWb, syncToAvito, syncToDromBaza, syncToYandexMarket, syncToWordpress, onVitrine, isSubscription, categoryId, tags, ownProduction } = req.body;
     const existing = await prisma.product.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Товар не найден' });
     const data: any = {};
@@ -1898,6 +1899,7 @@ router.patch('/:id', async (req, res) => {
     if (syncToDromBaza !== undefined) data.syncToDromBaza = (data.kind ?? existing.kind) === 'product' && !!syncToDromBaza;
     // «Яндекс Маркет» актуально только для товаров, не для услуг
     if (syncToYandexMarket !== undefined) data.syncToYandexMarket = (data.kind ?? existing.kind) === 'product' && !!syncToYandexMarket;
+    if (syncToWordpress !== undefined) data.syncToWordpress = (data.kind ?? existing.kind) === 'product' && !!syncToWordpress;
     if (brand !== undefined) data.brand = brand?.trim() || null;
     if (tnved !== undefined) data.tnved = tnved?.trim() || null;
     for (const f of ['weight', 'width', 'height', 'depth'] as const) {
@@ -1928,6 +1930,7 @@ router.patch('/:id', async (req, res) => {
       data.syncToAvito = false;
       data.syncToDromBaza = false;
       data.syncToYandexMarket = false;
+      data.syncToWordpress = false;
       data.onVitrine = false;
       data.ownProduction = false;
     }
