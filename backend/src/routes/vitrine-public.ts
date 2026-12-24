@@ -68,7 +68,22 @@ router.post('/checkout', async (req, res) => {
     const finalTotal = Math.max(0, Math.round((calc.totalBeforePoints - pointsSpent) * 100) / 100);
     const earnedPoints = Math.round(finalTotal * (calc.cashbackPercent / 100) * 100) / 100;
 
-    const whId = b.warehouseId || (await prisma.warehouse.findFirst({ where: { isActive: true } }))?.id;
+    // Склад: если не выбран явно — подбираем активный склад, где есть свободный остаток ВСЕХ позиций
+    let whId = b.warehouseId as string | undefined;
+    if (!whId) {
+      const whs = await prisma.warehouse.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } });
+      for (const w of whs) {
+        const balances = await prisma.stockBalance.findMany({ where: { warehouseId: w.id, productId: { in: items.map((i: any) => i.productId) } } });
+        const svcIds = new Set((await prisma.product.findMany({ where: { id: { in: items.map((i: any) => i.productId) }, kind: 'service' }, select: { id: true } })).map((x: any) => x.id));
+        const ok = items.every((it: any) => {
+          if (svcIds.has(it.productId)) return true;
+          const st = balances.find((x: any) => x.productId === it.productId);
+          return st ? (st.quantity - st.reserved) >= Number(it.quantity) : false;
+        });
+        if (ok) { whId = w.id; break; }
+      }
+      if (!whId) return res.status(400).json({ error: 'Ни на одном активном складе нет достаточного остатка по всем позициям корзины' });
+    }
     if (!whId) return res.status(400).json({ error: 'Склад не найден' });
     const PAYMENT_METHODS = ['cash', 'card', 'invoice', 'postpone'];
     const pm = PAYMENT_METHODS.includes(b.paymentMethod) ? b.paymentMethod : null;
