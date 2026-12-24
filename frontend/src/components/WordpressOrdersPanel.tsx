@@ -49,7 +49,7 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
       setTotal(r.total ?? (r.items?.length ?? 0));
       if (r.statuses) {
         const merged: Record<string, string> = { ...STATUS_LABELS };
-        for (const k of Object.keys(r.statuses)) merged[k] = STATUS_LABELS[k] || r.statuses[k];
+        for (const k of Object.keys(r.statuses)) { const v: any = r.statuses[k]; merged[k] = STATUS_LABELS[k] || (typeof v === 'string' ? v : String(v?.name || k)); }
         setStatuses(merged);
       }
     } catch (e: any) {
@@ -95,7 +95,7 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(1); }} style={{ ...btnStyle, padding: '8px 10px' }}>
           <option value="">Все статусы ({total})</option>
-          {Object.entries(statuses).filter(([k]) => k !== 'checkout-draft').map(([k, label]) => <option key={k} value={k}>{label} ({k})</option>)}
+          {Object.entries(statuses).filter(([k]) => k !== 'checkout-draft').map(([k, label]) => <option key={k} value={k}>{String(label)} ({k})</option>)}
         </select>
         <button onClick={() => load()} disabled={busy} style={{ ...btnStyle, opacity: busy ? 0.6 : 1 }}>{busy ? 'Загрузка…' : 'Обновить с сайта'}</button>
         <button onClick={importToDeals} disabled={importBusy} title="Создать сделки и контакты для новых заказов сайта" style={{ ...btnStyle, opacity: importBusy ? 0.6 : 1 }}>{importBusy ? 'Импорт…' : 'Импортировать новые в сделки'}</button>
@@ -135,7 +135,7 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
                         style={{ ...btnStyle, padding: '4px 10px', border: 'none', borderRadius: 8, fontWeight: 600, fontSize: 12, ...statusBadgeStyle(o.status), opacity: statusBusy === o.id ? 0.5 : 1 }}
                       >
                         {!Object.prototype.hasOwnProperty.call(statuses, o.status) && <option value={o.status}>{o.status}</option>}
-                        {Object.entries(statuses).filter(([k]) => k !== 'checkout-draft').map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                        {Object.entries(statuses).filter(([k]) => k !== 'checkout-draft').map(([k, label]) => <option key={k} value={k}>{String(label)}</option>)}
                       </select>
                     </td>
                     <td style={tdStyle}>

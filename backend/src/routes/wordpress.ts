@@ -84,7 +84,15 @@ router.get('/orders-site', async (req, res) => {
 
     // Справочник статусов магазина
     let statuses: Record<string, string> = {};
-    try { statuses = await wooApi('GET', '/orders/statuses', s); } catch { /* не критично */ }
+    try {
+      const rawStatuses = await wooApi('GET', '/orders/statuses', s);
+      // WC /orders/statuses отдаёт { slug: { name, slug } | string } — приводим к строкам
+      if (rawStatuses && typeof rawStatuses === 'object') {
+        for (const [k, v] of Object.entries(rawStatuses)) {
+          statuses[k] = typeof v === 'string' ? v : String((v as any)?.name || k);
+        }
+      }
+    } catch { /* не критично */ }
 
     // Локальные связки «заказ → сделка/контакт»
     const ids = rawOrders.map(o => Number(o.id)).filter(Boolean);
