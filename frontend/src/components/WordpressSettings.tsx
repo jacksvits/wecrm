@@ -243,7 +243,7 @@ export default function WordpressSettings() {
         <label style={labelStyle}>Автосинхронизация товаров, минут (0 — только вручную)</label>
         <input
           value={String(form.productSyncMinutes)}
-          onChange={e => setForm({ ...form, productSyncMinutes: e.target.value.replace(/[^\d]/g, '') })}
+          onChange={e => setForm({ ...form, productSyncMinutes: Number(e.target.value.replace(/[^\d]/g, '')) })}
           style={{ ...inputStyle, maxWidth: 160 }}
           inputMode="numeric"
         />
@@ -258,7 +258,7 @@ export default function WordpressSettings() {
         <label style={labelStyle}>Автосинхронизация заказов, минут (0 — только вручную)</label>
         <input
           value={String(form.orderSyncMinutes)}
-          onChange={e => setForm({ ...form, orderSyncMinutes: e.target.value.replace(/[^\d]/g, '') })}
+          onChange={e => setForm({ ...form, orderSyncMinutes: Number(e.target.value.replace(/[^\d]/g, '')) })}
           style={{ ...inputStyle, maxWidth: 160 }}
           inputMode="numeric"
         />
