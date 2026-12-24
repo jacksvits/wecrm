@@ -498,7 +498,7 @@ router.get('/meta/price-types', async (req, res) => {
  */
 router.post('/meta/price-types', async (req, res) => {
   try {
-    const { name, label, color, sortOrder, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, division, kind, basePriceTypeId, markupPercent, roundEnabled, roundTo } = req.body;
+    const { name, label, color, sortOrder, forVitrine, forVk, forOzon, forWb, forAvito, forWordpress, isRetail, forCashless, division, kind, basePriceTypeId, markupPercent, roundEnabled, roundTo } = req.body;
     if (!name?.trim() || !label?.trim()) return res.status(400).json({ error: 'Название и метка обязательны' });
     const count = await prisma.priceType.count();
     // Валидация зависимого вида цен
@@ -527,6 +527,8 @@ router.post('/meta/price-types', async (req, res) => {
     if (forWb) { await resetPriceTypeFlag('for_wb'); await setPriceTypeFlag('for_wb', priceType.id, true); }
     // опция «Авито»: эксклюзивный флаг — отмеченным может быть только один вид цен
     if (forAvito) { await resetPriceTypeFlag('for_avito'); await setPriceTypeFlag('for_avito', priceType.id, true); }
+    // опция «WordPress»: эксклюзивный флаг — отмеченным может быть только один вид цен
+    if (forWordpress) { await resetPriceTypeFlag('for_wordpress'); await setPriceTypeFlag('for_wordpress', priceType.id, true); }
     res.status(201).json(priceType);
   } catch (err: any) {
     if (err.code === 'P2002') return res.status(400).json({ error: 'Такой вид цены уже есть' });
@@ -576,6 +578,11 @@ router.patch('/meta/price-types/:id', async (req, res) => {
     if (req.body.forAvito !== undefined) {
       if (req.body.forAvito) { await resetPriceTypeFlag('for_avito'); await setPriceTypeFlag('for_avito', req.params.id, true); }
       else await setPriceTypeFlag('for_avito', req.params.id, false);
+    }
+    // опция «WordPress»: эксклюзивный флаг — при включении снимаем с остальных видов цен
+    if (req.body.forWordpress !== undefined) {
+      if (req.body.forWordpress) { await resetPriceTypeFlag('for_wordpress'); await setPriceTypeFlag('for_wordpress', req.params.id, true); }
+      else await setPriceTypeFlag('for_wordpress', req.params.id, false);
     }
     // Зависимый вид цен: смена типа/базы/наценки/округления (валидация как при создании)
     const newKind = req.body.kind !== undefined ? (req.body.kind === 'dependent' ? 'dependent' : 'fixed') : existing.kind;

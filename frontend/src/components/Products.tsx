@@ -3214,6 +3214,7 @@ function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: 
   const [forOzon, setForOzon] = useState(isNew ? false : !!priceType.forOzon);
   const [forWb, setForWb] = useState(isNew ? false : !!priceType.forWb);
   const [forAvito, setForAvito] = useState(isNew ? false : !!priceType.forAvito);
+  const [forWordpress, setForWordpress] = useState(isNew ? false : !!(priceType as any).forWordpress);
   const [isRetail, setIsRetail] = useState(isNew ? false : !!priceType.isRetail);
   const [forCashless, setForCashless] = useState(isNew ? false : !!priceType.forCashless);
   // Тип расчёта: fixed — цена задаётся вручную; dependent — вычисляется от базового вида цен с наценкой
@@ -3235,8 +3236,8 @@ function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: 
         roundEnabled: kind === 'dependent' ? roundEnabled : false,
         roundTo: kind === 'dependent' ? Number(roundTo) : 100,
       };
-      if (isNew) await api.products.priceTypes.create({ name, label, color, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, division, ...depFields });
-      else await api.products.priceTypes.update(priceType.id, { label, color, forVitrine, forVk, forOzon, forWb, forAvito, isRetail, forCashless, ...depFields });
+      if (isNew) await api.products.priceTypes.create({ name, label, color, forVitrine, forVk, forOzon, forWb, forAvito, forWordpress, isRetail, forCashless, division, ...depFields });
+      else await api.products.priceTypes.update(priceType.id, { label, color, forVitrine, forVk, forOzon, forWb, forAvito, forWordpress, isRetail, forCashless, ...depFields });
       onSaved();
     } catch (e: any) { setError(e.message || 'Ошибка'); }
   };
@@ -3322,9 +3323,18 @@ function PriceTypeModal({ priceType, division, onClose, onSaved }: { priceType: 
             <input type="checkbox" checked={forAvito} onChange={e => setForAvito(e.target.checked)} />
             Для АВИТО
           </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: 'pointer' }}>
+            <input type="checkbox" checked={forWordpress} onChange={e => setForWordpress(e.target.checked)} />
+            Для WordPress
+          </label>
           {forOzon && (
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -6 }}>
               Этот вид цен будет использоваться при синхронизации с OZON Seller вместо розничного. Отметить можно только один вид цен.
+            </div>
+          )}
+          {forWordpress && (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -6 }}>
+              Этот вид цен будет использоваться при синхронизации цен с сайтом WordPress (WooCommerce). Отметить можно только один вид цен.
             </div>
           )}
           {forAvito && (
