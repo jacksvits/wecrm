@@ -398,8 +398,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 
   // Фильтр по виду: все / товары / услуги
   const [kindFilter, setKindFilter] = useState<'all' | 'product' | 'service'>('all');
-  // Фильтр «В наличии»: только позиции с суммарным остатком >= 1
-  const [inStockOnly, setInStockOnly] = useState(false);
+  // Фильтр «В наличии»: 'off' — без фильтра, 'all' — по всем складам, иначе id склада
+  const [inStockWh, setInStockWh] = useState<'off' | 'all' | string>('off');
   // Быстрый фильтр по бейджу маркетплейса/витрины
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'vk' | 'ozon' | 'wb' | 'avito' | 'ym' | 'vitrine'>('all');
 
@@ -413,14 +413,14 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     if (badgeFilter === 'avito') list = list.filter((p: any) => p.syncToAvito);
     if (badgeFilter === 'ym') list = list.filter((p: any) => p.syncToYandexMarket);
     if (badgeFilter === 'vitrine') list = list.filter(p => p.onVitrine);;
-    if (inStockOnly) list = list.filter(p => (p.stocks || []).reduce((sum, x) => sum + x.quantity, 0) >= 1);
+    if (inStockWh !== 'off') list = list.filter(p => (p.stocks || []).reduce((sum, x) => sum + ((inStockWh === 'all' || (x as any).warehouseId === inStockWh) ? x.quantity : 0), 0) >= 1);
     if (!s) return list;
     return list.filter(p =>
       p.name.toLowerCase().includes(s) ||
       (p.sku || '').toLowerCase().includes(s) ||
       (p.category || '').toLowerCase().includes(s) ||
       (p.subcategory || '').toLowerCase().includes(s));
-  }, [products, q, kindFilter, inStockOnly, badgeFilter]);
+  }, [products, q, kindFilter, inStockWh, badgeFilter]);
 
   const searching = q.trim().length > 0;
 
@@ -1154,10 +1154,18 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                 </button>
               ))}
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none' }}>
-              <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} />
-              В наличии
-            </label>
+            <select
+              value={inStockWh}
+              onChange={e => setInStockWh(e.target.value)}
+              title="Показывать позиции с остатком: на всех складах или на выбранном"
+              style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', fontSize: 13, background: inStockWh === 'off' ? '#fff' : 'var(--accent, #007AFF)', color: inStockWh === 'off' ? 'var(--text-primary)' : '#fff', cursor: 'pointer', maxWidth: 220 }}
+            >
+              <option value="off">— Наличие —</option>
+              <option value="all">В наличии: все склады</option>
+              {warehouses.filter(w => w.isActive).map(w => (
+                <option key={w.id} value={w.id}>В наличии: {w.name}</option>
+              ))}
+            </select>
             <select
               value={badgeFilter}
               onChange={e => setBadgeFilter(e.target.value as any)}
