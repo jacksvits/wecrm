@@ -98,7 +98,6 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
               <th style={thStyle}>Покупатель</th>
               <th style={thStyle}>Сумма</th>
               <th style={thStyle}>Статус</th>
-              <th style={thStyle}>В сделках CRM</th>
             </tr>
           </thead>
           <tbody>
@@ -122,13 +121,10 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
                         {Object.entries(statuses).filter(([k]) => k !== 'checkout-draft').map(([k, label]) => <option key={k} value={k}>{String(label)}</option>)}
                       </select>
                     </td>
-                    <td style={tdStyle}>
-                      {o.dealTitle ? <span title={o.dealTitle} style={{ fontSize: 12, color: 'var(--accent, #007AFF)' }}>✓ Сделка ({o.dealStage || ''})</span> : <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>—</span>}
-                    </td>
                   </tr>
                   {open && (
                     <tr key={`${o.id}-details`}>
-                      <td colSpan={6} style={{ padding: 14, borderBottom: '2px solid var(--border-color)', background: 'var(--bg-hover, rgba(0,0,0,0.02))' }}>
+                      <td colSpan={5} style={{ padding: 14, borderBottom: '2px solid var(--border-color)', background: 'var(--bg-hover, rgba(0,0,0,0.02))' }}>
                         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1fr) 2fr', gap: 20 }}>
                           <div>
                             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>Кто заказал</div>
@@ -173,7 +169,7 @@ export default function WordpressOrdersPanel({ domain }: { domain: string }) {
               );
             })}
             {!orders.length && !busy && (
-              <tr><td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)', padding: 30 }}>Заказов с сайта не найдено</td></tr>
+              <tr><td colSpan={5} style={{ ...tdStyle, textAlign: 'center', color: 'var(--text-muted)', padding: 30 }}>Заказов с сайта не найдено</td></tr>
             )}
           </tbody>
         </table>
