@@ -22,7 +22,14 @@ function parseBody(b: any) {
   if (!Number.isFinite(cashbackPercent) || cashbackPercent < 0 || cashbackPercent > 100) throw new Error('Кэшбэк — от 0 до 100%');
   const limitUses = numOrNull(b?.limitUses);
   const minOrderSum = numOrNull(b?.minOrderSum);
-  const dateOrNull = (v: any) => (v ? new Date(v) : null);
+  // datetime-local приходит без часового пояса — трактуем как московское время (МСК = UTC+3),
+  // иначе в UTC-контейнере начало акции сдвигалось на +3 часа
+  const dateOrNull = (v: any) => {
+    if (!v) return null;
+    const str = String(v).trim();
+    if (/Z$|[+-]\d{2}:?\d{2}$/.test(str)) return new Date(str);
+    return new Date(str.length === 16 ? `${str}:00+03:00` : `${str}+03:00`);
+  };
   return {
     title, kind, valueType, value,
     promoCode: kind === 'promocode' ? String(b.promoCode).trim() : (b?.promoCode ? String(b.promoCode).trim() : null),

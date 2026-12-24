@@ -102,13 +102,25 @@ export default function VitrineDiscountsPanel() {
   const fmtVal = (c: any) => c.valueType === 'percent' ? `${c.value}%` : `${c.value} ₽`;
   const set = (k: string, v: any) => setForm((prev: any) => ({ ...prev, [k]: v }));
 
+  const campaignState = (c: any): { label: string; bg: string; color: string } => {
+    const now = Date.now();
+    if (!c.isActive) return { label: 'Выкл.', bg: '#f3f4f6', color: '#6b7280' };
+    if (c.startAt && new Date(c.startAt).getTime() > now) return { label: `Запланирована с ${new Date(c.startAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`, bg: '#fef3c7', color: '#92400e' };
+    if (c.endAt && new Date(c.endAt).getTime() < now) return { label: 'Завершена', bg: '#f3f4f6', color: '#6b7280' };
+    if (c.limitUses != null && c.usedCount >= c.limitUses) return { label: 'Лимит исчерпан', bg: '#fee2e2', color: '#b91c1c' };
+    return { label: 'Активна', bg: '#dcfce7', color: '#166534' };
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 760, lineHeight: 1.5 }}>
           Скидки и акции действуют на встроенной витрине (/shop). На позицию применяется максимальная скидка из подходящих акций; от суммы заказа — одна лучшая. Кэшбэк начисляется баллами на кошелёк покупателя (привязка по телефону/email при заказе).
         </div>
-        <button onClick={openNew} className="btn-action" style={{ padding: '9px 18px', fontWeight: 600 }}>+ Создать акцию</button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <a href="/shop" target="_blank" rel="noopener noreferrer" style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid var(--border-color)', textDecoration: 'none', color: 'var(--text-primary)', fontSize: 13, fontWeight: 600, background: 'var(--bg-card)' }}>Открыть витрину ↗</a>
+          <button onClick={openNew} className="btn-action" style={{ padding: '9px 18px', fontWeight: 600 }}>+ Создать акцию</button>
+        </div>
       </div>
       {error && !modal && <div style={{ color: '#ef4444', marginBottom: 8 }}>{error}</div>}
       {loading ? <div style={{ color: 'var(--text-muted)' }}>Загрузка...</div> : (
@@ -143,11 +155,11 @@ export default function VitrineDiscountsPanel() {
                   <td style={{ padding: '10px', fontWeight: 700, color: '#ef4444' }}>{fmtVal(c)}</td>
                   <td style={{ padding: '10px', color: '#16a34a', fontWeight: 600 }}>{c.cashbackPercent > 0 ? `+${c.cashbackPercent}%` : '—'}</td>
                   <td style={{ padding: '10px', fontSize: 12, color: 'var(--text-muted)' }}>
-                    {c.startAt ? new Date(c.startAt).toLocaleDateString('ru-RU') : '—'} → {c.endAt ? new Date(c.endAt).toLocaleDateString('ru-RU') : 'бессрочно'}
+                    {c.startAt ? new Date(c.startAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'сразу'} → {c.endAt ? new Date(c.endAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'бессрочно'}
                   </td>
                   <td style={{ padding: '10px' }}>{c.usedCount}{c.limitUses ? ` / ${c.limitUses}` : ''}</td>
                   <td style={{ padding: '10px' }}>
-                    <span style={{ padding: '2px 8px', borderRadius: 8, fontSize: 11, background: c.isActive ? '#dcfce7' : '#f3f4f6', color: c.isActive ? '#166534' : '#6b7280' }}>{c.isActive ? 'Активна' : 'Выкл.'}</span>
+                    {(() => { const st = campaignState(c); return <span style={{ padding: '3px 8px', borderRadius: 8, fontSize: 11, fontWeight: 600, background: st.bg, color: st.color }}>{st.label}</span>; })()}
                   </td>
                   <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
                     <button onClick={() => openEdit(c)} style={{ marginRight: 6, padding: '5px 10px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', cursor: 'pointer', fontSize: 12 }}>Изменить</button>
