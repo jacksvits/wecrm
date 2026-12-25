@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { computeCart, findContactByIdentity, getActiveCampaigns, maxSpendablePoints } from '../lib/discount-calc.js';
+import { optionalAuthMiddleware, type AuthRequest } from '../middleware/auth.js';
 
 // Публичные эндпоинты скидок и баллов витрины — БЕЗ authMiddleware (покупатели без входа в CRM).
 const router = Router();
@@ -30,43 +31,86 @@ router.get('/campaigns', async (_req, res) => {
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
-router.post('/cart-calc', async (req, res) => {
+
+// Поиск контакта для баллов/заказа:
+// 1) привязанный к CRM-пользователю контакт (Contact.userId), если пользователь не указал другой телефон вручную;
+// 2) контакт по указанному телефону/email;
+// 3) контакт по email профиля авторизованного пользователя.
+async function resolveBuyerContact(db: any, userId: string | undefined, phone?: string | null, email?: string | null) {
+  const ph = String(phone || '').trim();
+  const em = String(email || '').trim();
+  if (userId) {
+    const linked = await db.contact.findFirst({ where: { userId } });
+    if (linked) {
+      let sameOrEmptyPhone = !ph;
+      if (ph) {
+        const ld = String(linked.phone || (Array.isArray(linked.phones) ? linked.phones[0] : '') || '').replace(/\D/g, '').slice(-10);
+        const pd = ph.replace(/\D/g, '').slice(-10);
+        sameOrEmptyPhone = !pd || ld === pd;
+      }
+      if (sameOrEmptyPhone) return linked;
+    }
+  }
+  const found = await findContactByIdentity(db, ph, em);
+  if (found) return found;
+  if (userId && !em) {
+    const u = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+    if (u?.email) {
+      const byProf = await findContactByIdentity(db, null, u.email);
+      if (byProf) return byProf;
+    }
+  }
+  return null;
+}
+
+router.post('/cart-calc', optionalAuthMiddleware, async (req: AuthRequest, res) => {
   try {
     const b: any = req.body || {};
     const calc = await computeCart(prisma, { items: Array.isArray(b.items) ? b.items : [], promoCode: b.promoCode });
     let walletBalance = 0;
-    const contact = await findContactByIdentity(prisma, b.phone, b.email);
+    const contact = await resolveBuyerContact(prisma, req.user?.id, b.phone, b.email);
     if (contact) {
       const w = await prisma.contactWallet.findUnique({ where: { contactId: contact.id } });
       walletBalance = w?.balance ?? 0;
     }
     const maxPoints = maxSpendablePoints(calc.totalBeforePoints, walletBalance);
-    res.json({ ...calc, walletBalance, maxSpendPoints: maxPoints, contactFound: !!contact });
+    const cPhone = contact ? (contact.phone || (Array.isArray(contact.phones) && contact.phones[0]) || null) : null;
+    const cEmail = contact ? (contact.email || (Array.isArray(contact.emails) && contact.emails[0]) || null) : null;
+    res.json({ ...calc, walletBalance, maxSpendPoints: maxPoints, contactFound: !!contact, contactId: contact?.id || null, contactPhone: cPhone, contactEmail: cEmail });
   } catch (e: any) {
     console.error('[vitrine-promo:cart-calc]', e);
     res.status(500).json({ error: e.message });
   }
 });
 
-router.post('/checkout', async (req, res) => {
+router.post('/checkout', optionalAuthMiddleware, async (req: AuthRequest, res) => {
   const b: any = req.body || {};
   const items = Array.isArray(b.items) ? b.items.filter((i: any) => i && i.productId && Number(i.quantity) > 0) : [];
   if (!items.length) return res.status(400).json({ error: 'Корзина пуста' });
-  const phone = String(b.phone || '').trim() || null;
-  const email = String(b.email || '').trim().toLowerCase() || null;
-  if (!phone && !email) return res.status(400).json({ error: 'Укажите телефон или email — по ним привязывается кошелёк баллов' });
+  let phone = String(b.phone || '').trim() || null;
+  let email = String(b.email || '').trim().toLowerCase() || null;
 
   try {
-    let contact = await findContactByIdentity(prisma, phone, email);
+    let contact = await resolveBuyerContact(prisma, req.user?.id, phone, email);
+    if (contact) {
+      if (!phone) phone = contact.phone || (Array.isArray(contact.phones) && contact.phones[0]) || null;
+      if (!email) email = (contact.email || (Array.isArray(contact.emails) && contact.emails[0]) || '').toLowerCase() || null;
+    }
+    if (!phone && !email) return res.status(400).json({ error: 'Укажите телефон или email — по ним привязывается кошелёк баллов' });
+    const linkUserId = req.user && !(req.user as any).isGuest ? req.user.id : undefined;
     if (!contact) {
       contact = await prisma.contact.create({
         data: {
           name: String(b.name || '').trim() || phone || email || 'Покупатель',
           phone, email, phones: phone ? [phone] : [], emails: email ? [email] : [],
+          ...(linkUserId ? { userId: linkUserId } : {}),
         },
       });
-    } else {
-      // Дополняем недостающие телефон/email у найденного контакта
+    } else if (linkUserId && !contact.userId) {
+      await prisma.contact.update({ where: { id: contact.id }, data: { userId: linkUserId } }).catch(() => {});
+    }
+    // Дополняем недостающие телефон/email у найденного контакта
+    if (contact) {
       const patch: any = {};
       if (phone && !contact.phone) { patch.phone = phone; patch.phones = [...(contact.phones || []), phone]; }
       if (email && !contact.email) { patch.email = email; patch.emails = [...(contact.emails || []), email]; }

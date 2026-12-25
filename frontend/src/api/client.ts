@@ -40,8 +40,8 @@ export const api = {
   vitrinePromo: {
     campaigns: (): Promise<any[]> => fetch(`${API_URL}/api/vitrine-promo/campaigns`).then(r => r.ok ? r.json() : []),
     settings: (): Promise<{ sliderStyle: string; cardStyle?: string }> => fetch(`${API_URL}/api/vitrine-promo/settings`).then(r => r.ok ? r.json() : { sliderStyle: 'gloss' }).catch(() => ({ sliderStyle: 'gloss' })),
-    cartCalc: (data: any): Promise<any> => fetch(`${API_URL}/api/vitrine-promo/cart-calc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(r => r.json()),
-    checkout: (data: any): Promise<any> => fetch(`${API_URL}/api/vitrine-promo/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Ошибка оформления заказа'); return j; }),
+    cartCalc: (data: any): Promise<any> => fetch(`${API_URL}/api/vitrine-promo/cart-calc`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(getToken() ? { 'X-Auth-Token': getToken()! } : {}) }, body: JSON.stringify(data) }).then(r => r.json()),
+    checkout: (data: any): Promise<any> => fetch(`${API_URL}/api/vitrine-promo/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(getToken() ? { 'X-Auth-Token': getToken()! } : {}) }, body: JSON.stringify(data) }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Ошибка оформления заказа'); return j; }),
   },
   labels: {
     templates: (): Promise<LabelTemplate[]> => fetchApi('/api/label-templates'),

@@ -36,13 +36,13 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [onlyDiscount, setOnlyDiscount] = useState(false);
   // Мобильный слайдер акций: определение ширины экрана, индекс активного слайда и плавная прокрутка
-  const [isMobilePromo, setIsMobilePromo] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
+  const [isMobilePromo, setIsMobilePromo] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 640);
   const [sliderStyle, setSliderStyle] = useState<string>('gloss');
   const [campaignCardStyle, setCampaignCardStyle] = useState<string>('aurora');
   const [promoIdx, setPromoIdx] = useState(0);
   const promoTrackRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const onResize = () => setIsMobilePromo(window.innerWidth < 768);
+    const onResize = () => setIsMobilePromo(window.innerWidth <= 640);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -845,7 +845,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         promoCode: promoApplied || undefined,
         phone: buyerPhone.trim() || undefined,
         email: buyerEmail.trim() || undefined,
-      }).then(r => { if (r && !r.error) setCartCalc(r); }).catch(() => {});
+      }).then(r => { if (r && !r.error) { setCartCalc(r); if (r.contactPhone) setBuyerPhone(prev => prev || r.contactPhone); if (r.contactEmail) setBuyerEmail(prev => prev || r.contactEmail); } }).catch(() => {});
     }, 350);
     return () => clearTimeout(t);
   }, [cartOpen, cart, promoApplied, buyerPhone, buyerEmail]);
@@ -1155,11 +1155,6 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
           </button>
         </div>
       )}
-      {campaigns.length > 0 && isMobilePromo && (
-        <div style={{ margin: '0 0 10px', flexShrink: 0 }}>
-          <VitrinePromoSlider campaigns={campaigns} style={sliderStyle as any} onAction={promoAction} />
-        </div>
-      )}
       <div ref={layoutRef} className="vitrine-layout" style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
         <div className={'vitrine-cat-wrap' + (catPanelOpen ? '' : ' collapsed') + (embedded ? ' embedded' : '')}>
         <aside className={'vitrine-catalog' + (catalogOpen ? ' open' : '') + (embedded ? ' embedded' + (catalogOpen ? '' : ' cat-collapsed') : '')} style={{ width: 240, flexShrink: 0, overflowY: 'auto', paddingRight: 4 }}>
@@ -1198,7 +1193,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
           </button>
         )}
                 {!activeCategoryId && !effectiveSearch.trim() ? (
-          <PromoMosaic onOpenCategory={(id) => setActiveCategoryId(id)} campaigns={campaigns} campaignCardStyle={campaignCardStyle} onCampaignAction={promoAction} />
+          <PromoMosaic onOpenCategory={(id) => setActiveCategoryId(id)} campaigns={campaigns} campaignCardStyle={campaignCardStyle} isMobilePromo={isMobilePromo} sliderStyle={sliderStyle} onCampaignAction={promoAction} />
         ) : (
         <div className={viewMode === 'cards' ? 'vitrine-grid' : 'vitrine-list'}>
           <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -2398,7 +2393,7 @@ function PromoBlockCard({ block: b, spanStyle, onOpen }: { block: PromoBlock; sp
 }
 
 /* ---------- Промо-мозаика раздела «Каталог» ---------- */
-function PromoMosaic({ onOpenCategory, campaigns = [], campaignCardStyle = 'aurora', onCampaignAction }: { onOpenCategory: (id: string) => void; campaigns?: any[]; campaignCardStyle?: string; onCampaignAction?: (c: any) => void }) {
+function PromoMosaic({ onOpenCategory, campaigns = [], campaignCardStyle = 'aurora', isMobilePromo = false, sliderStyle = 'gloss', onCampaignAction }: { onOpenCategory: (id: string) => void; campaigns?: any[]; campaignCardStyle?: string; isMobilePromo?: boolean; sliderStyle?: string; onCampaignAction?: (c: any) => void }) {
   const [blocks, setBlocks] = useState<PromoBlock[]>([]);
 
   useEffect(() => {
@@ -2414,9 +2409,15 @@ function PromoMosaic({ onOpenCategory, campaigns = [], campaignCardStyle = 'auro
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
       {!!campaigns.length && (
-        <div style={{ marginBottom: 18, paddingRight: 2 }}>
-          <VitrineCampaignsShowcase campaigns={campaigns} cardStyle={normalizeCampaignCardStyle(campaignCardStyle)} onAction={onCampaignAction} />
-        </div>
+        isMobilePromo ? (
+          <div style={{ margin: '2px 2px 12px', flexShrink: 0 }}>
+            <VitrinePromoSlider campaigns={campaigns} style={sliderStyle as any} onAction={onCampaignAction} />
+          </div>
+        ) : (
+          <div style={{ marginBottom: 18, paddingRight: 2 }}>
+            <VitrineCampaignsShowcase campaigns={campaigns} cardStyle={normalizeCampaignCardStyle(campaignCardStyle)} onAction={onCampaignAction} />
+          </div>
+        )
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gridAutoRows: '170px', gap: 16, padding: '2px' }}>
         {blocks.map(b => (
