@@ -18,9 +18,26 @@ async function downloadNative(url: string) {
   link.click();
   document.body.removeChild(link);
 }
-async function fetchBlob(url: string) { const res = await fetch(`${API_URL}${url}`, { headers: { ...(getToken() ? { 'X-Auth-Token': getToken()! } : {}) } }); if (res.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Unauthorized'); } if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || `HTTP ${res.status}`); } return res.blob(); } async function fetchApi(path: string, options?: RequestInit) { const doFetch = () => fetch(`${API_URL}${path}`, { cache: 'no-store', ...options, headers: { 'Content-Type': 'application/json', ...(getToken() ? { 'X-Auth-Token': getToken()! } : {}), ...options?.headers, }, }); let res = await doFetch(); if (res.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Unauthorized'); } if (!res.ok) { const err = await res.json().catch(() => ({})); const e: any = new Error(err.error || `HTTP ${res.status}`); e.status = res.status; e.data = err; throw e; } const ct = res.headers.get('content-type') || ''; if (!ct.includes('application/json')) { /* maintenance-страница nginx (error_page 502/503/504 =200 HTML) в окно переключения blue-green: пауза 1 c, один повтор; принимаем только валидный JSON */ const retryRes: Response | null = await new Promise(r => setTimeout(() => r(null), 1000)).then(() => doFetch().catch(() => null)); if (retryRes && retryRes.status !== 401 && retryRes.ok && String(retryRes.headers.get('content-type') || '').includes('application/json')) return retryRes.json(); const ne: any = new Error('Сервер вернул не-JSON ответ (HTML)'); ne.status = res.status; throw ne; } return res.json(); } // Вход для create/update рекламных блоков: images — массив URL (хранится на сервере как JSON-строка)
+async function fetchBlob(url: string) { const res = await fetch(`${API_URL}${url}`, { headers: { ...(getToken() ? { 'X-Auth-Token': getToken()! } : {}) } }); if (res.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Unauthorized'); } if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || `HTTP ${res.status}`); } return res.blob(); } async function fetchApiInternal(path: string, options?: RequestInit) { const doFetch = () => fetch(`${API_URL}${path}`, { cache: 'no-store', ...options, headers: { 'Content-Type': 'application/json', ...(getToken() ? { 'X-Auth-Token': getToken()! } : {}), ...options?.headers, }, }); let res = await doFetch(); if (res.status === 401) { localStorage.removeItem('token'); window.location.reload(); throw new Error('Unauthorized'); } if (!res.ok) { const err = await res.json().catch(() => ({})); const e: any = new Error(err.error || `HTTP ${res.status}`); e.status = res.status; e.data = err; throw e; } const ct = res.headers.get('content-type') || ''; if (!ct.includes('application/json')) { /* maintenance-страница nginx (error_page 502/503/504 =200 HTML) в окно переключения blue-green: пауза 1 c, один повтор; принимаем только валидный JSON */ const retryRes: Response | null = await new Promise(r => setTimeout(() => r(null), 1000)).then(() => doFetch().catch(() => null)); if (retryRes && retryRes.status !== 401 && retryRes.ok && String(retryRes.headers.get('content-type') || '').includes('application/json')) return retryRes.json(); const ne: any = new Error('Сервер вернул не-JSON ответ (HTML)'); ne.status = res.status; throw ne; } return res.json(); } // Вход для create/update рекламных блоков: images — массив URL (хранится на сервере как JSON-строка)
 export type MenuLinkItem = { key: string; title: string; url: string; isActive: boolean; sortOrder: number };
 type AdBlockInput = Omit<Partial<AdBlock>, 'images'> & { images?: string[] };
+
+// Дедупликация одновременных одинаковых GET-запросов (например auth/me и branding
+// из нескольких контекстов при старте страницы). Каждому вызывающему отдаём копию,
+// чтобы сортировка/мутация массива в одном компоненте не ломала другой.
+const inflightGetRequests = new Map<string, Promise<any>>();
+async function fetchApi(path: string, options?: RequestInit): Promise<any> {
+  const method = (options?.method || 'GET').toUpperCase();
+  if (method !== 'GET') return fetchApiInternal(path, options);
+  const clone = (data: any) => (typeof structuredClone === 'function' ? structuredClone(data) : JSON.parse(JSON.stringify(data)));
+  const existing = inflightGetRequests.get(path);
+  if (existing) return existing.then(clone);
+  const base = fetchApiInternal(path, options);
+  inflightGetRequests.set(path, base);
+  const done = () => { if (inflightGetRequests.get(path) === base) inflightGetRequests.delete(path); };
+  base.then(done, done);
+  return base.then(clone);
+}
 
 export const api = {
   discounts: {

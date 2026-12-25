@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, ReactNode 
 import { User } from '../types';
 import { api } from '../api/client';
 import { setSystemTimezone } from '../lib/formatDate';
+import { fetchBrandingData } from '../lib/branding';
 
 interface AuthContextType {
   user: User | null;
@@ -50,8 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       });
     // Системный часовой пояс организации — для форматирования дат/времени
-    fetch('/api/branding')
-      .then((r) => r.ok ? r.json() : null)
+    fetchBrandingData()
       .then((b) => setSystemTimezone(b?.timezone || null))
       .catch(() => {});
   }, []);

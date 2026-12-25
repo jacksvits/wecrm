@@ -12,7 +12,7 @@ import { useEffect, useState, useRef } from 'react' ; import { useRealtime } fro
   useEffect(() => {
     loadBadges() ;
     const t = setInterval(() => loadBadges(), 60_000) ;
-    const onVisible = () => { if (document.visibilityState === 'visible') loadBadges(true, true) ; } ;
+    const onVisible = () => { if (document.visibilityState === 'visible') loadBadges() ; } ;
     document.addEventListener('visibilitychange', onVisible) ;
     return () => { clearInterval(t) ; document.removeEventListener('visibilitychange', onVisible) ; } ;
   }, []) ;

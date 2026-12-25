@@ -4,7 +4,7 @@ import { useNotifications } from '../hooks/useNotifications';
 import { NotificationRow } from './Notifications';
 
 export default function NotificationsPage() {
-  const { items, unreadCount, markRead, markAllRead } = useNotifications();
+  const { items, unreadCount, markRead, markAllRead } = useNotifications({ limit: 9999 });
 
   return (
     <div style={{ maxWidth: 720, margin: '0 auto', padding: '20px 16px 40px' }}>

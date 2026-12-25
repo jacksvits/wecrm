@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../hooks/useAuth'
+import { fetchBrandingData } from '../lib/branding'
 
 interface BrandingData {
   splashEnabled?: boolean
@@ -19,8 +20,7 @@ export function SplashScreen() {
   const [fading, setFading] = useState(false)
 
   useEffect(() => {
-    fetch('/api/branding')
-      .then((r) => (r.ok ? r.json() : null))
+    fetchBrandingData()
       .then((d) => { if (d) setBranding(d) })
       .catch(() => {})
   }, [])

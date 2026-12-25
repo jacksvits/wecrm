@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { api } from "../api/client";
@@ -51,6 +51,61 @@ const assignableUsers = (users: User[]) =>
     const r = typeof u.role === "string" ? null : u.role;
     return r?.isAssignable !== false;
   });
+
+// Мгновенный рендер при возврате в «Задачи» из карточки или другого раздела:
+// последний снимок списка по точному ключу запроса (ограниченное LRU в памяти).
+type TaskListSnapshot = {
+  tasks: Task[];
+  users: User[];
+  projects: Project[];
+  statuses: Status[];
+  ts: number;
+};
+const taskListSnapshotCache = new Map<string, TaskListSnapshot>();
+const MAX_SNAPSHOTS = 30;
+
+type QueryState = {
+  filter: string;
+  assigneeFilter: string;
+  projectFilter: string;
+  contactFilter: string;
+  parentFilter: string;
+  search: string;
+  sortBy: string;
+  hideCompleted: boolean;
+  favoriteOnly: boolean;
+  viewMode: ViewMode;
+};
+
+const buildTaskParams = (q: QueryState): URLSearchParams => {
+  const params = new URLSearchParams();
+  if (q.filter !== "all") params.set("filter", q.filter);
+  if (q.assigneeFilter !== "all") params.set("assigneeId", q.assigneeFilter);
+  if (q.projectFilter !== "all") params.set("project", q.projectFilter);
+  if (q.contactFilter) params.set("contactId", q.contactFilter);
+  if (q.parentFilter) params.set("parentId", q.parentFilter);
+  if (q.search) params.set("search", q.search);
+  if (q.sortBy) params.set("sort", q.sortBy);
+  if (q.hideCompleted) params.set("hideCompleted", "true");
+  if (q.favoriteOnly) params.set("favorite", "true");
+  if (q.viewMode === "kanban") params.set("view", "kanban");
+  return params;
+};
+
+const snapshotKeyFor = (userId: string | undefined, q: QueryState) =>
+  `${window.location.hostname}:${userId || "anon"}:${buildTaskParams(q).toString()}`;
+
+const writeSnapshot = (key: string, data: Omit<TaskListSnapshot, "ts">) => {
+  taskListSnapshotCache.delete(key);
+  taskListSnapshotCache.set(key, { ...data, ts: Date.now() });
+  while (taskListSnapshotCache.size > MAX_SNAPSHOTS) {
+    const oldest = taskListSnapshotCache.keys().next().value;
+    if (oldest === undefined) break;
+    taskListSnapshotCache.delete(oldest);
+  }
+};
+
+const TASK_REALTIME_CHANNELS = ["tasks", "comments"];
 export function TaskList() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -65,10 +120,36 @@ export function TaskList() {
   const isGuest = (user as any)?.isGuest === true;
   const canEditTask = (task: Task) => isAdmin || task.creatorId === user?.id || (task.curators || []).some(c => c.id === user?.id);
   const [searchParams] = useSearchParams();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [statuses, setStatuses] = useState<Status[]>([]);
+  const initialFilter = searchParams.get("filter") || "all";
+  const initialAssigneeFilter = searchParams.get("assigneeId") || "all";
+  const initialFavoriteOnly = searchParams.get("favorite") === "true";
+  const initialHideCompleted = searchParams.get("hideCompleted") !== null
+    ? searchParams.get("hideCompleted") === "true"
+    : hasContactLink
+      ? false
+      : (user?.hideCompletedTasks ?? true);
+  const initialViewMode: ViewMode = (() => {
+    const saved = localStorage.getItem("taskViewMode") as ViewMode;
+    if (window.innerWidth <= 768 && saved !== "calendar") return "kanban";
+    return ["grid", "list", "kanban", "calendar"].includes(saved) ? saved : "grid";
+  })();
+  const initialQuery: QueryState = {
+    filter: initialFilter,
+    assigneeFilter: initialAssigneeFilter,
+    projectFilter: "all",
+    contactFilter: searchParams.get("contactId") || "",
+    parentFilter: searchParams.get("parentId") || "",
+    search: "",
+    sortBy: "createdAt",
+    hideCompleted: initialHideCompleted,
+    favoriteOnly: initialFavoriteOnly,
+    viewMode: initialViewMode,
+  };
+  const initialSnapshot = taskListSnapshotCache.get(snapshotKeyFor(user?.id, initialQuery));
+  const [tasks, setTasks] = useState<Task[]>(() => initialSnapshot?.tasks ?? []);
+  const [users, setUsers] = useState<User[]>(() => initialSnapshot?.users ?? []);
+  const [projects, setProjects] = useState<Project[]>(() => initialSnapshot?.projects ?? []);
+  const [statuses, setStatuses] = useState<Status[]>(() => initialSnapshot?.statuses ?? []);
   // Права роли на смену статуса: опция "Разрешить смену статуса у задач" + список доступных статусов
   const canChangeTaskStatus = isAdmin || (user as any)?.canChangeTaskStatus !== false;
   const canHandleSpam = isAdmin || (user as any)?.canHandleSpam === true;
@@ -76,19 +157,11 @@ export function TaskList() {
   const visibleStatuses = statuses.filter(
     (s) => allowedTaskStatusNames.length === 0 || allowedTaskStatusNames.includes(s.name)
   );
-  const [hideCompleted, setHideCompleted] = useState(() => {
-    const fromUrl = searchParams.get("hideCompleted");
-    return fromUrl !== null ? fromUrl === "true" : !hasContactLink; // по умолчанию завершённые скрыты; у привязанного к контакту — показываем все задачи
-  });
+  const [hideCompleted, setHideCompleted] = useState(initialHideCompleted);
   // Фильтр «Избранное» (приходит из дашборда: /tasks?favorite=true)
-  const [favoriteOnly, setFavoriteOnly] = useState(
-    () => searchParams.get("favorite") === "true",
-  );
-  const [filter, setFilter] = useState(() => searchParams.get("filter") || "all");
-  const [assigneeFilter, setAssigneeFilter] = useState<string>(() => {
-    const fromUrl = searchParams.get("assigneeId");
-    return fromUrl || "all";
-  });
+  const [favoriteOnly, setFavoriteOnly] = useState(initialFavoriteOnly);
+  const [filter, setFilter] = useState(initialFilter);
+  const [assigneeFilter, setAssigneeFilter] = useState<string>(initialAssigneeFilter);
   const [projectFilter, setProjectFilter] = useState<string>("all");
   // Режим просмотра подзадач: /tasks?parentId=<id>
   const parentFilter = searchParams.get("parentId");
@@ -99,10 +172,7 @@ export function TaskList() {
   });
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("createdAt");
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    const saved = localStorage.getItem("taskViewMode") as ViewMode;
-    return ["grid", "list", "kanban", "calendar"].includes(saved) ? saved : "grid";
-  });
+  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [preselectedParentId, setPreselectedParentId] = useState<string | null>(
@@ -141,7 +211,7 @@ export function TaskList() {
     });
   };
   // Mobile kanban states
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 768);
   const [mobileColumnIndex, setMobileColumnIndex] = useState(0);
   const defaultStatus = (statuses.find((s) => s.isDefault)?.name ||
     statuses[0]?.name ||
@@ -165,8 +235,15 @@ export function TaskList() {
   const [showContactDropdown, setShowContactDropdown] = useState(false);
   const contactDropdownRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    api.contacts.list().then(setContacts).catch(() => {});
+  // Список контактов нужен только в модалке создания/редактирования — раньше грузился
+  // целиком при каждом открытии страницы задач даже без открытия модалки (~750 КБ).
+  const contactsLoadedRef = useRef(false);
+  const ensureContactsLoaded = useCallback(() => {
+    if (contactsLoadedRef.current) return;
+    contactsLoadedRef.current = true;
+    api.contacts.list().then(setContacts).catch(() => {
+      contactsLoadedRef.current = false;
+    });
   }, []);
 
   // Закрывать выпадающий список контактов при клике вне него
@@ -191,37 +268,53 @@ export function TaskList() {
       (c.phones || []).some((p: string) => p.toLowerCase().includes(q))
     );
   });
+  // Debounce поиска: не шлём запрос на каждый введённый символ
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
-    api.profile
-      .get()
-      .then((u) => {
-        // Only apply profile default if URL didn't specify hideCompleted
-        const fromUrl = searchParams.get("hideCompleted");
-        if (fromUrl === null && !hasContactLink) {
-          // У привязанного к контакту пользователя сохранённое значение не применяем:
-          // внешний клиент должен видеть все задачи контакта, включая завершённые
-          setHideCompleted(u.hideCompletedTasks ?? true);
-        }
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const queryState: QueryState = useMemo(() => ({
+    filter, assigneeFilter, projectFilter, contactFilter,
+    parentFilter: parentFilter || "", search: debouncedSearch, sortBy,
+    hideCompleted, favoriteOnly, viewMode,
+  }), [filter, assigneeFilter, projectFilter, contactFilter, parentFilter, debouncedSearch, sortBy, hideCompleted, favoriteOnly, viewMode]);
+  const queryKey = useMemo(() => snapshotKeyFor(user?.id, queryState), [user?.id, queryState]);
+
+  // Справочники грузим один раз при входе в раздел, а не на каждую смену фильтра
+  useEffect(() => {
+    let alive = true;
+    api.users.list().then((u) => { if (alive) setUsers(u); }).catch(() => {});
+    api.projects.list("flat=true").then((p) => { if (alive) setProjects(p); }).catch(() => {});
+    api.statuses.list("task").then((st) => { if (alive) setStatuses(st); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  // Сохраняем актуальный снимок для мгновенного следующего открытия страницы
+  const latestDataRef = useRef({ tasks, users, projects, statuses });
+  latestDataRef.current = { tasks, users, projects, statuses };
+  useEffect(() => {
+    writeSnapshot(queryKey, latestDataRef.current);
+  }, [queryKey, tasks, users, projects, statuses]);
+
+  const loadSeqRef = useRef(0);
+  const loadTasks = useCallback(() => {
+    const params = buildTaskParams(queryState);
+    const seq = ++loadSeqRef.current;
+    return api.tasks.list(params.toString())
+      .then((list) => {
+        if (seq !== loadSeqRef.current) return; // отбрасываем ответ устаревшего запроса
+        setTasks(Array.isArray(list) ? list : []);
       })
       .catch(() => {});
+  }, [queryState]);
+  const loadTasksRef = useRef(loadTasks);
+  loadTasksRef.current = loadTasks;
+
+  useEffect(() => {
     loadTasks();
-    api.users.list().then(setUsers);
-    api.projects.list("flat=true").then(setProjects);
-    api.statuses.list("task").then(setStatuses);
-  }, [filter, assigneeFilter, projectFilter, contactFilter, search, sortBy, hideCompleted, favoriteOnly, parentFilter]);
-  const loadTasks = () => {
-    let params = new URLSearchParams();
-    if (filter !== "all") params.set("filter", filter);
-    if (assigneeFilter !== "all") params.set("assigneeId", assigneeFilter);
-    if (projectFilter !== "all") params.set("project", projectFilter);
-    if (contactFilter) params.set("contactId", contactFilter);
-    if (parentFilter) params.set("parentId", parentFilter);
-    if (search) params.set("search", search);
-    if (sortBy) params.set("sort", sortBy);
-    if (hideCompleted) params.set("hideCompleted", "true");
-    if (favoriteOnly) params.set("favorite", "true");
-    api.tasks.list(params.toString()).then(setTasks);
-  };
+  }, [loadTasks]);
 
   // Загрузка родительской задачи для режима подзадач (?parentId=)
   useEffect(() => {
@@ -229,20 +322,45 @@ export function TaskList() {
     api.tasks.get(parentFilter).then(setParentTask).catch(() => setParentTask(null));
   }, [parentFilter]);
 
-  // Real-time updates for tasks
-  useRealtime(["tasks", "comments"], (data) => {
-    if (data.entity === "task") loadTasks();
-    // Новый комментарий — сразу зажигаем бейдж непрочитанных на карточке канбана.
-    // Свои комментарии не считаем (обсуждение открыто = прочитано через markRead)
-    if (data.type === "new_comment" && data.comment && data.comment.authorId !== user?.id) {
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === data.comment.taskId
-            ? { ...t, unreadCommentsCount: (t.unreadCommentsCount || 0) + 1 }
-            : t
-        )
-      );
+  // Real-time обновления без перезагрузки всей доски:
+  // комментарий меняет только счётчик/время на конкретной карточке, а изменения задач
+  // собираются в одну фоновую сверку с задержкой 350 мс (debounce против всплесков SSE).
+  const rtRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleRealtimeRefresh = useCallback(() => {
+    if (rtRefreshTimerRef.current) clearTimeout(rtRefreshTimerRef.current);
+    rtRefreshTimerRef.current = setTimeout(() => {
+      rtRefreshTimerRef.current = null;
+      loadTasksRef.current();
+    }, 350);
+  }, []);
+  useEffect(() => () => {
+    if (rtRefreshTimerRef.current) clearTimeout(rtRefreshTimerRef.current);
+  }, []);
+
+  useRealtime(TASK_REALTIME_CHANNELS, (data) => {
+    // Бэкенд шлёт action='new_comment', entity='task' (раньше проверяли data.type и
+    // уходили в общий loadTasks на КАЖДЫЙ комментарий у каждого открытого клиента).
+    if (data.action === "new_comment" && data.comment) {
+      const cid = data.comment.taskId;
+      const isForeign = data.comment.authorId !== user?.id;
+      const commentAt = data.comment.createdAt || new Date().toISOString();
+      setTasks((prev) => {
+        let found = false;
+        const next = prev.map((t) => {
+          if (t.id !== cid) return t;
+          found = true;
+          return {
+            ...t,
+            unreadCommentsCount: isForeign ? (t.unreadCommentsCount || 0) + 1 : (t.unreadCommentsCount || 0),
+            lastCommentAt: commentAt,
+          };
+        });
+        // Комментарий к задаче вне текущего фильтра — список не трогаем
+        return found ? next : prev;
+      });
+      return;
     }
+    if (data.entity === "task") scheduleRealtimeRefresh();
   });
 
   // Detect mobile viewport
@@ -253,12 +371,8 @@ export function TaskList() {
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
 
-  // Reload tasks when window gets focus (e.g. returning from detail page)
-  useEffect(() => {
-    const handleFocus = () => loadTasks();
-    window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
-  }, []);
+  // Полная перезагрузка по фокусу окна убрана: список уже мгновенно восстанавливается
+  // из снапшота и поддерживается вживую через SSE — без скачивания задач при каждом переключении вкладки.
 
   // Force kanban view on mobile
   useEffect(() => {
@@ -275,10 +389,11 @@ export function TaskList() {
     return () => document.removeEventListener("click", close);
   }, [statusMenuFor]);
 
+  const statusByName = useMemo(() => new Map(statuses.map((s) => [s.name, s])), [statuses]);
   const getStatusLabel = (name: string) =>
-    statuses.find((s) => s.name === name)?.label || name;
+    statusByName.get(name)?.label || name;
   const getStatusStyle = (name: string) => {
-    const s = statuses.find((st) => st.name === name);
+    const s = statusByName.get(name);
     return s
       ? { bg: s.color, text: s.textColor }
       : { bg: "#f0f0f0", text: "#666" };
@@ -295,10 +410,14 @@ export function TaskList() {
   };
   // Переключение отметки «Избранное» на карточке задачи
   const handleToggleFavorite = (task: Task) => {
+    const nextFav = !task.isFavorite;
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, isFavorite: nextFav } : t)));
     api.tasks
-      .update(task.id, { isFavorite: !task.isFavorite })
-      .then(() => loadTasks())
-      .catch(() => {});
+      .update(task.id, { isFavorite: nextFav })
+      .then(() => { if (favoriteOnly && !nextFav) loadTasksRef.current(); })
+      .catch(() => {
+        setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, isFavorite: !nextFav } : t)));
+      });
   };
 
   const changeView = (mode: ViewMode) => {
@@ -315,6 +434,7 @@ export function TaskList() {
 
 
   const openCreate = (parentId?: string) => {
+    ensureContactsLoaded();
     setEditingId(null);
     setPreselectedParentId(parentId || null);
     setForm({
@@ -333,23 +453,31 @@ export function TaskList() {
     setContactText("");
     setShowModal(true);
   };
-  const openEdit = (task: Task) => {
-    setEditingId(task.id);
+  const openEdit = async (task: Task) => {
+    ensureContactsLoaded();
+    // В лёгком режиме канбана в карточке нет полного HTML description — подгружаем
+    // свежую полную задачу до открытия формы, чтобы правка не затёрла описание.
+    let src = task;
+    try {
+      const full = await api.tasks.get(task.id);
+      if (full && full.id) src = full;
+    } catch { /* если запрос упал — редактируем то, что уже есть в карточке */ }
+    setEditingId(src.id);
     setPreselectedParentId(null);
     setForm({
-      title: task.title,
-      description: task.description || "",
-      status: task.status,
-      priority: task.priority,
-      dueDate: toDateTimeLocalValue(task.dueDate, user?.timezone),
-      startDate: toDateTimeLocalValue(task.startDate, user?.timezone),
-      assigneeIds: task.assignees?.map((a) => a.user.id) || [],
-      curatorIds: task.curators?.map((c) => c.id) || [],
-      projectId: task.projectId || "",
-      parentId: task.parentId || "",
-      contactId: task.contact?.id || "",
+      title: src.title,
+      description: src.description || "",
+      status: src.status,
+      priority: src.priority,
+      dueDate: toDateTimeLocalValue(src.dueDate, user?.timezone),
+      startDate: toDateTimeLocalValue(src.startDate, user?.timezone),
+      assigneeIds: src.assignees?.map((a) => a.user.id) || [],
+      curatorIds: src.curators?.map((c) => c.id) || [],
+      projectId: src.projectId || "",
+      parentId: src.parentId || "",
+      contactId: src.contact?.id || "",
     });
-    setContactText(task.contact?.name || "");
+    setContactText(src.contact?.name || "");
     setShowModal(true);
   };
   const handleSubmit = async (e: React.FormEvent) => {
@@ -393,17 +521,15 @@ export function TaskList() {
       return next;
     });
   };
-  const filteredTasks = tasks.filter((t) => {
-    if (hideCompleted) {
-      // Строго, как счётчики на бэкенде (lib/active-tasks): статус должен быть в справочнике и активным.
-      // Осиротевшие статусы (нет в справочнике) активными не считаются.
-      const taskStatus = statuses.find((s) => s.name === t.status);
+  const filteredTasks = useMemo(() => tasks.filter((t) => {
+    if (hideCompleted && statuses.length > 0) {
+      const taskStatus = statusByName.get(t.status);
       if (!taskStatus || taskStatus.isActive === false) return false;
     }
     if (contactFilter && t.contactId !== contactFilter) return false;
     return true;
-  });
-  const sortedTasks = [...filteredTasks].sort((a, b) => {
+  }), [tasks, hideCompleted, statuses.length, statusByName, contactFilter]);
+  const sortedTasks = useMemo(() => [...filteredTasks].sort((a, b) => {
     switch (sortBy) {
       case "dueDate":
         return (
@@ -425,11 +551,12 @@ export function TaskList() {
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
         );
     }
-  });
+  }), [filteredTasks, sortBy]);
   const getSubtasks = (parentId: string) =>
     sortedTasks.filter((t) => t.parentId === parentId);
-  const rootTasks = sortedTasks.filter((t) => !t.parentId);
+  const rootTasks = useMemo(() => sortedTasks.filter((t) => !t.parentId), [sortedTasks]);
 
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   // Group root tasks by project
   const groupByProject = (tasks: Task[]) => {
     const groups = new Map<string, { name: string; tasks: Task[] }>();
@@ -437,7 +564,7 @@ export function TaskList() {
     groups.set(noProjectKey, { name: "Без проекта", tasks: [] });
     for (const t of tasks) {
       if (t.projectId) {
-        const p = projects.find((pr) => pr.id === t.projectId);
+        const p = projectById.get(t.projectId);
         const key = t.projectId;
         if (!groups.has(key)) {
           groups.set(key, { name: p?.name || "Проект", tasks: [] });
@@ -601,10 +728,14 @@ export function TaskList() {
                           onClick={async (e) => {
                             e.stopPropagation();
                             setStatusMenuFor(null);
+                            const prevStatus = task.status;
+                            setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: x.name } : t)));
                             try {
                               await api.tasks.update(task.id, { status: x.name });
-                              loadTasks();
-                            } catch { /* тихо */ }
+                              loadTasksRef.current();
+                            } catch {
+                              setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: prevStatus } : t)));
+                            }
                           }}
                           style={{
                             padding: "7px 12px",

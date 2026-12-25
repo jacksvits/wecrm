@@ -167,8 +167,9 @@
         start(true, null);
       }
       setTimeout(fallbackStart, 2000);
-      fetch('/api/branding')
-        .then(function (r) { return r.ok ? r.json() : null; })
+      window.__wecrmBrandingPromise = fetch('/api/branding')
+        .then(function (r) { return r.ok ? r.json() : null; });
+      window.__wecrmBrandingPromise
         .then(function (b) {
           if (settled) return;
           settled = true;

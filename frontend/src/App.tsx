@@ -1,10 +1,11 @@
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom' ; import { lazy, Suspense, useEffect, useState } from 'react' ; import { useAuth } from './hooks/useAuth' ;
-import { isMainPlatformHost } from './components/TenantSwitcher' ; import { api } from './api/client' ; import { InstallAppBanner } from './components/InstallAppBanner' ; import { Login } from './components/Login' ; import { Layout } from './components/Layout' ; import { Dashboard } from './components/Dashboard' ; import { TaskList } from './components/TaskList' ;            import { LegalDocumentPage } from './components/LegalDocumentPage' ; import { PublicTaskStatus } from './components/PublicTaskStatus' ; import NotificationsPage from './components/NotificationsPage' ;
+import { isMainPlatformHost } from './components/TenantSwitcher' ; import { api } from './api/client' ; import { InstallAppBanner } from './components/InstallAppBanner' ; import { Login } from './components/Login' ; import { Layout } from './components/Layout' ; import { Dashboard } from './components/Dashboard' ;            import { LegalDocumentPage } from './components/LegalDocumentPage' ; import { PublicTaskStatus } from './components/PublicTaskStatus' ; import NotificationsPage from './components/NotificationsPage' ;
 
          // Тяжёлые страницы грузятся лениво: первый экран не тянет весь бандл
 const MailClient = lazy(() => import('./components/MailClient').then(m => ({ default: m.MailClient }))) ;
 const SchedulePage = lazy(() => import('./components/SchedulePage').then(m => ({ default: m.SchedulePage }))) ;
 const DealBoard = lazy(() => import('./components/DealBoard').then(m => ({ default: m.DealBoard }))) ;
+const TaskList = lazy(() => import('./components/TaskList').then(m => ({ default: m.TaskList }))) ;
 const Products = lazy(() => import('./components/Products').then(m => ({ default: m.Products }))) ;
 const ContactList = lazy(() => import('./components/ContactList').then(m => ({ default: m.ContactList }))) ;
 const ContactDetail = lazy(() => import('./components/ContactDetail').then(m => ({ default: m.ContactDetail }))) ;
@@ -80,6 +81,12 @@ const WELANS_RU_HOSTS = ['welans.ru', 'www.welans.ru'];
 function App() { const { user, loading } = useAuth() ; const location = useLocation() ;
   // Разблокировка звуковых уведомлений первым жестом пользователя (autoplay policy)
   useEffect(() => { initSoundUnlock() ; }, []) ;
+  // Заранее подгружаем ленивый чанк задач в фоне после входа — первый переход в «Задачи» без ожидания сети
+  useEffect(() => {
+    if (!user) return;
+    const t = setTimeout(() => { import('./components/TaskList').catch(() => {}); }, 1200);
+    return () => clearTimeout(t);
+  }, [user?.id]);
   // Звук новых сообщений общего чата на любой странице (когда чат открыт — звук играет сам GlobalChat)
   useChatSound(user) ;
 

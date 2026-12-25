@@ -59,11 +59,35 @@ function applyIconLinks() {
   // перекрывал серверный и ломал персонализацию на Android.
 }
 
+let brandingJsonPromise: Promise<any> | null = null;
+let brandingJsonAt = 0;
+
+/** Единый запрос /api/branding на сессию (TTL 60 с) — раньше страница запрашивала его 3 раза. */
+export function fetchBrandingData(force = false): Promise<any> {
+  const now = Date.now();
+  if (!force && brandingJsonPromise && now - brandingJsonAt < 60_000) return brandingJsonPromise;
+  const w = window as any;
+  if (!force && !brandingJsonPromise && w.__wecrmBrandingPromise) {
+    const shared = w.__wecrmBrandingPromise as Promise<any>;
+    brandingJsonPromise = shared;
+    brandingJsonAt = now;
+    return shared;
+  }
+  brandingJsonAt = now;
+  const p: Promise<any> = fetch('/api/branding')
+    .then(r => (r.ok ? r.json() : null))
+    .catch(() => null);
+  brandingJsonPromise = p;
+  w.__wecrmBrandingPromise = p;
+  p.then(v => { if (v === null && brandingJsonAt === now) brandingJsonAt = 0; });
+  return p;
+}
+
 export async function loadBranding(): Promise<Branding> {
   try {
-    const res = await fetch('/api/branding');
-    if (res.ok) {
-      current = await res.json();
+    const data = await fetchBrandingData();
+    if (data) {
+      current = data;
       applyIconLinks();
       // Применяем кастомный цвет акцента к CSS-переменной (null — вернуть дефолт из index.css)
       if (current.accentColor) {
