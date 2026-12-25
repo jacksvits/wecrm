@@ -112,6 +112,7 @@ export default function VitrineDiscountsPanel() {
       startAt: toLocalInput(c.startAt), endAt: toLocalInput(c.endAt), isActive: c.isActive,
       description: c.description || '', sortOrder: c.sortOrder || 0,
     });
+    setProdQuery('');
     setModal(true); setError('');
   };
 
@@ -429,7 +430,7 @@ export default function VitrineDiscountsPanel() {
             {form.kind === 'products' && (
               <div style={{ marginBottom: 10 }}>
                 <span style={labelStyle}>Товары акции (отмечено: {(form.productIds || []).length})</span>
-                <input style={{ ...inputStyle, marginBottom: 6 }} value={prodQuery} onChange={e => set('prodQuery', e.target.value)} placeholder="Поиск по названию или артикулу..." />
+                <input style={{ ...inputStyle, marginBottom: 6 }} value={prodQuery} onChange={e => setProdQuery(e.target.value)} placeholder="Поиск по названию или артикулу..." />
                 <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, padding: 6 }}>
                   {prodOpts.map((p: any) => (
                     <label key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 6px', fontSize: 13, cursor: 'pointer' }}>
@@ -469,7 +470,7 @@ export default function VitrineDiscountsPanel() {
                     ))}
                   </div>
                 )}
-                <input style={{ ...inputStyle, marginBottom: 6 }} value={prodQuery} onChange={e => set('prodQuery', e.target.value)} placeholder="Поиск товара или услуги по названию..." />
+                <input style={{ ...inputStyle, marginBottom: 6 }} value={prodQuery} onChange={e => setProdQuery(e.target.value)} placeholder="Поиск товара или услуги по названию..." />
                 <div style={{ maxHeight: 150, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, padding: 6 }}>
                   {prodOpts.map((p: any) => (
                     <label key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 6px', fontSize: 13, cursor: 'pointer' }}>
