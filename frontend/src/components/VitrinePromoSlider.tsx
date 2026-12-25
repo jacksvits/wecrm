@@ -248,8 +248,8 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
     };
     badgeStyle = { background: 'linear-gradient(180deg,#ffffff,#e2e8f0)', color: '#dc2626', fontWeight: 900, fontSize: previewMode ? 24 : 27, padding: '2px 13px', borderRadius: 13, boxShadow: '0 5px 0 #cbd5e1, 0 8px 16px rgba(0,0,0,0.25)' };
     cashStyle = { background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.45)', color: '#fff', fontWeight: 700, fontSize: 11.5, padding: '5px 10px', borderRadius: 20 };
-    titleStyle = { color: '#fff', fontSize: previewMode ? 16 : 18, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' fontWeight: 800, marginTop: 7, textShadow: '0 2px 6px rgba(120,0,0,0.3)' };
-    descStyle = { position: 'absolute', left: 0, right: 0, bottom: 0, padding: '6px 16px 8px', background: 'linear-gradient(180deg, rgba(0,0,0,0), rgba(60,0,0,0.6))', color: 'rgba(255,255,255,0.96)', fontSize: previewMode ? 10.5 : 11.5, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' };
+    titleStyle = { color: '#fff', fontSize: previewMode ? 16 : 18, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 800, marginTop: 7, textShadow: '0 2px 6px rgba(120,0,0,0.3)' };
+    descStyle = { position: 'absolute', left: 0, right: 0, bottom: 0, padding: '6px 16px 8px', background: 'linear-gradient(180deg, rgba(0,0,0,0), rgba(60,0,0,0.6))', color: 'rgba(255,255,255,0.96)', fontSize: previewMode ? 10.5 : 11.5, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.5em' };
   } else if (style === 'neumorph') {
     wrapBg = { background: '#e6ebf0' };
     wrapPadding = previewMode ? '8px 14px 2px' : '0.8vh 3vw 0';
@@ -260,8 +260,8 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
     };
     badgeStyle = { background: 'linear-gradient(145deg,#f87171,#dc2626)', color: '#fff', fontWeight: 900, fontSize: previewMode ? 19 : 22, padding: '4px 14px', borderRadius: 15, boxShadow: '5px 6px 12px rgba(220,38,38,0.3), inset 0 2px 2px rgba(255,255,255,0.35)' };
     cashStyle = { background: '#e6ebf0', color: '#16a34a', fontWeight: 800, fontSize: 11.5, padding: '7px 11px', borderRadius: 13, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.45), inset -3px -3px 6px rgba(255,255,255,0.9)' };
-    titleStyle = { fontSize: previewMode ? 15 : 16.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' fontWeight: 800, color: '#334155', marginTop: 8 };
-    descStyle = { position: 'absolute', bottom: 10, left: 14, right: 14, marginTop: 0, background: '#e6ebf0', borderRadius: 12, padding: '5px 10px', fontSize: previewMode ? 10.5 : 11, color: '#64748b', lineHeight: 1.3, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.35), inset -3px -3px 6px rgba(255,255,255,0.85)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' };
+    titleStyle = { fontSize: previewMode ? 15 : 16.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 800, color: '#334155', marginTop: 8 };
+    descStyle = { position: 'absolute', bottom: 10, left: 14, right: 14, marginTop: 0, background: '#e6ebf0', borderRadius: 12, padding: '5px 10px', fontSize: previewMode ? 10.5 : 11, color: '#64748b', lineHeight: 1.3, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.35), inset -3px -3px 6px rgba(255,255,255,0.85)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.5em' };
   } else {
     // luxury
     wrapBg = { background: 'linear-gradient(180deg, #f8f6f2, #efeae1)' };
@@ -274,7 +274,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
     };
     badgeStyle = { fontWeight: 900, fontSize: previewMode ? 22 : 25, padding: '2px 13px', borderRadius: 11, color: '#3b1d00', background: 'linear-gradient(135deg, #bf953f 0%, #fcf6ba 35%, #d4af37 65%, #b38728 100%)', boxShadow: '0 4px 0 #8a6a1c, 0 8px 16px rgba(0,0,0,0.4)' };
     cashStyle = { color: '#fde68a', fontSize: 11.5, fontWeight: 700, border: '1px solid rgba(212,175,55,0.45)', padding: '5px 9px', borderRadius: 14, background: 'rgba(212,175,55,0.08)' };
-    titleStyle = { color: '#f8e8c2', fontSize: previewMode ? 15 : 17, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' fontWeight: 800, marginTop: 7 };
+    titleStyle = { color: '#f8e8c2', fontSize: previewMode ? 15 : 17, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 800, marginTop: 7 };
     descStyle = { position: 'absolute', bottom: 8, left: 15, right: 15, color: '#e7d2a0', fontSize: previewMode ? 10.5 : 11, paddingTop: 6, borderTop: '1px solid rgba(212,175,55,0.25)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
   }
 
