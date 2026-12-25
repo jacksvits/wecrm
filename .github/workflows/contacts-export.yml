@@ -39,7 +39,7 @@ jobs:
               MAX(t."createdAt") AS last_task_at,
               c."createdAt" AS contact_created_at
             FROM contacts c
-            JOIN tasks t ON t.contact_id = c.id
+            JOIN tasks t ON t."contactId" = c.id
             WHERE c.kind = 'contact'
               AND c.organization_id IS NULL
               AND (
