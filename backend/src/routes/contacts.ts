@@ -48,9 +48,11 @@ const createSchema = z.object({
 
 router.get('/', async (req, res) => {
   try {
-    const { type, search, kind, page, limit, tag, includeHidden, onlyHidden } = req.query;
+    const { type, search, kind, page, limit, tag, includeHidden, onlyHidden, taskFilter } = req.query;
     const where: any = {};
     if (type) where.type = type;
+    if (taskFilter === 'with') where.tasks = { some: {} };
+    else if (taskFilter === 'without') where.tasks = { none: {} };
     if (kind) where.kind = kind;
     if (tag) where.tags = { has: tag as string };
 
@@ -157,6 +159,39 @@ router.post('/by-emails', async (req, res) => {
     res.json(map);
   } catch (err: any) {
     console.error('[Contacts by-emails] Error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Пакетные показатели контактов для списка (одним запросом на страницу): баллы кошелька и сумма доходов задач
+router.post('/stats-batch', async (req: AuthRequest, res) => {
+  try {
+    const ids: string[] = Array.isArray(req.body?.ids) ? Array.from(new Set(req.body.ids.filter((x: any) => typeof x === 'string'))).slice(0, 1000) as string[] : [];
+    if (!ids.length) { res.json({}); return; }
+    const canSeeIncome = req.user?.role === 'admin' || (req.user as any)?.showFinancesTab === true;
+    const [wallets, incomeTx] = await Promise.all([
+      prisma.contactWallet.findMany({ where: { contactId: { in: ids } }, select: { contactId: true, balance: true } }),
+      canSeeIncome
+        ? prisma.taskTransaction.findMany({
+            where: { type: 'income', task: { contactId: { in: ids } } },
+            select: { amount: true, task: { select: { contactId: true } } },
+          })
+        : Promise.resolve([] as any[]),
+    ]);
+    const out: Record<string, { points: number; income: number | null }> = {};
+    for (const id of ids) out[id] = { points: 0, income: canSeeIncome ? 0 : null };
+    for (const w of wallets) if (out[w.contactId]) out[w.contactId].points = w.balance;
+    for (const t of incomeTx as any[]) {
+      const cid = t.task?.contactId;
+      if (cid && out[cid] && out[cid].income !== null) out[cid].income = (out[cid].income || 0) + (t.amount || 0);
+    }
+    for (const k of Object.keys(out)) {
+      out[k].points = Math.round(out[k].points * 100) / 100;
+      if (out[k].income !== null) out[k].income = Math.round((out[k].income || 0) * 100) / 100;
+    }
+    res.json(out);
+  } catch (err: any) {
+    console.error('[Contacts stats-batch] Error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

@@ -28,6 +28,71 @@ const kindColors: Record<string, { bg: string; text: string }> = {
   organization: { bg: '#e8f5e9', text: '#2e7d32' },
 };
 
+const fmtPts = (v: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(v || 0);
+
+// Ячейка баллов с редактированием прямо в строке без открытия карточки контакта
+function PointsCell({ balance, canEdit, onSave }: { balance: number; canEdit: boolean; onSave: (nextBalance: number) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const skipBlurRef = useRef(false);
+
+  const openEdit = () => {
+    if (!canEdit || busy) return;
+    skipBlurRef.current = false;
+    setVal(String(balance));
+    setErr('');
+    setEditing(true);
+  };
+  const save = async () => {
+    if (skipBlurRef.current || busy) return;
+    const n = Number(String(val).replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0) { setErr('Некорректная сумма'); return; }
+    if (Math.abs(n - balance) < 0.001) { setEditing(false); return; }
+    setBusy(true); setErr('');
+    try {
+      await onSave(Math.round(n * 100) / 100);
+      setEditing(false);
+    } catch (e: any) {
+      setErr(e?.message || 'Не удалось изменить баллы');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!editing) {
+    return (
+      <div onClick={openEdit} title={canEdit ? 'Нажмите, чтобы изменить баллы' : 'Баллы кошелька'} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: canEdit ? 'pointer' : 'default' }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: balance > 0 ? '#16a34a' : 'var(--text-secondary)' }}>{fmtPts(balance)}</span>
+        {canEdit && (
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--text-muted)', opacity: 0.7 }}><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+      <input
+        type="number"
+        autoFocus
+        value={val}
+        disabled={busy}
+        onFocus={e => e.target.select()}
+        onChange={e => setVal(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.preventDefault(); void save(); }
+          if (e.key === 'Escape') { e.preventDefault(); skipBlurRef.current = true; setEditing(false); }
+        }}
+        onBlur={() => { if (!skipBlurRef.current) void save(); }}
+        style={{ width: '100%', maxWidth: 96, padding: '4px 6px', borderRadius: 8, border: '1px solid #007AFF', fontSize: 13, fontWeight: 600, textAlign: 'center', boxSizing: 'border-box', outline: 'none' }}
+      />
+      {err && <div style={{ fontSize: 10, color: '#dc2626', lineHeight: 1.2, maxWidth: 150 }} title={err}>{err}</div>}
+      {busy && <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>…</div>}
+    </div>
+  );
+}
+
 export function ContactList() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -92,6 +157,11 @@ export function ContactList() {
     { key: 'notes', label: 'Заметки', defaultVisible: false, defaultWidth: 220 },
     { key: 'tasks', label: 'Задачи', defaultVisible: true, defaultWidth: 80 },
     { key: 'deals', label: 'Сделки', defaultVisible: true, defaultWidth: 80 },
+    { key: 'points', label: 'Баллы', defaultVisible: true, defaultWidth: 115 },
+    { key: 'income', label: 'Доходы', defaultVisible: true, defaultWidth: 115 },
+    { key: 'maxIcon', label: 'MAX', defaultVisible: true, defaultWidth: 66 },
+    { key: 'tgIcon', label: 'TG', defaultVisible: true, defaultWidth: 62 },
+    { key: 'vkIcon', label: 'VK', defaultVisible: true, defaultWidth: 62 },
   ];
   const NAME_COLUMN_KEY = '__name';
   const NAME_COLUMN_WIDTH = 260;
@@ -117,7 +187,49 @@ export function ContactList() {
   });
   const [columnsMenuOpen, setColumnsMenuOpen] = useState(false);
   const resizeRef = useRef<{ key: string; startX: number; startWidth: number } | null>(null);
-  const visibleColumns = LIST_COLUMNS.filter(c => !hiddenColumns.includes(c.key));
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => {
+    const def = LIST_COLUMNS.map(c => c.key);
+    try {
+      const stored = JSON.parse(localStorage.getItem('contactsColumnOrder') || 'null');
+      if (Array.isArray(stored)) {
+        const valid = stored.filter((k: any) => def.includes(k));
+        return [...valid, ...def.filter(k => !valid.includes(k))];
+      }
+    } catch { }
+    return def;
+  });
+  const orderedColumns = [
+    ...columnOrder.map(k => LIST_COLUMNS.find(c => c.key === k)).filter((c): c is (typeof LIST_COLUMNS)[number] => !!c),
+    ...LIST_COLUMNS.filter(c => !columnOrder.includes(c.key)),
+  ];
+  const visibleColumns = orderedColumns.filter(c => !hiddenColumns.includes(c.key));
+  const moveColumnOrder = (key: string, dir: -1 | 1) => {
+    setColumnOrder(prev => {
+      const next = [...prev];
+      const idx = next.indexOf(key);
+      const to = idx + dir;
+      if (idx < 0 || to < 0 || to >= next.length) return prev;
+      const tmp = next[idx]; next[idx] = next[to]; next[to] = tmp;
+      localStorage.setItem('contactsColumnOrder', JSON.stringify(next));
+      return next;
+    });
+  };
+  const dropColumnBefore = (fromKey: string, toKey: string) => {
+    if (!fromKey || fromKey === toKey) return;
+    setColumnOrder(prev => {
+      const next = prev.filter(k => k !== fromKey);
+      const to = next.indexOf(toKey);
+      next.splice(to < 0 ? next.length : to, 0, fromKey);
+      localStorage.setItem('contactsColumnOrder', JSON.stringify(next));
+      return next;
+    });
+  };
+  const resetColumnOrder = () => {
+    const def = LIST_COLUMNS.map(c => c.key);
+    setColumnOrder(def);
+    localStorage.setItem('contactsColumnOrder', JSON.stringify(def));
+  };
+  const [dragColKey, setDragColKey] = useState<string | null>(null);
   const colWidth = (key: string, def: number) => columnWidths[key] || def;
   const nameColWidth = colWidth(NAME_COLUMN_KEY, NAME_COLUMN_WIDTH);
   const gridColsTemplate = ['40px', `${nameColWidth}px`, ...visibleColumns.map(c => `${colWidth(c.key, c.defaultWidth)}px`), '80px'].join(' ');
@@ -221,6 +333,47 @@ export function ContactList() {
         return <span onClick={() => navigate(`/tasks?contactId=${contact.id}`)} style={{ textAlign: 'center', fontSize: 13, fontWeight: 500, color: '#1565c0', cursor: 'pointer' }}>{contact._count?.tasks || 0}</span>;
       case 'deals':
         return <span onClick={() => navigate(`/deals?contactId=${contact.id}`)} style={{ textAlign: 'center', fontSize: 13, fontWeight: 500, color: '#2e7d32', cursor: 'pointer' }}>{contact._count?.deals || 0}</span>;
+      case 'points':
+        return <PointsCell balance={pointsMap[contact.id] ?? 0} canEdit={canEditPoints} onSave={v => savePoints(contact.id, v)} />;
+      case 'income': {
+        const inc = incomeMap[contact.id];
+        return inc === null || inc === undefined
+          ? <div style={{ textAlign: 'center', fontSize: 13, color: '#bbb' }}>—</div>
+          : <div style={{ textAlign: 'center', fontSize: 13, fontWeight: 600, color: '#10b981', whiteSpace: 'nowrap' }} title="Сумма доходов по транзакциям задач контакта">{fmtPts(inc)} ₽</div>;
+      }
+      case 'maxIcon': {
+        const hasMax = !!(contact.maxUserId || contact.maxChatId);
+        return hasMax ? (
+          <div style={{ display: 'flex', justifyContent: 'center' }} title={`MAX${contact.maxUserId ? ' · id ' + contact.maxUserId : ''}`}>
+            <img src="/icons/max.png" alt="MAX" style={{ width: 26, height: 26, borderRadius: 7, display: 'block' }} />
+          </div>
+        ) : <div style={{ textAlign: 'center', fontSize: 13, color: '#d1d5db' }}>—</div>;
+      }
+      case 'tgIcon': {
+        const uname = contact.telegramUsername ? String(contact.telegramUsername).replace(/^@/, '') : '';
+        const hasTg = !!(uname || contact.telegramUserId || contact.telegramChatId);
+        if (!hasTg) return <div style={{ textAlign: 'center', fontSize: 13, color: '#d1d5db' }}>—</div>;
+        const icon = <img src="/icons/tg.png" alt="Telegram" style={{ width: 26, height: 26, borderRadius: '50%', display: 'block' }} />;
+        return (
+          <div style={{ display: 'flex', justifyContent: 'center' }} title={uname ? `Telegram @${uname}` : 'Telegram'}>
+            {uname
+              ? <a href={`https://t.me/${uname}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{icon}</a>
+              : icon}
+          </div>
+        );
+      }
+      case 'vkIcon': {
+        const hasVk = !!(contact.vkUserId || contact.vkProfileUrl);
+        if (!hasVk) return <div style={{ textAlign: 'center', fontSize: 13, color: '#d1d5db' }}>—</div>;
+        const icon = <img src="/icons/vk.png" alt="ВКонтакте" style={{ width: 26, height: 26, borderRadius: '50%', display: 'block' }} />;
+        return (
+          <div style={{ display: 'flex', justifyContent: 'center' }} title={contact.vkProfileUrl || 'ВКонтакте'}>
+            {contact.vkProfileUrl
+              ? <a href={contact.vkProfileUrl} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>{icon}</a>
+              : icon}
+          </div>
+        );
+      }
       default:
         return null;
     }
@@ -263,6 +416,41 @@ export function ContactList() {
   const [contactTypes, setContactTypes] = useState<ContactType[]>([]);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [selectedTag, setSelectedTag] = useState<string>('');
+  const [taskFilter, setTaskFilter] = useState<'all' | 'with' | 'without'>(() => {
+    const sv = localStorage.getItem('contactsTaskFilter');
+    return sv === 'with' || sv === 'without' ? sv : 'all';
+  });
+  const selectTaskFilter = (v: 'with' | 'without') => {
+    const next = taskFilter === v ? 'all' : v;
+    setTaskFilter(next);
+    localStorage.setItem('contactsTaskFilter', next);
+  };
+  const [pointsMap, setPointsMap] = useState<Record<string, number>>({});
+  const [incomeMap, setIncomeMap] = useState<Record<string, number | null>>({});
+  const statsLoadedRef = useRef<Set<string>>(new Set());
+  const canEditPoints = isAdmin || isManager || !!(user as any)?.stockAccess;
+  useEffect(() => {
+    const missing = contacts.map(c => c.id).filter(id => !statsLoadedRef.current.has(id));
+    if (!missing.length) return;
+    missing.forEach(id => statsLoadedRef.current.add(id));
+    void (async () => {
+      try {
+        for (let i = 0; i < missing.length; i += 500) {
+          const res = await api.contacts.statsBatch(missing.slice(i, i + 500));
+          setPointsMap(prev => { const n = { ...prev }; for (const k of Object.keys(res)) n[k] = res[k].points; return n; });
+          setIncomeMap(prev => { const n = { ...prev }; for (const k of Object.keys(res)) n[k] = res[k].income; return n; });
+        }
+      } catch { /* показатели опциональны — список продолжает работать */ }
+    })();
+  }, [contacts]);
+
+  const savePoints = async (contactId: string, nextBalance: number) => {
+    const cur = pointsMap[contactId] ?? 0;
+    const delta = Math.round((nextBalance - cur) * 100) / 100;
+    if (delta === 0) return;
+    const res = await api.wallet.adjust(contactId, { amount: delta, comment: 'Изменение из списка контактов' });
+    setPointsMap(prev => ({ ...prev, [contactId]: res.balance }));
+  };
 
   useEffect(() => {
     loadContactTypes();
@@ -351,6 +539,7 @@ export function ContactList() {
       params.set('kind', kindFilter);
     }
     if (selectedTag) params.set('tag', selectedTag);
+    if (taskFilter !== 'all') params.set('taskFilter', taskFilter);
     const searching = search.trim().length > 0;
     if (searching) {
       // При поиске загружаем все совпадения целиком (клиентский фильтр ищет по тегам, сервер — нет)
@@ -406,7 +595,7 @@ export function ContactList() {
 
   useEffect(() => {
     loadContacts(true);
-  }, [kindFilter, selectedTag]);
+  }, [kindFilter, selectedTag, taskFilter]);
 
   useEffect(() => {
     const editingId = location.state?.editingId;
@@ -724,6 +913,26 @@ export function ContactList() {
   const removePhone = (idx: number) => setForm(prev => ({ ...prev, phones: prev.phones.filter((_, i) => i !== idx) }));
   const updatePhone = (idx: number, val: string) => setForm(prev => ({ ...prev, phones: prev.phones.map((p, i) => i === idx ? val : p) }));
 
+  const TaskFilterToggle = () => {
+    const btnStyle = (active: boolean) => ({
+      padding: '6px 10px',
+      borderRadius: 8,
+      border: 'none',
+      background: active ? '#fff' : 'transparent',
+      color: active ? '#1a1a1a' : '#999',
+      fontSize: 13,
+      cursor: 'pointer',
+      fontWeight: 500,
+      boxShadow: active ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
+    });
+    return (
+      <div style={{ display: 'flex', gap: 2, padding: 2, borderRadius: 10, background: 'var(--bg-body)', border: '1px solid var(--border-color)' }}>
+        <button type="button" onClick={() => selectTaskFilter('with')} style={btnStyle(taskFilter === 'with')} title="Контакты, у которых есть задачи (повторный клик — сброс)">С задачами</button>
+        <button type="button" onClick={() => selectTaskFilter('without')} style={btnStyle(taskFilter === 'without')} title="Контакты без задач (повторный клик — сброс)">Без задач</button>
+      </div>
+    );
+  };
+
   // Переключатель «Контакты / Организации» в стиле переключателя вида (карточки/список)
   const KindToggle = () => {
     const btnStyle = (active: boolean) => ({
@@ -902,7 +1111,7 @@ export function ContactList() {
               position: 'relative',
               display: 'flex',
               alignItems: 'center',
-              ...(c.key === 'tasks' || c.key === 'deals' ? { justifyContent: 'center' } : {}),
+              ...(['tasks', 'deals', 'points', 'income', 'maxIcon', 'tgIcon', 'vkIcon'].includes(c.key) ? { justifyContent: 'center' } : {}),
             }}
           >
             {c.label}
@@ -987,6 +1196,7 @@ export function ContactList() {
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
           <input placeholder="Поиск..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1, minWidth: 220, padding: '8px 14px', borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-color)', color: 'var(--text-color)', fontSize: 14, outline: 'none' }} />
           <KindToggle />
+          <TaskFilterToggle />
           <select value={selectedTag} onChange={e => setSelectedTag(e.target.value)} style={{ padding: '6px 12px', borderRadius: 12, border: '1px solid var(--border-color)', fontSize: 14 }}>
             <option value="">Все теги</option>
             {allTags.map(tag => <option key={tag} value={tag}>{tag}</option>)}
@@ -1014,14 +1224,35 @@ export function ContactList() {
               {columnsMenuOpen && (
                 <>
                   <div style={{ position: 'fixed', inset: 0, zIndex: 5 }} onClick={() => setColumnsMenuOpen(false)} />
-                  <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 6, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow)', minWidth: 190, padding: 6 }}>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '6px 8px 4px' }}>Колонки списка</div>
-                    {LIST_COLUMNS.map(c => (
-                      <label key={c.key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 400, color: 'var(--text-primary)' }}>
-                        <input type="checkbox" checked={!hiddenColumns.includes(c.key)} onChange={() => toggleColumn(c.key)} />
-                        {c.label}
-                      </label>
-                    ))}
+                  <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 6, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow)', minWidth: 265, padding: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 8px 4px' }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Колонки списка</span>
+                      <button type="button" onClick={resetColumnOrder} title="Сбросить порядок колонок по умолчанию" style={{ border: 'none', background: 'transparent', color: '#1565c0', fontSize: 11, cursor: 'pointer', padding: 0 }}>Сбросить</button>
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--text-muted)', padding: '0 8px 4px' }}>Порядок — стрелками ↑ ↓ или перетаскиванием</div>
+                    <div style={{ maxHeight: '65vh', overflowY: 'auto' }}>
+                      {orderedColumns.map((c, idx) => (
+                        <div
+                          key={c.key}
+                          draggable
+                          onDragStart={e => { setDragColKey(c.key); try { e.dataTransfer.setData('text/plain', c.key); } catch {} }}
+                          onDragOver={e => { e.preventDefault(); }}
+                          onDrop={e => { e.preventDefault(); const from = dragColKey || e.dataTransfer.getData('text/plain'); dropColumnBefore(from, c.key); setDragColKey(null); }}
+                          onDragEnd={() => setDragColKey(null)}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: '4px 6px', borderRadius: 8, fontSize: 13, color: 'var(--text-primary)', background: dragColKey === c.key ? 'var(--bg-input)' : 'transparent' }}
+                        >
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', flex: 1, minWidth: 0, fontWeight: 400 }}>
+                            <input type="checkbox" checked={!hiddenColumns.includes(c.key)} onChange={() => toggleColumn(c.key)} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.label}</span>
+                          </label>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                            <button type="button" onClick={e => { e.preventDefault(); e.stopPropagation(); moveColumnOrder(c.key, -1); }} disabled={idx === 0} title="Переместить выше" style={{ width: 24, height: 24, borderRadius: 6, border: 'none', background: 'transparent', cursor: idx === 0 ? 'default' : 'pointer', color: idx === 0 ? '#ddd' : 'var(--text-secondary)', fontSize: 13, padding: 0 }}>↑</button>
+                            <button type="button" onClick={e => { e.preventDefault(); e.stopPropagation(); moveColumnOrder(c.key, 1); }} disabled={idx === orderedColumns.length - 1} title="Переместить ниже" style={{ width: 24, height: 24, borderRadius: 6, border: 'none', background: 'transparent', cursor: idx === orderedColumns.length - 1 ? 'default' : 'pointer', color: idx === orderedColumns.length - 1 ? '#ddd' : 'var(--text-secondary)', fontSize: 13, padding: 0 }}>↓</button>
+                            <span style={{ cursor: 'grab', color: 'var(--text-muted)', fontSize: 13, padding: '0 2px', userSelect: 'none' }} title="Перетащить колонку">⋮⋮</span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </>
               )}
