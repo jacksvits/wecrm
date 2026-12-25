@@ -181,7 +181,7 @@ export function Login() {
   }, []);
 
   const { login, register } = useAuth()
-  const [isRegister, setIsRegister] = useState(false)
+  const [isRegister, setIsRegister] = useState(() => typeof window !== 'undefined' && (new URLSearchParams(window.location.search).get('register') === '1' || window.location.hash === '#register'))
   const [loginInput, setLoginInput] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')

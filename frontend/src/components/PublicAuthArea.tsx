@@ -18,6 +18,10 @@ const LS_KEY = 'wecrm_auth';
 const TTL = 24 * 60 * 60 * 1000;
 const CRM_HOST = 'welans.cc';
 
+const vkModalIcon = (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.684 0H8.316C1.592 0 0 1.592 0 8.316v7.368C0 22.408 1.592 24 8.316 24h7.368C22.408 24 24 22.408 24 15.684V8.316C24 1.592 22.408 0 15.684 0zm3.692 17.123h-1.744c-.66 0-.864-.525-2.05-1.727-1.033-1-1.49-1.135-1.744-1.135-.356 0-.458.102-.458.593v1.575c0 .424-.135.678-1.253.678-1.846 0-3.896-1.118-5.335-3.202C4.624 10.857 4 8.57 4 8.098c0-.254.102-.491.593-.491h1.744c.44 0 .61.203.78.678.863 2.49 2.303 4.675 2.896 4.675.22 0 .322-.102.322-.66V9.721c-.068-1.186-.695-1.287-.695-1.71 0-.203.17-.407.44-.407h2.744c.373 0 .508.203.508.643v3.473c0 .372.17.508.271.508.22 0 .407-.136.814-.542 1.254-1.406 2.151-3.574 2.151-3.574.119-.254.322-.491.763-.491h1.744c.525 0 .644.27.525.643-.22 1.017-2.354 4.031-2.354 4.031-.186.305-.254.44 0 .78.186.254.796.779 1.203 1.253.745.847 1.32 1.558 1.473 2.05.17.49-.085.744-.576.744z"/></svg>
+);
+
 function isCrmHost(): boolean {
   const h = window.location.hostname;
   return h === CRM_HOST || h.endsWith('.' + CRM_HOST);
@@ -86,6 +90,16 @@ export default function PublicAuthArea({ mobile = false, avatarModal = false }: 
   const [showPass, setShowPass] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginErr, setLoginErr] = useState('');
+  const [vkActive, setVkActive] = useState(false);
+  const [vkLoading, setVkLoading] = useState(false);
+  // Пока окно входа открыто — проверяем, активирован ли у текущего тенанта плагин «ВК авторизация»
+  useEffect(() => {
+    if (!loginOpen) return;
+    fetch('/api/vk/config')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => setVkActive(!!(d && d.appId && d.active === true)))
+      .catch(() => setVkActive(false));
+  }, [loginOpen]);
   // URL авторизации tenant'а со сторонних доменов (кнопка «Войти») — из публичного брендинга
   const [tenantLoginUrl, setTenantLoginUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -121,6 +135,23 @@ export default function PublicAuthArea({ mobile = false, avatarModal = false }: 
     } finally { setLoginBusy(false); }
   };
 
+  const handleModalVKLogin = async () => {
+    setVkLoading(true); setLoginErr('');
+    try {
+      const res = await fetch('/api/vk/login-url?host=' + encodeURIComponent(window.location.origin));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        setLoginErr(data.error || 'Вход через VK временно недоступен');
+        setVkLoading(false);
+        return;
+      }
+      window.location.href = data.url;
+    } catch (err: any) {
+      setLoginErr(err?.message || 'Ошибка входа через VK');
+      setVkLoading(false);
+    }
+  };
+
   const loginModal = loginOpen && (
     <div onClick={() => !loginBusy && setLoginOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18 }}>
       <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 380, background: 'var(--bg-card, #fff)', color: 'var(--text-primary, #111)', borderRadius: 20, padding: 22, boxShadow: '0 24px 60px rgba(0,0,0,0.35)' }}>
@@ -146,8 +177,20 @@ export default function PublicAuthArea({ mobile = false, avatarModal = false }: 
             {loginBusy ? 'Вход...' : 'Войти'}
           </button>
         </form>
+        {vkActive && (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '14px 0 12px', color: 'var(--text-muted)', fontSize: 12 }}>
+              <span style={{ flex: 1, height: 1, background: 'var(--border-color)' }} />или<span style={{ flex: 1, height: 1, background: 'var(--border-color)' }} />
+            </div>
+            <button type="button" onClick={handleModalVKLogin} disabled={vkLoading} className="login-btn-vk"
+              style={{ marginTop: 0, padding: '12px 14px', borderRadius: 12, justifyContent: 'center', gap: 8, boxShadow: '0 4px 14px rgba(0,119,255,0.22)' }}>
+              {vkModalIcon}
+              <span>{vkLoading ? 'Перенаправление...' : 'Войти через VK'}</span>
+            </button>
+          </>
+        )}
         <div style={{ textAlign: 'center', marginTop: 14, fontSize: 13 }}>
-          <a href="/register" style={{ color: '#007aff', textDecoration: 'none' }}>Создать аккаунт</a>
+          <a href="/?register=1" style={{ color: '#007aff', textDecoration: 'none' }}>Создать аккаунт</a>
         </div>
       </div>
     </div>
