@@ -30,12 +30,15 @@ function parseBody(b: any) {
     if (/Z$|[+-]\d{2}:?\d{2}$/.test(str)) return new Date(str);
     return new Date(str.length === 16 ? `${str}:00+03:00` : `${str}+03:00`);
   };
+  // Защита от рассинхрона клиента: если массив categoryIds пуст, но передан categoryId — сохраняем выбранную категорию
+  const rawCategoryIds = Array.isArray(b?.categoryIds) ? b.categoryIds.map(String).filter(Boolean) : [];
+  const resolvedCategoryIds = rawCategoryIds.length ? rawCategoryIds : (b?.categoryId ? [String(b.categoryId)] : []);
   return {
     title, kind, valueType, value,
     promoCode: kind === 'promocode' ? String(b.promoCode).trim() : (b?.promoCode ? String(b.promoCode).trim() : null),
     productIds: Array.isArray(b?.productIds) ? b.productIds.map(String) : [],
-    categoryIds: Array.isArray(b?.categoryIds) ? b.categoryIds.map(String).filter(Boolean) : (b?.categoryId ? [String(b.categoryId)] : []),
-    categoryId: Array.isArray(b?.categoryIds) ? (b.categoryIds[0] || null) : (b?.categoryId || null),
+    categoryIds: resolvedCategoryIds,
+    categoryId: resolvedCategoryIds[0] || null,
     minOrderSum: kind === 'order_sum' ? minOrderSum : minOrderSum,
     limitUses: limitUses != null && limitUses > 0 ? Math.floor(limitUses) : null,
     cashbackPercent,

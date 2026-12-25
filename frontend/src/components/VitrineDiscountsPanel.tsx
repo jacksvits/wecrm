@@ -23,6 +23,42 @@ const toLocalInput = (d: any) => {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
 };
 
+
+/** Быстрый поиск и выбор категории витрины (одиночный выбор) */
+function CategoryPicker({ cats, value, onChange, catName }: { cats: any[]; value: string; onChange: (id: string) => void; catName: (id: string) => string }) {
+  const [q, setQ] = useState('');
+  const ql = q.trim().toLowerCase();
+  const filtered = cats.filter((c: any) => {
+    if (!ql) return true;
+    const full = catName(c.id).toLowerCase();
+    const short = String(c.name || '').toLowerCase();
+    return full.includes(ql) || short.includes(ql);
+  }).slice(0, 120);
+  return (
+    <div>
+      {value && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6, padding: '7px 10px', borderRadius: 8, background: 'rgba(22,163,74,0.1)', border: '1px solid rgba(22,163,74,0.35)', fontSize: 13, color: 'var(--text-primary)' }}>
+          <span style={{ fontWeight: 600 }}>✓ {catName(value)}</span>
+          <button type="button" onClick={() => { onChange(''); setQ(''); }} title="Очистить выбор категории" style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 14, padding: '0 4px' }}>✕</button>
+        </div>
+      )}
+      <input style={{ ...inputStyle, marginBottom: 6 }} value={q} onChange={e => setQ(e.target.value)} placeholder="Быстрый поиск категории — начните вводить название..." />
+      <div style={{ maxHeight: 190, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, padding: 4 }}>
+        {filtered.map((c: any) => {
+          const active = c.id === value;
+          return (
+            <div key={c.id} data-cat-id={c.id} onClick={() => onChange(c.id)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 8px', borderRadius: 6, fontSize: 13, cursor: 'pointer', background: active ? 'rgba(22,163,74,0.14)' : 'transparent', color: 'var(--text-primary)', fontWeight: active ? 600 : 400 }}>
+              <span>{catName(c.id)}</span>
+              {active && <span style={{ color: '#16a34a', fontWeight: 700 }}>✓</span>}
+            </div>
+          );
+        })}
+        {!filtered.length && <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 8 }}>Категории не найдены</div>}
+      </div>
+    </div>
+  );
+}
+
 export default function VitrineDiscountsPanel() {
   const [list, setList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,6 +81,7 @@ export default function VitrineDiscountsPanel() {
   const [previewList, setPreviewList] = useState<any[]>([]);
   const [prodOpts, setProdOpts] = useState<any[]>([]);
   const [prodQuery, setProdQuery] = useState('');
+  const [promoCatQuery, setPromoCatQuery] = useState('');
   const [selectedNames, setSelectedNames] = useState<Record<string, string>>({});
 
   const load = () => {
@@ -101,7 +138,7 @@ export default function VitrineDiscountsPanel() {
     return () => clearTimeout(t);
   }, [prodQuery, modal]);
 
-  const openNew = () => { setEditId(null); setForm({ ...emptyForm }); setProdQuery(''); setModal(true); setError(''); };
+  const openNew = () => { setEditId(null); setForm({ ...emptyForm }); setProdQuery(''); setPromoCatQuery(''); setModal(true); setError(''); };
   const openEdit = (c: any) => {
     setEditId(c.id);
     setForm({
@@ -113,14 +150,17 @@ export default function VitrineDiscountsPanel() {
       description: c.description || '', sortOrder: c.sortOrder || 0,
     });
     setProdQuery('');
+    setPromoCatQuery('');
     setModal(true); setError('');
   };
 
   const save = async () => {
     setSaving(true); setError('');
     try {
-      const cids: string[] = Array.isArray(form.categoryIds) ? form.categoryIds : [];
-      const payload = { ...form, categoryIds: cids, categoryId: cids[0] || form.categoryId || null, productIds: form.productIds || [] };
+      const cids: string[] = form.kind === 'category'
+        ? (form.categoryId ? [form.categoryId] : [])
+        : (Array.isArray(form.categoryIds) && form.categoryIds.length ? form.categoryIds : (form.categoryId ? [form.categoryId] : []));
+      const payload = { ...form, categoryIds: cids, categoryId: cids[0] || null, productIds: form.productIds || [] };
       if (editId) await api.discounts.update(editId, payload); else await api.discounts.create(payload);
       setModal(false); load();
     } catch (e: any) { setError(e.message || 'Ошибка сохранения'); }
@@ -450,14 +490,19 @@ export default function VitrineDiscountsPanel() {
                     : `✓ Ограничение задано: категорий — ${(form.categoryIds || []).length}, товаров — ${(form.productIds || []).length}. Скидка только на них.`}
                 </div>
                 <span style={labelStyle}>Категории для промокода (включая подкатегории, можно несколько)</span>
-                <div style={{ maxHeight: 170, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, padding: 6, marginBottom: 10 }}>
-                  {cats.map((c: any) => (
+                <input style={{ ...inputStyle, marginBottom: 6 }} value={promoCatQuery} onChange={e => setPromoCatQuery(e.target.value)} placeholder="Быстрый поиск категории..." />
+                <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: 8, padding: 6, marginBottom: 10 }}>
+                  {cats.filter((c: any) => {
+                    const ql = promoCatQuery.trim().toLowerCase();
+                    return !ql || catName(c.id).toLowerCase().includes(ql) || String(c.name || '').toLowerCase().includes(ql);
+                  }).map((c: any) => (
                     <label key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 6px', fontSize: 13, cursor: 'pointer' }}>
                       <input type="checkbox" checked={(form.categoryIds || []).includes(c.id)} onChange={() => toggleCategoryMulti(c.id)} />
                       <span>{catName(c.id)}</span>
                     </label>
                   ))}
                   {!cats.length && <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 4 }}>Категории загружаются...</div>}
+                  {!!cats.length && !cats.some((c: any) => { const ql = promoCatQuery.trim().toLowerCase(); return !ql || catName(c.id).toLowerCase().includes(ql) || String(c.name || '').toLowerCase().includes(ql); }) && <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 4 }}>Категории не найдены</div>}
                 </div>
                 <span style={labelStyle}>Или конкретные товары / услуги для промокода (можно несколько)</span>
                 {(form.productIds || []).length > 0 && (
@@ -487,10 +532,12 @@ export default function VitrineDiscountsPanel() {
                 {form.kind === 'category' ? (
                   <>
                     <span style={labelStyle}>Категория витрины (включая подкатегории)</span>
-                    <select style={inputStyle} value={form.categoryId || ''} onChange={e => set('categoryId', e.target.value)}>
-                      <option value="">— Выберите категорию —</option>
-                      {cats.map((c: any) => <option key={c.id} value={c.id}>{catName(c.id)}</option>)}
-                    </select>
+                    <CategoryPicker
+                      cats={cats}
+                      value={form.categoryId || ''}
+                      onChange={(id) => setForm((prev: any) => ({ ...prev, categoryId: id || '', categoryIds: id ? [id] : [] }))}
+                      catName={catName}
+                    />
                   </>
                 ) : (
                   <>
