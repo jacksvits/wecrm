@@ -107,7 +107,7 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
         <div key={key} onClick={() => handle(c)} style={{
           position: 'relative', overflow: 'hidden', borderRadius: 18, padding: 16, cursor: 'pointer',
           background: t.bg, boxShadow: `0 12px 26px ${t.shadow}, inset 0 1px 0 rgba(255,255,255,0.35)`,
-          transition: 'transform .16s ease',
+          transition: 'transform .16s ease', height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
         }}>
           <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '55%', background: 'linear-gradient(180deg, rgba(255,255,255,0.22), rgba(255,255,255,0))', pointerEvents: 'none' }} />
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
@@ -121,9 +121,9 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
           <div style={{ position: 'relative', background: 'rgba(0,0,0,0.15)', borderRadius: 10, padding: '7px 10px', backdropFilter: 'blur(4px)', marginBottom: 10 }}>
             <Desc3 text={desc} fontSize={12} color="rgba(255,255,255,0.94)" />
           </div>
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.85)', fontWeight: 500 }}>{dateStr}</span>
-            <span style={{ background: '#fff', color: t.accent, borderRadius: 9, padding: '5px 12px', fontSize: 12, fontWeight: 800, boxShadow: '0 3px 8px rgba(0,0,0,0.15)' }}>{cta}</span>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
+            <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.85)', fontWeight: 500, whiteSpace: 'nowrap' }}>{dateStr}</span>
+            <span style={{ background: '#fff', color: t.accent, borderRadius: 9, padding: '5px 12px', fontSize: 12, fontWeight: 800, boxShadow: '0 3px 8px rgba(0,0,0,0.15)', whiteSpace: 'nowrap', flexShrink: 0 }}>{cta}</span>
           </div>
         </div>
       );
@@ -135,7 +135,7 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
           borderRadius: 22, padding: 16, cursor: 'pointer',
           background: 'linear-gradient(145deg, #ffffff 0%, #e9eef6 100%)',
           boxShadow: '9px 9px 22px rgba(163,177,198,0.38), -6px -6px 18px rgba(255,255,255,0.95), inset 0 1px 0 #ffffff',
-          border: '1px solid rgba(255,255,255,0.7)',
+          border: '1px solid rgba(255,255,255,0.7)', height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 10 }}>
             <div style={{
@@ -157,9 +157,9 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
           <div style={{ background: '#edf1f7', borderRadius: 14, padding: '8px 11px', boxShadow: 'inset 3px 3px 7px rgba(163,177,198,0.30), inset -3px -3px 7px #ffffff', marginBottom: 11 }}>
             <Desc3 text={desc} fontSize={12} color="#475569" />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 500 }}>{dateStr}</span>
-            <span style={{ background: '#eef2f8', color: '#007AFF', borderRadius: 10, padding: '6px 13px', fontSize: 12, fontWeight: 700, boxShadow: '4px 4px 9px rgba(163,177,198,0.38), -3px -3px 8px #ffffff' }}>{cta}</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
+            <span style={{ fontSize: 11.5, color: '#64748b', fontWeight: 500, whiteSpace: 'nowrap' }}>{dateStr}</span>
+            <span style={{ background: '#eef2f8', color: '#007AFF', borderRadius: 10, padding: '6px 13px', fontSize: 12, fontWeight: 700, boxShadow: '4px 4px 9px rgba(163,177,198,0.38), -3px -3px 8px #ffffff', whiteSpace: 'nowrap', flexShrink: 0 }}>{cta}</span>
           </div>
         </div>
       );
@@ -173,12 +173,12 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
         <div key={key} onClick={() => handle(c)} style={{
           position: 'relative', overflow: 'hidden', borderRadius: 20, padding: 9, cursor: 'pointer',
           background: 'linear-gradient(140deg, #1e1b4b 0%, #1e293b 100%)',
-          boxShadow: '0 14px 30px rgba(30,41,59,0.26)',
+          boxShadow: '0 14px 30px rgba(30,41,59,0.26)', height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
         }}>
           <div style={{ position: 'absolute', width: 150, height: 150, borderRadius: '50%', top: -40, left: -25, background: glows[0], filter: 'blur(32px)', opacity: 0.75, pointerEvents: 'none' }} />
           <div style={{ position: 'absolute', width: 150, height: 150, borderRadius: '50%', bottom: -55, right: -20, background: glows[1], filter: 'blur(32px)', opacity: 0.7, pointerEvents: 'none' }} />
           <div style={{
-            position: 'relative', borderRadius: 14, padding: 14,
+            position: 'relative', borderRadius: 14, padding: 14, flex: 1, boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
             background: 'rgba(255,255,255,0.12)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)',
             border: '1px solid rgba(255,255,255,0.30)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.32)',
           }}>
@@ -190,9 +190,9 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
             </div>
             <div style={{ fontSize: 15, fontWeight: 800, color: '#ffffff', marginBottom: 8, ...oneLine }}>{c.title}</div>
             <div style={{ marginBottom: 10 }}><Desc3 text={desc} fontSize={12} color="rgba(255,255,255,0.9)" /></div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.78)' }}>{dateStr}{c.promoCode ? ` · ${c.promoCode}` : ''}</span>
-              <span style={{ background: 'rgba(255,255,255,0.20)', border: '1px solid rgba(255,255,255,0.38)', color: '#fff', borderRadius: 9, padding: '5px 11px', fontSize: 12, fontWeight: 700 }}>{cta}</span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
+              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.78)', whiteSpace: 'nowrap' }}>{dateStr}</span>
+              <span style={{ background: 'rgba(255,255,255,0.20)', border: '1px solid rgba(255,255,255,0.38)', color: '#fff', borderRadius: 9, padding: '5px 11px', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{cta}</span>
             </div>
           </div>
         </div>
@@ -204,7 +204,7 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
       const accent = colors[idx % colors.length];
       return (
         <div key={key} onClick={() => handle(c)} style={{
-          position: 'relative', display: 'flex', alignItems: 'stretch', borderRadius: 16, overflow: 'visible', cursor: 'pointer',
+          position: 'relative', display: 'flex', alignItems: 'stretch', borderRadius: 16, overflow: 'visible', cursor: 'pointer', height: '100%', boxSizing: 'border-box',
           background: 'var(--bg-card, #ffffff)', border: '1px solid rgba(15,23,42,0.09)',
           boxShadow: '0 6px 18px rgba(15,23,42,0.07)',
         }}>
@@ -220,16 +220,16 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
           <div style={{ width: 0, borderLeft: '2px dashed rgba(148,163,184,0.55)', margin: '8px 0' }} />
           <div style={{ width: 18, height: 18, borderRadius: '50%', background: 'var(--bg-color, #f5f5f7)', border: '1px solid rgba(15,23,42,0.09)', position: 'absolute', left: 91, top: -10 }} />
           <div style={{ width: 18, height: 18, borderRadius: '50%', background: 'var(--bg-color, #f5f5f7)', border: '1px solid rgba(15,23,42,0.09)', position: 'absolute', left: 91, bottom: -10 }} />
-          <div style={{ flex: 1, minWidth: 0, padding: '13px 14px 13px 14px' }}>
+          <div style={{ flex: 1, minWidth: 0, padding: '13px 14px 13px 14px', display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 5 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: accent }}>{cashback || 'Специальная акция'}</span>
-              {codeChip && <span style={{ background: '#f1f5f9', color: '#0f172a', border: '1px dashed #94a3b8', borderRadius: 6, padding: '1px 7px' }}>{codeChip}</span>}
+              <span style={{ fontSize: 11, fontWeight: 700, color: accent, whiteSpace: 'nowrap' }}>{cashback || 'Специальная акция'}</span>
+              {codeChip && <span style={{ background: '#f1f5f9', color: '#0f172a', border: '1px dashed #94a3b8', borderRadius: 6, padding: '1px 7px', flexShrink: 0, whiteSpace: 'nowrap' }}>{codeChip}</span>}
             </div>
             <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary, #0f172a)', marginBottom: 6, ...oneLine }}>{c.title}</div>
             <div style={{ marginBottom: 9 }}><Desc3 text={desc} fontSize={12} color="var(--text-muted, #64748b)" /></div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderTop: '1px solid rgba(148,163,184,0.22)', paddingTop: 8 }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted, #64748b)' }}>{dateStr}</span>
-              <span style={{ fontSize: 12, fontWeight: 800, color: accent }}>{cta} →</span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, borderTop: '1px solid rgba(148,163,184,0.22)', paddingTop: 8, marginTop: 'auto' }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted, #64748b)', whiteSpace: 'nowrap' }}>{dateStr}</span>
+              <span style={{ fontSize: 12, fontWeight: 800, color: accent, whiteSpace: 'nowrap', flexShrink: 0 }}>{cta} →</span>
             </div>
           </div>
         </div>
@@ -245,7 +245,7 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
           background: 'var(--bg-card, #ffffff)', border: '1px solid rgba(15,23,42,0.11)',
           borderTop: `4px solid ${topColor}`,
           boxShadow: '0 3px 10px rgba(15,23,42,0.04)',
-          display: 'flex', flexDirection: 'column',
+          display: 'flex', flexDirection: 'column', height: '100%', boxSizing: 'border-box',
         }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
             <span style={{ fontSize: 32, fontWeight: 900, letterSpacing: '-0.03em', lineHeight: 1, color: 'var(--text-primary, #0f172a)' }}>{badge}</span>
@@ -259,8 +259,8 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
             <div style={{ marginBottom: 10 }}><Desc3 text={desc} fontSize={12.5} color="var(--text-secondary, #475569)" /></div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
-            <span style={{ fontSize: 11, color: 'var(--text-muted, #64748b)' }}>{dateStr}{c.promoCode ? ` · ${c.promoCode}` : ''}</span>
-            <span style={{ background: 'var(--text-primary, #0f172a)', color: 'var(--bg-card, #ffffff)', borderRadius: 8, padding: '6px 13px', fontSize: 12, fontWeight: 700 }}>{cta}</span>
+            <span style={{ fontSize: 11, color: 'var(--text-muted, #64748b)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{dateStr}{c.promoCode ? ` · ${c.promoCode}` : ''}</span>
+            <span style={{ background: 'var(--text-primary, #0f172a)', color: 'var(--bg-card, #ffffff)', borderRadius: 8, padding: '6px 13px', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{cta}</span>
           </div>
         </div>
       );
@@ -273,6 +273,7 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
         background: 'linear-gradient(155deg, #0b1120 0%, #171c36 100%)',
         border: '1px solid rgba(34,211,238,0.42)',
         boxShadow: '0 0 0 1px rgba(99,102,241,0.18), 0 12px 28px rgba(34,211,238,0.14), inset 0 0 26px rgba(99,102,241,0.08)',
+        height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column',
       }}>
         <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, background: 'linear-gradient(90deg, #22d3ee, #e879f9, #22d3ee)' }} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 11, flexWrap: 'wrap' }}>
@@ -284,9 +285,9 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
         </div>
         <div style={{ fontSize: 15, fontWeight: 800, color: '#ffffff', marginBottom: 8, ...oneLine }}>{c.title}</div>
         <div style={{ marginBottom: 10 }}><Desc3 text={desc} fontSize={12} color="#cbd5e1" /></div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <span style={{ fontSize: 11, color: '#94a3b8' }}>{dateStr}{c.promoCode ? ` · ${c.promoCode}` : ''}</span>
-          <span style={{ background: 'rgba(34,211,238,0.10)', border: '1px solid #22d3ee', color: '#22d3ee', borderRadius: 9, padding: '5px 12px', fontSize: 12, fontWeight: 700, boxShadow: '0 0 12px rgba(34,211,238,0.22)' }}>{cta}</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 'auto' }}>
+          <span style={{ fontSize: 11, color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{dateStr}{c.promoCode ? ` · ${c.promoCode}` : ''}</span>
+          <span style={{ background: 'rgba(34,211,238,0.10)', border: '1px solid #22d3ee', color: '#22d3ee', borderRadius: 9, padding: '5px 12px', fontSize: 12, fontWeight: 700, boxShadow: '0 0 12px rgba(34,211,238,0.22)', whiteSpace: 'nowrap', flexShrink: 0 }}>{cta}</span>
         </div>
       </div>
     );
@@ -299,7 +300,7 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
       )}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: preview ? 'minmax(0, 1fr)' : 'repeat(auto-fill, minmax(min(100%, 270px), 1fr))',
+        gridTemplateColumns: preview ? 'minmax(0, 1fr)' : 'repeat(auto-fill, minmax(min(100%, 330px), 1fr))',
         gap: preview ? 10 : 14,
         alignItems: 'stretch',
       }}>
