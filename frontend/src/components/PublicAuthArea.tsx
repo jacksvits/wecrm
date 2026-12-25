@@ -79,7 +79,7 @@ export function usePublicUser(): PublicUser | undefined {
 export default function PublicAuthArea({ mobile = false, avatarModal = false }: { mobile?: boolean; avatarModal?: boolean }) {
   const user = usePublicUser();
   const crmHost = isCrmHost();
-  const { login } = useAuth();
+  const { refreshUser } = useAuth();
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginVal, setLoginVal] = useState('');
   const [passVal, setPassVal] = useState('');
@@ -102,10 +102,22 @@ export default function PublicAuthArea({ mobile = false, avatarModal = false }: 
     if (!loginVal.trim() || !passVal) { setLoginErr('Введите логин/email и пароль'); return; }
     setLoginBusy(true); setLoginErr('');
     try {
-      await login(loginVal.trim(), passVal);
+      // Прямой запрос без общего перехватчика 401 (иначе неверный пароль перезагружал бы страницу)
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login: loginVal.trim(), password: passVal }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.token) {
+        setLoginErr(data?.error || 'Неверный логин или пароль');
+        return;
+      }
+      localStorage.setItem('token', data.token);
       setLoginOpen(false); setPassVal(''); setLoginVal('');
-    } catch (err: any) {
-      setLoginErr(err?.message || 'Неверный логин или пароль');
+      try { await refreshUser(); } catch { window.location.reload(); }
+    } catch {
+      setLoginErr('Ошибка соединения. Попробуйте ещё раз');
     } finally { setLoginBusy(false); }
   };
 
