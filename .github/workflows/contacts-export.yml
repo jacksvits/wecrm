@@ -1,0 +1,60 @@
+name: Contacts export (phone, no org, has tasks, kind=contact)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Install sshpass
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+      - name: Export matching contacts to CSV
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' > contacts_export.csv <<'REMOTE'
+          set -euo pipefail
+          PGUSER=$(docker exec wecrm-db-1 printenv POSTGRES_USER)
+          PGDB=$(docker exec wecrm-db-1 printenv POSTGRES_DB)
+          docker exec -i wecrm-db-1 psql -U "$PGUSER" -d "$PGDB" -v ON_ERROR_STOP=1 <<'SQL'
+          COPY (
+            SELECT
+              c.id,
+              c.name,
+              c.phone,
+              array_to_string(c.phones, '; ') AS phones,
+              c.email,
+              array_to_string(c.emails, '; ') AS emails,
+              c.type,
+              c.tags::text AS tags,
+              c.notes,
+              COUNT(t.id) AS task_count,
+              MIN(t."createdAt") AS first_task_at,
+              MAX(t."createdAt") AS last_task_at,
+              c."createdAt" AS contact_created_at
+            FROM contacts c
+            JOIN tasks t ON t.contact_id = c.id
+            WHERE c.kind = 'contact'
+              AND c.organization_id IS NULL
+              AND (
+                (c.phone IS NOT NULL AND btrim(c.phone) <> '')
+                OR COALESCE(cardinality(c.phones), 0) > 0
+              )
+            GROUP BY c.id
+            HAVING COUNT(t.id) >= 1
+            ORDER BY task_count DESC, c.name
+          ) TO STDOUT WITH CSV HEADER;
+          SQL
+          REMOTE
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: contacts-export
+          path: contacts_export.csv
+          retention-days: 7
