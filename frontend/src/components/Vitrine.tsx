@@ -216,6 +216,11 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   const effPickupId = cartWarehouses.some(w => w.id === pickupWarehouseId)
     ? pickupWarehouseId
     : (cartWarehouses[0]?.id || pickupWarehouseId);
+  // Если в корзине есть услуга — выбор склада самовывоза неактивен
+  const hasServiceInCart = cart.some(ci => {
+    const pr = products.find((x: any) => x.id === ci.productId);
+    return (pr as any)?.kind === 'service' || (ci as any).kind === 'service' || Number(ci.maxQty) >= Number.MAX_SAFE_INTEGER;
+  });
   // Избранное (localStorage) — отметка «Избранное» на карточках товаров витрины
   // Избранное витрины (сервер, личное у каждого пользователя): группы с товарами
   const [favGroups, setFavGroups] = useState<any[]>([]);
@@ -442,7 +447,18 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   }, []);
 
   const { user } = useAuth();
-  useEffect(() => { if (!user && paymentMethod === 'tochka') setPaymentMethod('postpone'); }, [user, paymentMethod]);
+  const prevAuthForPayRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    const isAuth = !!user;
+    if (prevAuthForPayRef.current === null) {
+      if (!isAuth) setPaymentMethod('postpone');
+    } else if (prevAuthForPayRef.current !== isAuth) {
+      setPaymentMethod(isAuth ? 'tochka' : 'postpone');
+    } else if (isAuth && paymentMethod === 'postpone') {
+      setPaymentMethod('tochka');
+    }
+    prevAuthForPayRef.current = isAuth;
+  }, [user, paymentMethod]);
   // Роль «Пользователь»: резерв оформляется на себя — контакт не выбирается
   const isUserRole = (user as any)?.role === 'user';
 
@@ -834,6 +850,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
 
   const checkout = async () => {
     if (!cart.length) { setSaleError('Корзина пуста'); return; }
+    if (!user && !buyerPhone.trim()) { setCartAccOpen('buyer'); setSaleError('Укажите номер телефона — для гостей это обязательное поле'); return; }
     if (!buyerPhone.trim() && !buyerEmail.trim()) { setCartAccOpen('buyer'); setSaleError('Укажите телефон или email — по ним привязывается кошелёк баллов'); return; }
     setSavingSale(true); setSaleError('');
     try {
@@ -844,8 +861,8 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         phone: buyerPhone.trim() || undefined,
         email: buyerEmail.trim() || undefined,
         comment: [deliveryNote, saleComment].filter(Boolean).join('\n') || undefined,
-        warehouseId: receiveMode === 'pickup' && effPickupId ? effPickupId : undefined,
-        paymentMethod: user ? (paymentMethod === 'tochka' ? 'card' : paymentMethod) : paymentMethod,
+        warehouseId: receiveMode === 'pickup' && effPickupId && !hasServiceInCart ? effPickupId : undefined,
+        paymentMethod: paymentMethod === 'tochka' ? 'card' : paymentMethod,
         promoCode: promoApplied || undefined,
         usePoints,
         items: cart.map(i => ({ productId: i.productId, quantity: i.quantity })),
@@ -855,13 +872,14 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
       if (s.pointsSpent > 0) parts.push(`списано ${fmtMoney(s.pointsSpent)} балл.`);
       parts.push(`к оплате ${fmtMoney(s.total)} ₽`);
       if (s.pointsEarned > 0) parts.push(`начислено ${fmtMoney(s.pointsEarned)} балл.`);
-      if (paymentMethod === 'tochka' && user && !usePoints) {
+      setCart([]); setCartCalc(null); setUseAllPoints(false); setPromoApplied(''); setPromoInput(''); setSaleComment('');
+      if (paymentMethod === 'tochka' && !usePoints && Number(s.total || 0) > 0) {
         setPaySale(s); setPayError('');
-        setSaleOk(parts.join(', ') + '. Оплатите его ниже.');
+        setSaleOk(parts.join(', ') + '. Переходим к оплате на странице банка...');
+        void payOnline(s);
       } else {
         setSaleOk(parts.join(', ') + `. Баланс кошелька: ${fmtMoney(s.walletBalance)} балл.`);
       }
-      setCart([]); setCartCalc(null); setUseAllPoints(false); setPromoApplied(''); setPromoInput(''); setSaleComment('');
     } catch (e: any) {
       setSaleError(e.message || 'Ошибка создания заказа');
     } finally {
@@ -908,13 +926,25 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
 
   // Оплата онлайн: создаём платёжную ссылку Точки и переходим на неё
   // (выбор карта/СБП/T-Pay/«Долями» — на странице банка)
-  const payOnline = async () => {
-    if (!paySale) return;
+  const payOnline = async (saleObj?: any) => {
+    const target = saleObj || paySale;
+    if (!target || !target.id) return;
     setPaying(true); setPayError('');
     try {
-      const r: any = await api.tochkaAcquiring.pay(paySale.id, 'link');
-      if (r.paymentUrl) window.location.href = r.paymentUrl;
-      else setPayError('Банк не вернул ссылку на оплату');
+      let r: any;
+      if (user) {
+        r = await api.tochkaAcquiring.pay(target.id, 'link');
+      } else {
+        const resp = await fetch('/api/tochka-acquiring/pay-vitrine-public', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ saleId: target.id }),
+        });
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(j?.error || 'Не удалось создать ссылку на оплату');
+        r = j;
+      }
+      if (r?.paymentUrl) { window.location.href = r.paymentUrl; return; }
+      setPayError('Банк не вернул ссылку на оплату');
     } catch (e: any) {
       setPayError(e.message || 'Ошибка создания платежа');
     } finally { setPaying(false); }
@@ -922,7 +952,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
 
   // После возврата со страницы банка опрашиваем статус, пока заказ не станет оплаченным
   useEffect(() => {
-    if (!paySale) return;
+    if (!paySale || !user) return;
     const t = setInterval(async () => {
       try {
         const st: any = await api.tochkaAcquiring.paymentStatus(`WE-${String(paySale.number).padStart(9, '0')}`);
@@ -934,7 +964,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
       } catch { /* повторим на следующем тике */ }
     }, 5000);
     return () => clearInterval(t);
-  }, [paySale]);
+  }, [paySale, user]);
 
   const reserveTotal = reserveList.reduce((s, i) => s + effPrice(i) * i.quantity, 0);
 
@@ -1725,7 +1755,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               Списать баллы (макс. {fmtMoney(Number(cartCalc.maxSpendPoints))} балл. — до 50% заказа)
             </label>
           ) : (
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Укажите телефон или email ниже, чтобы использовать свои баллы</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Укажите телефон в блоке «Данные покупателя», чтобы использовать свои баллы</div>
           )}
           {cartCalc && Number(cartCalc.cashbackPercent) > 0 && <div style={{ fontSize: 12, color: '#16a34a' }}>Кэшбэк {cartCalc.cashbackPercent}% — вернётся баллами на кошелёк</div>}
                     </div>
@@ -1754,8 +1784,13 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                       <label style={{ ...cartFieldLabel }}>Контакты для заказа и баллов</label>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                         <input value={buyerName || user?.name || ''} onChange={e => setBuyerName(e.target.value)} placeholder="Имя (необязательно)" style={cartInputSt} />
-                        <input value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)} placeholder="Телефон" style={cartInputSt} />
+                        <input value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)} placeholder={user ? 'Телефон' : 'Телефон *'} style={cartInputSt} />
                         <input value={buyerEmail} onChange={e => setBuyerEmail(e.target.value)} placeholder="Email" type="email" style={cartInputSt} />
+                        {!user && (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            <span style={{ color: '#ef4444', fontWeight: 700 }}>*</span> Телефон обязателен для оформления заказа
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div>
@@ -1774,8 +1809,8 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                         cartWarehouses.length ? (
                           <>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <select value={effPickupId} onChange={e => setPickupWarehouseId(e.target.value)} aria-label="Склад самовывоза"
-                                style={{ ...cartInputSt, flex: 1, width: 'auto', minWidth: 0, fontSize: 14, cursor: 'pointer' }}>
+                              <select value={effPickupId} disabled={hasServiceInCart} onChange={e => setPickupWarehouseId(e.target.value)} aria-label="Склад самовывоза"
+                                style={{ ...cartInputSt, flex: 1, width: 'auto', minWidth: 0, fontSize: 14, opacity: hasServiceInCart ? 0.55 : 1, cursor: hasServiceInCart ? 'not-allowed' : 'pointer' }}>
                                 {cartWarehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
                               </select>
                               <button type="button" onClick={() => setWarehouseInfoOpen(true)} title="Информация о выбранном складе" aria-label="Информация о выбранном складе"
@@ -1787,15 +1822,6 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                                 </svg>
                               </button>
                             </div>
-                            {(() => {
-                              const w = cartWarehouses.find(x => x.id === effPickupId);
-                              return w ? (
-                                <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 6 }}>
-                                  {!!w.address && <div className="rich-text" dangerouslySetInnerHTML={{ __html: safeHtml(w.address) }} />}
-                                  {!!w.workSchedule && <div className="rich-text" dangerouslySetInnerHTML={{ __html: safeHtml(w.workSchedule) }} />}
-                                </div>
-                              ) : null;
-                            })()}
                           </>
                         ) : (
                           <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Нет активных складов для самовывоза</div>
@@ -1822,13 +1848,12 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   <>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {(user ? [
-                        ['tochka', 'Онлайн-оплата', 'Картой, через СБП, T-Pay или Долями — на странице банка сразу после оформления'],
+                        ['tochka', 'Онлайн-оплата', 'Карта, СБП, T-Pay, Долями через банк'],
                         ['invoice', 'Счёт на организацию', 'Безналичный расчёт по выставленному счёту'],
                         ['cash', 'Наличными при получении', 'Оплата наличными в магазине или курьеру'],
-                        ['postpone', 'Оплатить позже', 'Заказ оформляется без перехода к оплате'],
                       ] : [
                         ['cash', 'Наличными при получении', 'В магазине или курьеру при получении заказа'],
-                        ['card', 'Банковской картой при получении', 'Оплата картой в точке выдачи'],
+                        ['tochka', 'Онлайн-оплата (карта, СБП, T-Pay, Долями через банк)', 'Оплата на защищённой странице банка сразу после оформления'],
                         ['invoice', 'Счёт на организацию', 'Безналичный расчёт по выставленному счёту'],
                         ['postpone', 'После подтверждения заказа', 'Менеджер свяжется с вами для согласования заказа и оплаты'],
                       ]).map(([val, lbl, sub]) => {
@@ -1847,11 +1872,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                         );
                       })}
                     </div>
-                    {!user && (
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                        Хотите оплатить онлайн картой или через СБП сразу? Войдите в аккаунт через аватарку в шапке сайта.
-                      </div>
-                    )}
+
                   </>
                 )}
               </div>
@@ -1877,7 +1898,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               {paySale ? (
                 // Заказ создан — вместо «Оформить заказ» показываем оплату
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <button type="button" onClick={payOnline} disabled={paying} className="btn-action-cart"
+                  <button type="button" onClick={() => payOnline()} disabled={paying} className="btn-action-cart"
                     style={{ width: '100%', justifyContent: 'center', padding: '10px 16px', fontWeight: 600, cursor: paying ? 'default' : 'pointer', opacity: paying ? 0.7 : 1 }}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <rect x="2" y="5" width="20" height="14" rx="2"/>

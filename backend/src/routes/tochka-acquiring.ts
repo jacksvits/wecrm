@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, Response } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { platformPrisma, invalidateTenantCache, tenantKey } from '../lib/tenant.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
@@ -197,13 +197,12 @@ router.post('/', authMiddleware, async (req: AuthRequest, res) => {
 });
 
 // POST /api/tochka-acquiring/pay — создать платёжную ссылку по продаже (карта + СБП выбор на странице банка)
-router.post('/pay', authMiddleware, async (req: AuthRequest, res) => {
+async function createSalePaymentLink(saleId: string, res: Response): Promise<any> {
   try {
     const s = await getSettings();
     if (!s?.isActive) return res.status(400).json({ error: 'Эквайринг от Точки не активирован' });
     if (!loadTokens()?.access_token) return res.status(400).json({ error: 'Точка Банк не подключена (OAuth)' });
 
-    const { saleId } = req.body || {};
     const sale = await prisma.sale.findUnique({ where: { id: saleId }, include: { contact: true } });
     if (!sale) return res.status(404).json({ error: 'Продажа не найдена' });
     if (sale.status === 'paid') return res.status(400).json({ error: 'Заказ уже оплачен' });
@@ -287,6 +286,30 @@ router.post('/pay', authMiddleware, async (req: AuthRequest, res) => {
   } catch (err: any) {
     console.error('[tochka-acquiring] pay error:', err.message);
     res.status(500).json({ error: err.message });
+  }
+}
+
+router.post('/pay', authMiddleware, async (req: AuthRequest, res) => {
+  await createSalePaymentLink(String(req.body?.saleId || ''), res);
+});
+
+// Публичная оплата свежего заказа витрины гостем без входа в CRM:
+// доступна только для заказа, созданного не более 2 часов назад (id заказа — неугадываемый cuid),
+// возвращает ту же платёжную ссылку банка (повторный вызов не плодит дубли).
+router.post('/pay-vitrine-public', async (req, res) => {
+  try {
+    const saleId = String(req.body?.saleId || '');
+    if (!saleId) { res.status(400).json({ error: 'Не указан заказ' }); return; }
+    const sale = await prisma.sale.findUnique({ where: { id: saleId } });
+    if (!sale) { res.status(404).json({ error: 'Заказ не найден' }); return; }
+    if (Date.now() - new Date(sale.createdAt).getTime() > 2 * 3600 * 1000) {
+      res.status(403).json({ error: 'Ссылка на оплату этого заказа устарела — войдите в аккаунт для оплаты из списка заказов' });
+      return;
+    }
+    await createSalePaymentLink(saleId, res);
+  } catch (err: any) {
+    console.error('[tochka-acquiring] pay-vitrine-public error:', err.message);
+    res.status(500).json({ error: err.message || 'Ошибка создания платежа' });
   }
 });
 
