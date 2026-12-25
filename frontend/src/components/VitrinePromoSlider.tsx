@@ -17,21 +17,50 @@ export function normalizeSliderStyle(v: any): PromoSliderStyle {
   return VALID_KEYS.has(String(v)) ? (v as PromoSliderStyle) : 'gloss';
 }
 
-const stripHtml = (html?: string | null) =>
-  String(html || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+// HTML из WYSIWYG -> чистый текст С переносами строк: <br> и концы абзацев/списков становятся \n,
+// пробелы внутри строк нормализуются, пустые строки схлопываются. Ограничение по символам убрано — режется только визуально по строкам.
+const htmlToLines = (html?: string | null): string => {
+  return String(html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .split('\n')
+    .map(line => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+};
+
+const stripHtml = (html?: string | null) => htmlToLines(html);
 
 function promoBadge(c: any) {
   return c.valueType === 'percent' ? `−${c.value}%` : `−${Number(c.value || 0).toLocaleString('ru-RU')} ₽`;
 }
 function promoDesc(c: any) {
-  const txt = stripHtml(c.description);
-  const base = txt || (c.kind === 'promocode' && c.promoCode ? 'Получите скидку по промокоду в корзине' : c.kind === 'category' ? 'Скидка на акционную категорию' : 'Выгодное предложение в каталоге');
-  const prefix = c.kind === 'promocode' && c.promoCode && !txt.toLowerCase().includes(String(c.promoCode).toLowerCase()) ? `${c.promoCode} · ` : '';
-  const full = `${prefix}${base}`;
-  return full.length > 86 ? full.slice(0, 84) + '…' : full;
+  const txt = htmlToLines(c.description);
+  if (txt) return txt;
+  if (c.kind === 'promocode' && c.promoCode) return `Промокод ${c.promoCode} — примените его в корзине при оформлении заказа`;
+  if (c.kind === 'category') return 'Скидка на выбранную категорию товаров и услуг';
+  return 'Выгодное предложение в каталоге';
 }
 function promoPeriod(c: any) {
   return c.endAt ? `до ${new Date(c.endAt).toLocaleDateString('ru-RU')}` : 'Бессрочная';
+}
+
+// Текст описания с сохранением переносов строк и строгим лимитом в 3 строки (без вложенных тегов внутри clamp)
+function DescText({ text, fontSize }: { text: string; fontSize: number }) {
+  return (
+    <div style={{
+      whiteSpace: 'pre-line', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical',
+      overflow: 'hidden', lineHeight: 1.25, fontSize, maxHeight: '3.75em',
+    }}>{text}</div>
+  );
 }
 
 interface Props {
@@ -104,7 +133,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted, #888)', textTransform: 'uppercase', letterSpacing: '.05em' }}>🔥 Акции и скидки</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{count > 1 && <span style={{ fontSize: 11, color: 'var(--text-muted, #888)' }}>{cur + 1} / {count}</span>}{arrows()}</div>
         </div>
-        <div style={{ position: 'relative', width: '100%', height: cardH('19vh', 150), perspective: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', transformStyle: 'preserve-3d' }}>
+        <div style={{ position: 'relative', width: '100%', height: cardH('18.5vh', 160), perspective: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', transformStyle: 'preserve-3d' }}>
           {campaigns.map((c: any, i: number) => {
             // смещение с учётом кольца
             let diff = i - cur;
@@ -135,9 +164,9 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
                   <span style={{ background: '#fff', color: '#dc2626', fontWeight: 900, fontSize: previewMode ? 19 : 22, padding: '2px 11px', borderRadius: 10, boxShadow: '0 4px 8px rgba(0,0,0,0.25)' }}>{promoBadge(c)}</span>
                   {c.cashbackPercent > 0 && <span style={{ fontSize: 11, fontWeight: 700, color: '#fde047' }}>+{c.cashbackPercent}% баллами</span>}
                 </div>
-                <div style={{ fontSize: previewMode ? 15 : 17, fontWeight: 800, marginTop: 7 }}>{c.title}</div>
-                <div style={{ position: 'absolute', bottom: 9, left: 16, right: 16, fontSize: previewMode ? 10.5 : 11.5, color: 'rgba(255,255,255,0.95)', borderTop: '1px solid rgba(255,255,255,0.22)', paddingTop: 6, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.7em' }}>
-                  {promoDesc(c)}
+                <div style={{ fontSize: previewMode ? 15 : 17, fontWeight: 800, marginTop: 7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.title}</div>
+                <div style={{ position: 'absolute', bottom: 9, left: 16, right: 16, fontSize: previewMode ? 10.5 : 11.5, color: 'rgba(255,255,255,0.95)', borderTop: '1px solid rgba(255,255,255,0.22)', paddingTop: 6, overflow: 'hidden' }}>
+                  <DescText text={promoDesc(c)} fontSize={previewMode ? 10.5 : 11} />
                 </div>
               </div>
             );
@@ -157,7 +186,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted, #888)', textTransform: 'uppercase', letterSpacing: '.05em' }}>🔥 Акции и скидки</span>
           {arrows()}
         </div>
-        <div style={{ position: 'relative', height: cardH('19.5vh', 156) }}>
+        <div style={{ position: 'relative', height: cardH('19.5vh', 168) }}>
           {[2, 1].map(depth => {
             if (count <= depth) return null;
             const lIdx = (cur + depth) % count;
@@ -165,14 +194,14 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
             return (
               <div key={`l-${depth}`} style={{
                 position: 'absolute', left: depth === 1 ? 8 : 18, right: depth === 1 ? 8 : 18,
-                top: depth === 1 ? 8 : 15, height: previewMode ? 142 : '17vh', borderRadius: 20,
+                top: depth === 1 ? 8 : 15, height: previewMode ? 152 : '17.8vh', borderRadius: 20,
                 background: bg, boxShadow: '0 6px 14px rgba(0,0,0,0.12)',
                 transform: `rotate(${depth === 1 ? -1.5 : 2.2}deg)`, transition: 'all 0.35s ease',
               }} />
             );
           })}
           <div key={campaigns[cur].id} onClick={() => handleAction(campaigns[cur])} style={{
-            position: 'relative', width: '100%', height: cardH('18vh', 148), borderRadius: 20, overflow: 'hidden', padding: previewMode ? '9px 14px' : '1.3vh 16px', boxSizing: 'border-box',
+            position: 'relative', width: '100%', height: cardH('18vh', 158), borderRadius: 20, overflow: 'hidden', padding: previewMode ? '9px 14px' : '1.3vh 16px', boxSizing: 'border-box',
             background: 'linear-gradient(160deg, #ffffff 0%, #f1f5f9 100%)',
             boxShadow: '0 14px 24px -8px rgba(15,23,42,0.28), 0 3px 0 #cbd5e1, inset 0 1px 0 #fff', cursor: 'pointer',
             animation: 'promoCardIn 0.28s ease',
@@ -181,12 +210,12 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <div style={{ fontSize: previewMode ? 33 : 36, fontWeight: 900, lineHeight: 1, color: '#ef4444', textShadow: '1px 1px 0 #b91c1c, 2px 2px 0 #b91c1c, 3px 3px 0 #b91c1c, 5px 6px 10px rgba(185,28,28,0.25)' }}>{promoBadge(campaigns[cur])}</div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: previewMode ? 14 : 15, fontWeight: 800, color: '#1e293b', lineHeight: 1.2, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', whiteSpace: 'nowrap' }}>{campaigns[cur].title}</div>
+                <div style={{ fontSize: previewMode ? 14 : 15, fontWeight: 800, color: '#1e293b', lineHeight: 1.2, overflow: 'hidden', whiteSpace: 'nowrap' }}>{campaigns[cur].title}</div>
                 {campaigns[cur].cashbackPercent > 0 && <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, fontWeight: 700, color: '#16a34a', background: '#dcfce7', padding: '2px 8px', borderRadius: 10 }}>+{campaigns[cur].cashbackPercent}% баллами</span>}
               </div>
             </div>
-            <div style={{ position: 'absolute', bottom: 9, left: 14, right: 14, marginTop: 0, padding: '4px 9px', borderRadius: 11, background: '#f8fafc', border: '1px dashed #cbd5e1', fontSize: previewMode ? 10.5 : 11, color: '#475569', lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.7em' }}>
-              {promoDesc(campaigns[cur])}
+            <div style={{ position: 'absolute', bottom: 9, left: 14, right: 14, marginTop: 0, padding: '4px 9px', borderRadius: 11, background: '#f8fafc', border: '1px dashed #cbd5e1', fontSize: previewMode ? 10.5 : 11, color: '#475569', lineHeight: 1.3, overflow: 'hidden' }}>
+              <DescText text={promoDesc(campaigns[cur])} fontSize={previewMode ? 10.5 : 11} />
             </div>
           </div>
         </div>
@@ -205,7 +234,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
         background: 'radial-gradient(circle at 20% 20%, #7c3aed, transparent 55%), radial-gradient(circle at 85% 80%, #f97316, transparent 55%), linear-gradient(135deg, #0f172a, #1e1b4b)' }} {...touchHandlers}>
         {keyAnim}
         <div onClick={() => handleAction(c)} key={c.id} style={{
-          height: cardH('18.2vh', 150), borderRadius: 20, padding: previewMode ? '10px 14px' : '1.2vh 3.8vw', boxSizing: 'border-box',
+          height: cardH('18.4vh', 160), borderRadius: 20, padding: previewMode ? '10px 14px' : '1.2vh 3.8vw', boxSizing: 'border-box',
           background: 'linear-gradient(135deg, rgba(255,255,255,0.22), rgba(255,255,255,0.08))',
           backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
           border: '1px solid rgba(255,255,255,0.4)', boxShadow: '0 14px 28px rgba(0,0,0,0.35), inset 0 2px 2px rgba(255,255,255,0.35)',
@@ -220,8 +249,8 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
             </div>
           </div>
           <div style={{ color: '#fff', fontSize: previewMode ? 15 : 17, fontWeight: 800, marginTop: 7, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{c.title}</div>
-          <div style={{ marginTop: 6, padding: '5px 9px', borderRadius: 11, background: 'rgba(15,23,42,0.28)', border: '1px solid rgba(255,255,255,0.14)', color: 'rgba(255,255,255,0.95)', fontSize: previewMode ? 10.5 : 11, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.7em' }}>
-            {promoDesc(c)}
+          <div style={{ marginTop: 6, padding: '5px 9px', borderRadius: 11, background: 'rgba(15,23,42,0.28)', border: '1px solid rgba(255,255,255,0.14)', color: 'rgba(255,255,255,0.95)', fontSize: previewMode ? 10.5 : 11, lineHeight: 1.3, overflow: 'hidden' }}>
+            <DescText text={promoDesc(c)} fontSize={previewMode ? 10.5 : 11} />
           </div>
         </div>
         {dots(true)}
@@ -244,24 +273,24 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
       background: 'radial-gradient(120% 130% at 85% 0%, #ff9a3c 0%, transparent 55%), linear-gradient(135deg, #dc2626 0%, #ef4444 48%, #b91c1c 100%)',
       boxShadow: '0 12px 24px -8px rgba(220,38,38,0.5), 0 4px 0 #991b1b, inset 0 2px 0 rgba(255,255,255,0.5)',
       borderRadius: '0 0 20px 20px', position: 'relative', overflow: 'hidden', color: '#fff',
-      height: cardH('18.2vh', 150), padding: previewMode ? '10px 16px' : '1.2vh 16px',
+      height: cardH('18.4vh', 160), padding: previewMode ? '10px 16px' : '1.2vh 16px',
     };
     badgeStyle = { background: 'linear-gradient(180deg,#ffffff,#e2e8f0)', color: '#dc2626', fontWeight: 900, fontSize: previewMode ? 24 : 27, padding: '2px 13px', borderRadius: 13, boxShadow: '0 5px 0 #cbd5e1, 0 8px 16px rgba(0,0,0,0.25)' };
     cashStyle = { background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.45)', color: '#fff', fontWeight: 700, fontSize: 11.5, padding: '5px 10px', borderRadius: 20 };
     titleStyle = { color: '#fff', fontSize: previewMode ? 16 : 18, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 800, marginTop: 7, textShadow: '0 2px 6px rgba(120,0,0,0.3)' };
-    descStyle = { position: 'absolute', left: 0, right: 0, bottom: 0, padding: '6px 16px 8px', background: 'linear-gradient(180deg, rgba(0,0,0,0), rgba(60,0,0,0.6))', color: 'rgba(255,255,255,0.96)', fontSize: previewMode ? 10.5 : 11.5, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.5em' };
+    descStyle = { position: 'absolute', left: 0, right: 0, bottom: 0, padding: '6px 16px 8px', background: 'linear-gradient(180deg, rgba(0,0,0,0), rgba(60,0,0,0.6))', color: 'rgba(255,255,255,0.96)', fontSize: previewMode ? 10.5 : 11.5, lineHeight: 1.3, overflow: 'hidden' };
   } else if (style === 'neumorph') {
     wrapBg = { background: '#e6ebf0' };
     wrapPadding = previewMode ? '8px 14px 2px' : '0.8vh 3vw 0';
     cardStyle = {
       background: 'linear-gradient(145deg, #f5f8fb, #dde4ec)', borderRadius: 24, position: 'relative',
       boxShadow: '10px 12px 22px rgba(163,177,198,0.6), -8px -8px 18px rgba(255,255,255,0.95)',
-      height: cardH('17.5vh', 148), padding: previewMode ? '10px 14px' : '1.2vh 16px', overflow: 'hidden',
+      height: cardH('17.6vh', 160), padding: previewMode ? '10px 14px' : '1.2vh 16px', overflow: 'hidden',
     };
     badgeStyle = { background: 'linear-gradient(145deg,#f87171,#dc2626)', color: '#fff', fontWeight: 900, fontSize: previewMode ? 19 : 22, padding: '4px 14px', borderRadius: 15, boxShadow: '5px 6px 12px rgba(220,38,38,0.3), inset 0 2px 2px rgba(255,255,255,0.35)' };
     cashStyle = { background: '#e6ebf0', color: '#16a34a', fontWeight: 800, fontSize: 11.5, padding: '7px 11px', borderRadius: 13, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.45), inset -3px -3px 6px rgba(255,255,255,0.9)' };
     titleStyle = { fontSize: previewMode ? 15 : 16.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 800, color: '#334155', marginTop: 8 };
-    descStyle = { position: 'absolute', bottom: 10, left: 14, right: 14, marginTop: 0, background: '#e6ebf0', borderRadius: 12, padding: '5px 10px', fontSize: previewMode ? 10.5 : 11, color: '#64748b', lineHeight: 1.3, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.35), inset -3px -3px 6px rgba(255,255,255,0.85)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.5em' };
+    descStyle = { position: 'absolute', bottom: 10, left: 14, right: 14, marginTop: 0, background: '#e6ebf0', borderRadius: 12, padding: '5px 10px', fontSize: previewMode ? 10.5 : 11, color: '#64748b', lineHeight: 1.3, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.35), inset -3px -3px 6px rgba(255,255,255,0.85)', overflow: 'hidden' };
   } else {
     // luxury
     wrapBg = { background: 'linear-gradient(180deg, #f8f6f2, #efeae1)' };
@@ -270,7 +299,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
       background: 'radial-gradient(90% 100% at 90% 10%, rgba(245,197,66,0.18), transparent 60%), linear-gradient(135deg, #2b0a12 0%, #4c1120 55%, #21050b 100%)',
       boxShadow: '0 12px 26px -8px rgba(43,10,18,0.55), 0 0 0 1.5px #d4af37, inset 0 1px 0 rgba(255,230,150,0.35)',
       borderRadius: 20, position: 'relative', overflow: 'hidden', color: '#fff',
-      height: cardH('18vh', 150), padding: previewMode ? '10px 15px' : '1.2vh 16px',
+      height: cardH('18.2vh', 160), padding: previewMode ? '10px 15px' : '1.2vh 16px',
     };
     badgeStyle = { fontWeight: 900, fontSize: previewMode ? 22 : 25, padding: '2px 13px', borderRadius: 11, color: '#3b1d00', background: 'linear-gradient(135deg, #bf953f 0%, #fcf6ba 35%, #d4af37 65%, #b38728 100%)', boxShadow: '0 4px 0 #8a6a1c, 0 8px 16px rgba(0,0,0,0.4)' };
     cashStyle = { color: '#fde68a', fontSize: 11.5, fontWeight: 700, border: '1px solid rgba(212,175,55,0.45)', padding: '5px 9px', borderRadius: 14, background: 'rgba(212,175,55,0.08)' };
@@ -294,7 +323,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
             </div>
           </div>
           <div style={titleStyle}>{c.title}</div>
-          <div style={descStyle}>{promoDesc(c)}</div>
+          <div style={descStyle}><DescText text={promoDesc(c)} fontSize={previewMode ? 10.5 : 11} /></div>
         </div>
       </div>
       <div style={{ ...wrapBg === undefined ? {} : { background: wrapBg.background } }}>{dots()}</div>
