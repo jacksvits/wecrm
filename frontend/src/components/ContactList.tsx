@@ -210,7 +210,6 @@ export function ContactList() {
       const to = idx + dir;
       if (idx < 0 || to < 0 || to >= next.length) return prev;
       const tmp = next[idx]; next[idx] = next[to]; next[to] = tmp;
-      localStorage.setItem('contactsColumnOrder', JSON.stringify(next));
       return next;
     });
   };
@@ -220,14 +219,14 @@ export function ContactList() {
       const next = prev.filter(k => k !== fromKey);
       const to = next.indexOf(toKey);
       next.splice(to < 0 ? next.length : to, 0, fromKey);
-      localStorage.setItem('contactsColumnOrder', JSON.stringify(next));
       return next;
     });
   };
+  useEffect(() => {
+    try { localStorage.setItem('contactsColumnOrder', JSON.stringify(columnOrder)); } catch { }
+  }, [columnOrder]);
   const resetColumnOrder = () => {
-    const def = LIST_COLUMNS.map(c => c.key);
-    setColumnOrder(def);
-    localStorage.setItem('contactsColumnOrder', JSON.stringify(def));
+    setColumnOrder(LIST_COLUMNS.map(c => c.key));
   };
   const [dragColKey, setDragColKey] = useState<string | null>(null);
   const colWidth = (key: string, def: number) => columnWidths[key] || def;
