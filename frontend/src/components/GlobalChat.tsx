@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../api/client';
 import { playMessageSound } from '../lib/sound';
+import { isMobileKeyboard } from '../lib/keyboard';
 import { loadSoundSettings, getSoundSettings } from '../lib/soundSettings';
 import { startGlobalChatSession, isViewingChatRoom } from '../lib/notificationSuppress';
 import { ChatMessage, FileAttachment, User } from '../types';
@@ -309,8 +310,9 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // На телефоне Enter переносит строку, отправка только кнопкой
+    if (e.key === 'Enter' && !e.shiftKey && !isMobileKeyboard()) {
       e.preventDefault();
       send();
     }
@@ -1117,15 +1119,21 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
           🎥
         </button>
 
-        <input
-          type="text"
+        <textarea
           value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={handleKeyDown}
+          enterKeyHint="enter"
+          rows={Math.min(4, Math.max(1, text.split('\n').length))}
           placeholder={replyTo ? 'Ответ...' : 'Сообщение...'}
           style={{
             flex: 1,
-            padding: '12px 18px',
+            resize: 'none',
+            fontFamily: 'inherit',
+            lineHeight: 1.4,
+            boxSizing: 'border-box',
+            maxHeight: 110,
+            padding: '11px 18px',
             borderRadius: 22,
             border: 'none',
             background: isDark ? 'rgba(0,0,0,0.20)' : 'rgba(0,0,0,0.03)',

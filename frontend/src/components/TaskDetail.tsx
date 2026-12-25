@@ -6,6 +6,7 @@ import { YandexMap } from "./YandexMap";
 import { DgisMap } from "./DgisMap";
 import { useRealtime } from "../hooks/useRealtime";
 import { formatDateTime, toDateTimeLocalValue, fromDateTimeLocalValue } from "../lib/formatDate";
+import { isMobileKeyboard } from '../lib/keyboard';
 import {
   Task,
   Comment,
@@ -909,7 +910,8 @@ export function TaskDetail() {
     }
   };
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    // На телефоне Enter переносит строку, отправка только кнопкой
+    if (e.key === "Enter" && !e.shiftKey && !isMobileKeyboard()) {
       e.preventDefault();
       handleAddComment(e as any);
     }
@@ -2686,6 +2688,7 @@ export function TaskDetail() {
                       value={newComment}
                       onChange={(e) => setNewComment(e.target.value)}
                       onKeyDown={handleKeyDown}
+                      enterKeyHint="enter"
                       placeholder="Написать сообщение..."
                       rows={1}
                       style={{

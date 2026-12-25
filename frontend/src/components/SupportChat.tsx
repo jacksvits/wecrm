@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { isMobileKeyboard } from '../lib/keyboard';
 import { api } from '../api/client';
 import { Task, FileAttachment } from '../types';
 import { Avatar } from './Avatar';
@@ -155,8 +156,9 @@ export function SupportChat() {
     stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // На телефоне Enter переносит строку, отправка только кнопкой
+    if (e.key === 'Enter' && !e.shiftKey && !isMobileKeyboard()) {
       e.preventDefault();
       handleSend();
     }
@@ -423,15 +425,21 @@ export function SupportChat() {
       {/* Панель ввода */}
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', padding: '0 0 env(safe-area-inset-bottom, 0)', flexShrink: 0 }}>
         <FileUpload entityType="comment" entityId="pending" onUpload={a => setPendingAttachments(prev => [...prev, a])} isDark={isDark} variant="button" multiple={true} />
-        <input
-          type="text"
+        <textarea
           value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={handleKeyDown}
+          enterKeyHint="enter"
+          rows={Math.min(4, Math.max(1, text.split('\n').length))}
           placeholder="Сообщение..."
           style={{
             flex: 1,
-            padding: '12px 18px',
+            resize: 'none',
+            fontFamily: 'inherit',
+            lineHeight: 1.4,
+            boxSizing: 'border-box',
+            maxHeight: 110,
+            padding: '11px 18px',
             borderRadius: 22,
             border: 'none',
             background: isDark ? 'rgba(0,0,0,0.20)' : 'rgba(0,0,0,0.03)',

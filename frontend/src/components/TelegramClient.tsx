@@ -4,6 +4,7 @@
  * App-ключи (apiId/apiHash) вводит администратор один раз.
  */
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react';
+import { isMobileKeyboard } from '../lib/keyboard';
 
 const getToken = () => localStorage.getItem('token');
 // <img>/<a> не шлют X-Auth-Token — authMiddleware принимает токен и через ?token=
@@ -418,7 +419,10 @@ export function TelegramClient({ onClose, onUnread, onActiveDialog }: { onClose:
                 <button onClick={toggleRecord} title='Записать голосовое' style={{ ...btnStyle, padding: '8px 12px', background: 'var(--bg-hover)', color: 'var(--text-primary)' }}>🎤</button>
               )}
               <button onClick={() => fileInput.current?.click()} title='Прикрепить файл' style={{ ...btnStyle, padding: '8px 12px', background: 'var(--bg-hover)', color: 'var(--text-primary)' }}>📎</button>
-              <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder='Сообщение…' style={{ ...inputStyle, flex: 1 }} />
+              <textarea value={text} onChange={e => setText(e.target.value)} onKeyDown={e => {
+                // На телефоне Enter переносит строку, отправка только кнопкой
+                if (e.key === 'Enter' && !e.shiftKey && !isMobileKeyboard()) { e.preventDefault(); send(); }
+              }} enterKeyHint="enter" rows={Math.min(4, Math.max(1, text.split('\n').length))} placeholder='Сообщение…' style={{ ...inputStyle, flex: 1, resize: 'none', fontFamily: 'inherit', lineHeight: 1.4, boxSizing: 'border-box', maxHeight: 110 }} />
               <button onClick={() => send(pendingFile || undefined)} disabled={sending || uploadingFile || (!text.trim() && !pendingFile)} style={{ ...btnStyle, opacity: sending || uploadingFile || (!text.trim() && !pendingFile) ? 0.6 : 1 }}>➤</button>
             </div>
             {(uploadingFile || sending) && <div style={{ padding: '4px 12px', color: 'var(--text-muted)', fontSize: 12 }}>{uploadingFile ? 'Отправка файла…' : 'Отправка…'}</div>}

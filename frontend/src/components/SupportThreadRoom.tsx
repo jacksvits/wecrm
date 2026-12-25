@@ -6,6 +6,7 @@ import { VideoNotePlayer } from './GlobalChat';
 import type { ChatMessage } from '../types';
 import { useRealtime } from '../hooks/useRealtime';
 import { startViewingSupportRoom } from '../lib/notificationSuppress';
+import { isMobileKeyboard } from '../lib/keyboard';
 
 interface ThreadData {
   chatId: string;
@@ -526,12 +527,14 @@ export function SupportThreadRoom({ slug, chatId, onError }: SupportThreadRoomPr
               value={text}
               onChange={e => setText(e.target.value)}
               onKeyDown={e => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                // На телефоне Enter переносит строку, отправка только кнопкой
+                if (e.key === 'Enter' && !e.shiftKey && !isMobileKeyboard()) {
                   e.preventDefault();
                   if (editing) handleEditSave(); else doSend();
                 }
                 if (e.key === 'Escape' && editing) { setEditing(null); setText(''); }
               }}
+              enterKeyHint="enter"
               placeholder={editing ? 'Отредактируйте сообщение…' : 'Написать сообщение…'}
               rows={Math.min(4, Math.max(1, text.split('\n').length))}
               style={{
