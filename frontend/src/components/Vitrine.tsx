@@ -1,5 +1,5 @@
 import VitrinePromoSlider from './VitrinePromoSlider';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { Product, ProductCategory, PromoBlock } from '../types';
@@ -68,7 +68,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   };
   const promoAction = (c: any) => {
     if (c.kind === 'promocode' && c.promoCode) {
-      setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartOpen(true);
+      setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartAcc(prev => ({ ...prev, promo: true })); setCartOpen(true);
     } else if (c.categoryId) {
       setActiveCategoryId(c.categoryId);
     } else {
@@ -166,6 +166,19 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     try { return JSON.parse(localStorage.getItem('wecrm_vitrine_cart') || '[]'); } catch { return []; }
   });
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartAcc, setCartAcc] = useState<{ items: boolean; promo: boolean; buyer: boolean }>({ items: true, promo: false, buyer: false });
+  const toggleCartAcc = (k: 'items' | 'promo' | 'buyer') => setCartAcc(prev => ({ ...prev, [k]: !prev[k] }));
+  const cartFieldLabel: any = { display: 'block', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 };
+  const cartInputSt: any = { width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 15, boxSizing: 'border-box', outline: 'none' };
+  const cartAccHead = (k: 'items' | 'promo' | 'buyer', title: string, right: ReactNode) => (
+    <button type="button" onClick={() => toggleCartAcc(k)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '14px 14px', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left' }}>
+      <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{title}</span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 170 }}>{right}</span>
+        <span style={{ fontSize: 16, color: 'var(--text-muted)', transform: cartAcc[k] ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease', display: 'inline-block' }}>▾</span>
+      </span>
+    </button>
+  );
   // Способ получения заказа: самовывоз со склада / доставка
   const [receiveMode, setReceiveMode] = useState<'pickup' | 'delivery'>('pickup');
   const [pickupWarehouseId, setPickupWarehouseId] = useState('');
@@ -811,7 +824,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
 
   const checkout = async () => {
     if (!cart.length) { setSaleError('Корзина пуста'); return; }
-    if (!buyerPhone.trim() && !buyerEmail.trim()) { setSaleError('Укажите телефон или email — по ним привязывается кошелёк баллов'); return; }
+    if (!buyerPhone.trim() && !buyerEmail.trim()) { setCartAcc(prev => ({ ...prev, buyer: true })); setSaleError('Укажите телефон или email — по ним привязывается кошелёк баллов'); return; }
     setSavingSale(true); setSaleError('');
     try {
       const deliveryNote = receiveMode === 'delivery' && deliveryAddress.trim() ? `Доставка: ${deliveryAddress.trim()}` : '';
@@ -1634,15 +1647,24 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
       })()}
 
       {cartOpen && (
-        <div className="vitrine-cart-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 210, display: 'flex', justifyContent: 'flex-end' }} onClick={() => setCartOpen(false)}>
-          <div className="vitrine-cart" style={{ height: '100%', background: 'var(--bg-card)', borderLeft: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', boxShadow: '-8px 0 24px rgba(0,0,0,.15)' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderBottom: '1px solid var(--border-color)' }}>
-              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Корзина</div>
-              <button type="button" onClick={() => setCartOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 15, cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}>✕</button>
+        <div className="vitrine-cart-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 210, display: 'flex', justifyContent: 'flex-end' }} onClick={() => setCartOpen(false)}>
+          <div className="vitrine-cart" style={{ height: '100%', maxWidth: '100vw', background: 'var(--bg-hover)', borderLeft: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', boxShadow: '-8px 0 24px rgba(0,0,0,.18)' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-card)', flexShrink: 0 }}>
+              <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>Корзина</div>
+              <button type="button" onClick={() => setCartOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 18, cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}>✕</button>
             </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {!cart.length && !saleOk && <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>Корзина пуста. Добавьте товары с витрины.</div>}
-              {cart.map(i => (
+
+            <div style={{ flex: 1, overflowY: 'auto', padding: '12px 12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* 1. Выбранные товары */}
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden' }}>
+                {cartAccHead('items', 'Выбранные товары', cart.length ? `${cart.length} поз.` : 'пусто')}
+                {cartAcc.items && (
+                  <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {!cart.length ? (
+                      <div style={{ color: 'var(--text-muted)', fontSize: 14, textAlign: 'center', padding: '8px 0' }}>Корзина пуста. Добавьте товары с витрины.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {cart.map(i => (
                 <div key={i.productId} style={{ display: 'flex', gap: 10, alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 12, padding: 8 }}>
                   <div style={{ width: 48, height: 48, borderRadius: 8, overflow: 'hidden', background: 'var(--bg-hover)', flexShrink: 0, position: 'relative' }}>
                     {i.imageUrl ? <img src={`${origin}${i.imageUrl}`} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>📦</span>}
@@ -1660,19 +1682,29 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   <button type="button" onClick={() => setCart(prev => prev.filter(x => x.productId !== i.productId))} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 14, padding: 4 }}>✕</button>
                 </div>
               ))}
-            </div>
-            <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Промокод</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Скидки и акции */}
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden' }}>
+                {cartAccHead('promo', 'Скидки и акции', promoApplied ? `Промокод ${promoApplied}` : (Number(cartCalc?.discountSum || 0) > 0 ? `Скидка −${fmtMoney(cartCalc.discountSum)} ₽` : 'Промокод и баллы'))}
+                {cartAcc.promo && (
+                  <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Промокод</span>
           <div style={{ display: 'flex', gap: 6 }}>
             <input value={promoInput} onChange={e => setPromoInput(e.target.value.toUpperCase())} placeholder="Введите промокод" style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 14, background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
             <button type="button" onClick={() => setPromoApplied(promoInput.trim())} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-hover)', cursor: 'pointer', fontSize: 13 }}>Применить</button>
           </div>
           {cartCalc?.promoError && <div style={{ fontSize: 12, color: '#dc2626' }}>{cartCalc.promoError}</div>}
           {promoApplied && <div style={{ fontSize: 12, color: '#16a34a' }}>Промокод {promoApplied} применён <button type="button" onClick={() => { setPromoApplied(''); setPromoInput(''); }} style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button></div>}
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Бонусы и кэшбэк</span>
+                    </div>
+                    <div style={{ height: 1, background: 'var(--border-color)' }}/>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Бонусы и кэшбэк</span>
           <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>Баланс кошелька: <b>{fmtMoney(Number(cartCalc?.walletBalance || 0))}</b> балл.</div>
           {Number(cartCalc?.maxSpendPoints || 0) > 0 ? (
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
@@ -1683,27 +1715,39 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Укажите телефон или email ниже, чтобы использовать свои баллы</div>
           )}
           {cartCalc && Number(cartCalc.cashbackPercent) > 0 && <div style={{ fontSize: 12, color: '#16a34a' }}>Кэшбэк {cartCalc.cashbackPercent}% — вернётся баллами на кошелёк</div>}
-        </div>
-        {cartCalc && Number(cartCalc.discountSum) > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-muted)' }}><span>Без скидки / скидка</span><span><s>{fmtMoney(cartCalc.subtotal)} ₽</s> −{fmtMoney(cartCalc.discountSum)} ₽</span></div>
-        )}
-        {cartCalc && useAllPoints && Number(cartCalc.maxSpendPoints) > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#16a34a' }}><span>Оплата баллами</span><span>−{fmtMoney(Number(cartCalc.maxSpendPoints))} ₽</span></div>
-        )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-          <span>Итого</span><span>{fmtMoney(cartCalc ? Math.max(0, cartCalc.totalBeforePoints - (useAllPoints ? Number(cartCalc.maxSpendPoints || 0) : 0)) : cartTotal)} ₽</span>
-        </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span>Заказчик и контакты для баллов</span>
-            <input value={buyerName || user?.name || ''} onChange={e => setBuyerName(e.target.value)} placeholder="Имя (необязательно)" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box', marginBottom: 6 }} />
-            <input value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)} placeholder="Телефон" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box', marginBottom: 6 }} />
-            <input value={buyerEmail} onChange={e => setBuyerEmail(e.target.value)} placeholder="Email" type="email" style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, boxSizing: 'border-box' }} />
+                    </div>
+                    {cartCalc && Number(cartCalc.discountSum) > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-muted)' }}>
+                        <span>Скидка по акциям</span>
+                        <span><s>{fmtMoney(cartCalc.subtotal)} ₽</s> −{fmtMoney(cartCalc.discountSum)} ₽</span>
+                      </div>
+                    )}
+                    {cartCalc && useAllPoints && Number(cartCalc.maxSpendPoints) > 0 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#16a34a' }}>
+                        <span>Оплата баллами</span>
+                        <span>−{fmtMoney(Number(cartCalc.maxSpendPoints))} ₽</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Способ получения</span>
-                <div style={{ display: 'flex', gap: 8 }}>
+
+              {/* 3. Данные покупателя */}
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden' }}>
+                {cartAccHead('buyer', 'Данные покупателя', buyerPhone.trim() || buyerEmail.trim() ? 'заполнено' : 'телефон / email')}
+                {cartAcc.buyer && (
+                  <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div>
+                      <label style={{ ...cartFieldLabel }}>Контакты для заказа и баллов</label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <input value={buyerName || user?.name || ''} onChange={e => setBuyerName(e.target.value)} placeholder="Имя (необязательно)" style={cartInputSt} />
+                        <input value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)} placeholder="Телефон" style={cartInputSt} />
+                        <input value={buyerEmail} onChange={e => setBuyerEmail(e.target.value)} placeholder="Email" type="email" style={cartInputSt} />
+                      </div>
+                    </div>
+                    <div>
+                      <span style={{ ...cartFieldLabel }}>Способ получения</span>
+                      <div style={{ display: 'flex', gap: 8 }}>
                   <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 8, border: `1px solid ${receiveMode === 'pickup' ? '#007AFF' : 'var(--border-color)'}`, cursor: 'pointer', fontSize: 13, color: 'var(--text-primary)' }}>
                     <input type="radio" name="receive-mode" checked={receiveMode === 'pickup'} onChange={() => setReceiveMode('pickup')} />
                     Самовывоз
@@ -1738,25 +1782,51 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   <input value={deliveryAddress} onChange={e => setDeliveryAddress(e.target.value)} placeholder="Адрес доставки"
                     style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, outline: 'none' }} />
                 )}
+                    </div>
+                    <div>
+                      <span style={{ ...cartFieldLabel }}>Способ оплаты</span>
+                      {user ? (
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {([
+                            ['tochka', 'Оплата онлайн'],
+                            ['invoice', 'Запросить счёт'],
+                            ['postpone', 'Отложить'],
+                          ] as const).map(([val, lbl]) => (
+                            <button key={val} type="button" onClick={() => setPaymentMethod(val)}
+                              style={{ flex: 1, justifyContent: 'center', borderRadius: 10, padding: '9px 6px', fontSize: 12, fontWeight: paymentMethod === val ? 600 : 400, border: paymentMethod === val ? 'none' : '1px solid var(--border-color)', background: paymentMethod === val ? 'var(--accent-color, #007AFF)' : 'var(--bg-card)', color: paymentMethod === val ? '#fff' : 'var(--text-primary)', cursor: 'pointer' }}>
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Оплата после подтверждения заказа менеджером</div>
+                      )}
+                    </div>
+                    <div>
+                      <span style={{ ...cartFieldLabel }}>Комментарий</span>
+                      <input value={saleComment} onChange={e => setSaleComment(e.target.value)} placeholder="Комментарий к заказу" style={cartInputSt} />
+                    </div>
+                  </div>
+                )}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Способ оплаты</span>
-                <div style={{ display: 'flex', justifyContent: 'center' }}>
-                  <button type="button" className="btn-action" style={{ justifyContent: 'center', borderRadius: 12, padding: '10px 24px', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <rect x="2" y="5" width="20" height="14" rx="2"/>
-                      <path d="M2 10h20"/>
-                    </svg>
-                    Оплата онлайн
-                  </button>
+
+              {saleError && (
+                <div style={{ fontSize: 13, color: '#ef4444', background: 'rgba(239,68,68,0.08)', padding: '10px 12px', borderRadius: 10 }}>
+                  {saleError}
                 </div>
+              )}
+              {saleOk && (
+                <div style={{ fontSize: 13, color: '#16a34a', background: 'rgba(22,163,74,0.1)', padding: '10px 12px', borderRadius: 10 }}>
+                  {saleOk}
+                </div>
+              )}
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 16px calc(12px + env(safe-area-inset-bottom, 0px))', background: 'var(--bg-card)', display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>Итого к оплате</span>
+                <span style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)' }}>{fmtMoney(cartCalc ? Math.max(0, cartCalc.totalBeforePoints - (useAllPoints ? Number(cartCalc.maxSpendPoints || 0) : 0)) : cartTotal)} ₽</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Комментарий</span>
-                <input value={saleComment} onChange={e => setSaleComment(e.target.value)} placeholder="Комментарий" style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, outline: 'none' }} />
-              </div>
-              {saleError && <div style={{ color: '#ef4444', fontSize: 13 }}>{saleError}</div>}
-              {saleOk && <div style={{ color: '#16a34a', fontSize: 13 }}>{saleOk}</div>}
               {paySale ? (
                 // Заказ создан — вместо «Оформить заказ» показываем оплату
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

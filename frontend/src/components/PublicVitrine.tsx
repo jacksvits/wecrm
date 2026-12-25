@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Vitrine } from './Vitrine';
 import { useBrandLogo } from '../lib/branding';
 import { CookieConsent } from './CookieConsent';
@@ -16,6 +16,12 @@ export default function PublicVitrine() {
     canonical: `${window.location.origin}/shop`,
   });
   const [q, setQ] = useState('');
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+  useEffect(() => {
+    const h = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', h);
+    return () => window.removeEventListener('resize', h);
+  }, []);
   const brandLogo = useBrandLogo(false);
   return (
     <div style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', background: 'var(--bg-color, #f5f5f7)' }}>
@@ -31,7 +37,7 @@ export default function PublicVitrine() {
         />
         <PublicNavMenu />
         <PublicCartButton />
-      <PublicAuthArea />
+        <PublicAuthArea mobile={isMobile} avatarModal={isMobile} />
       </div>
       <Vitrine search={q} />
       <CookieConsent />
