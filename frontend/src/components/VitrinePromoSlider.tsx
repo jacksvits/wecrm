@@ -96,7 +96,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
   };
 
   // Высоты карточек: на витрине в vh (общая высота блока с точками < 25vh), в превью — в px под ширину рамки телефона
-  const cardH = (vh: string, px: number) => (previewMode ? `${px}px` : vh);
+  const cardH = (_vh: string, _px: number) => '150px'; // фиксированная высота слайда по запросу
 
   const dots = (dark = false) => count > 1 ? (
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: previewMode ? 7 : '0.9vh' }}>
@@ -186,7 +186,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted, #888)', textTransform: 'uppercase', letterSpacing: '.05em' }}>🔥 Акции и скидки</span>
           {arrows()}
         </div>
-        <div style={{ position: 'relative', height: cardH('19.5vh', 168) }}>
+        <div style={{ position: 'relative', height: '162px' }}>
           {[2, 1].map(depth => {
             if (count <= depth) return null;
             const lIdx = (cur + depth) % count;
@@ -194,7 +194,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
             return (
               <div key={`l-${depth}`} style={{
                 position: 'absolute', left: depth === 1 ? 8 : 18, right: depth === 1 ? 8 : 18,
-                top: depth === 1 ? 8 : 15, height: previewMode ? 152 : '17.8vh', borderRadius: 20,
+                top: depth === 1 ? 6 : 11, height: '138px', borderRadius: 20,
                 background: bg, boxShadow: '0 6px 14px rgba(0,0,0,0.12)',
                 transform: `rotate(${depth === 1 ? -1.5 : 2.2}deg)`, transition: 'all 0.35s ease',
               }} />
