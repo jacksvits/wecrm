@@ -267,10 +267,87 @@ export function ContactList() {
 
   const ResizeHandle = ({ colKey, defWidth }: { colKey: string; defWidth: number }) => (
     <span
+      onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => startColumnResize(e, colKey, defWidth)}
       style={{ position: 'absolute', top: 0, right: -6, width: 10, height: '100%', cursor: 'col-resize', zIndex: 2 }}
     />
   );
+
+  const [typeSavingId, setTypeSavingId] = useState<string | null>(null);
+  const [typeError, setTypeError] = useState('');
+  const changeContactType = async (contact: Contact, nextType: string) => {
+    if (!nextType || nextType === contact.type) return;
+    const prevType = contact.type;
+    setTypeSavingId(contact.id);
+    setTypeError('');
+    // Оптимистично обновляем строку
+    setContacts(prev => prev.map(c => (c.id === contact.id ? { ...c, type: nextType } : c)));
+    try {
+      await api.contacts.update(contact.id, {
+        type: nextType,
+        // Важно: PATCH без organizationId отвязывает контакт от организации — передаём текущую
+        organizationId: (contact as any).organizationId || contact.organization?.id || '',
+      } as any);
+    } catch (e: any) {
+      setContacts(prev => prev.map(c => (c.id === contact.id ? { ...c, type: prevType } : c)));
+      setTypeError(e?.message || 'Не удалось изменить тип контакта');
+      setTimeout(() => setTypeError(''), 4000);
+    } finally {
+      setTypeSavingId(null);
+    }
+  };
+
+  // Сортировка кликом по заголовку колонки
+  const [colSort, setColSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('contactsColSort') || 'null');
+      if (s && typeof s.key === 'string' && (s.dir === 'asc' || s.dir === 'desc')) return s;
+    } catch { }
+    return null;
+  });
+  useEffect(() => {
+    try {
+      if (colSort) localStorage.setItem('contactsColSort', JSON.stringify(colSort));
+      else localStorage.removeItem('contactsColSort');
+    } catch { }
+  }, [colSort]);
+
+  const numericSortKeys = ['tasks', 'deals', 'points', 'income', 'maxIcon', 'tgIcon', 'vkIcon', 'birthDate'];
+  const toggleHeaderSort = (key: string) => {
+    setColSort(prev => {
+      if (prev && prev.key === key) return { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' };
+      return { key, dir: numericSortKeys.includes(key) ? 'desc' : 'asc' };
+    });
+  };
+  const getSortValue = (contact: Contact, key: string): string | number => {
+    switch (key) {
+      case NAME_COLUMN_KEY:
+      case 'name': return contact.name || '';
+      case 'kind': return kindLabels[contact.kind] || contact.kind || '';
+      case 'type': return getTypeLabel(contact.type);
+      case 'position': return contact.position || '';
+      case 'organization': return contact.organization?.name || '';
+      case 'phones': return (contact.phones || []).filter(Boolean)[0] || contact.phone || '';
+      case 'emails': return (contact.emails || [])[0] || contact.email || '';
+      case 'telegram': return contact.telegramUsername || '';
+      case 'vk': return contact.vkProfileUrl || (contact.vkUserId ? String(contact.vkUserId) : '');
+      case 'tags': return (contact.tags || []).join(', ');
+      case 'address': return contact.address || '';
+      case 'birthDate': return contact.birthDate ? new Date(contact.birthDate).getTime() : 0;
+      case 'notes': return contact.notes ? stripHtml(contact.notes) : '';
+      case 'tasks': return Number(contact._count?.tasks || 0);
+      case 'deals': return Number(contact._count?.deals || 0);
+      case 'points': return Number(pointsMap[contact.id] ?? 0);
+      case 'income': return incomeMap[contact.id] == null ? -1 : Number(incomeMap[contact.id]);
+      case 'maxIcon': return contact.maxUserId || contact.maxChatId ? 1 : 0;
+      case 'tgIcon': {
+        const u = contact.telegramUsername ? String(contact.telegramUsername).replace(/^@/, '') : '';
+        return u || (contact.telegramUserId || contact.telegramChatId ? String(contact.telegramUserId || contact.telegramChatId) : '');
+      }
+      case 'vkIcon': return contact.vkProfileUrl || (contact.vkUserId ? String(contact.vkUserId) : '');
+      default: return '';
+    }
+  };
 
   const renderListColumn = (contact: Contact, key: string) => {
     const tc = getTypeColor(contact.type);
@@ -280,8 +357,33 @@ export function ContactList() {
         const kc = kindColors[contact.kind] || { bg: '#f5f5f5', text: '#999' };
         return <span style={{ padding: '3px 10px', borderRadius: 10, fontSize: 11, fontWeight: 500, background: kc.bg, color: kc.text, justifySelf: 'start' }}>{kindLabels[contact.kind] || contact.kind}</span>;
       }
-      case 'type':
-        return <span style={{ padding: '3px 10px', borderRadius: 10, fontSize: 11, fontWeight: 500, background: tc.bg, color: tc.text, justifySelf: 'start' }}>{getTypeLabel(contact.type)}</span>;
+      case 'type': {
+        if (!canEdit) return <span style={{ padding: '3px 10px', borderRadius: 10, fontSize: 11, fontWeight: 500, background: tc.bg, color: tc.text, justifySelf: 'start' }}>{getTypeLabel(contact.type)}</span>;
+        const busy = typeSavingId === contact.id;
+        const opts = contactTypes.filter(t => t.isActive || t.name === contact.type).sort((a, b) => a.sortOrder - b.sortOrder);
+        return (
+          <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', maxWidth: '100%' }} onClick={e => e.stopPropagation()}>
+            <select
+              value={contact.type}
+              disabled={busy}
+              title="Нажмите, чтобы быстро изменить тип контакта"
+              aria-label={`Тип контакта ${contact.name}`}
+              onChange={e => changeContactType(contact, e.target.value)}
+              style={{
+                appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none',
+                padding: '4px 24px 4px 10px', borderRadius: 10, fontSize: 11, fontWeight: 600,
+                background: tc.bg, color: tc.text, border: '1px solid rgba(0,0,0,0.06)',
+                cursor: busy ? 'wait' : 'pointer', outline: 'none', maxWidth: '100%',
+                opacity: busy ? 0.6 : 1, boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+              }}
+            >
+              {!opts.some(t => t.name === contact.type) && <option value={contact.type}>{getTypeLabel(contact.type)}</option>}
+              {opts.map(t => <option key={t.name} value={t.name}>{t.label}</option>)}
+            </select>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={tc.text} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ position: 'absolute', right: 7, pointerEvents: 'none', opacity: 0.8 }}><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+        );
+      }
       case 'position':
         return <span style={{ fontSize: 13, color: 'var(--text-secondary)', ...ellipsis }}>{contact.position || '—'}</span>;
       case 'organization':
@@ -884,6 +986,13 @@ export function ContactList() {
 
   const sortedContacts = [...contacts]
     .sort((a, b) => {
+      if (colSort) {
+        const va = getSortValue(a, colSort.key);
+        const vb = getSortValue(b, colSort.key);
+        const mul = colSort.dir === 'asc' ? 1 : -1;
+        if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * mul;
+        return String(va).localeCompare(String(vb), 'ru', { numeric: true, sensitivity: 'base' }) * mul;
+      }
       switch (sortBy) {
         case 'nameAsc': return a.name.localeCompare(b.name);
         case 'nameDesc': return b.name.localeCompare(a.name);
@@ -1082,9 +1191,45 @@ export function ContactList() {
     </div>
   );
 
-  const ListView = () => (
-    <div style={{ borderRadius: 16, border: '1px solid var(--border-color)', background: 'var(--bg-card)', overflow: 'hidden', boxShadow: 'var(--shadow)' }}>
-      <div style={{ overflowX: 'auto' }}>
+  const mainTableScrollRef = useRef<HTMLDivElement | null>(null);
+  const topTableScrollRef = useRef<HTMLDivElement | null>(null);
+  const topSpacerRef = useRef<HTMLDivElement | null>(null);
+  const syncingScrollRef = useRef(false);
+  const syncTableScroll = (from: 'main' | 'top') => {
+    if (syncingScrollRef.current) return;
+    const src = from === 'main' ? mainTableScrollRef.current : topTableScrollRef.current;
+    const dst = from === 'main' ? topTableScrollRef.current : mainTableScrollRef.current;
+    if (!src || !dst) return;
+    syncingScrollRef.current = true;
+    dst.scrollLeft = src.scrollLeft;
+    requestAnimationFrame(() => { syncingScrollRef.current = false; });
+  };
+
+  const ListView = () => {
+    useEffect(() => {
+      const syncW = () => {
+        if (mainTableScrollRef.current && topSpacerRef.current) {
+          topSpacerRef.current.style.width = mainTableScrollRef.current.scrollWidth + 'px';
+        }
+      };
+      syncW();
+      const t = setTimeout(syncW, 300);
+      window.addEventListener('resize', syncW);
+      return () => { clearTimeout(t); window.removeEventListener('resize', syncW); };
+    }, [gridColsTemplate, listMinWidth]);
+    return (
+    <div style={{ borderRadius: 16, border: '1px solid var(--border-color)', background: 'var(--bg-card)', overflow: 'hidden', boxShadow: 'var(--shadow)', maxWidth: '100%' }}>
+      <style>{`
+        .contacts-table-scroll { scrollbar-width: auto; scrollbar-color: #90a4ae #eef3f6; }
+        .contacts-table-scroll::-webkit-scrollbar { height: 12px; width: 12px; }
+        .contacts-table-scroll::-webkit-scrollbar-track { background: #eef3f6; border-radius: 6px; }
+        .contacts-table-scroll::-webkit-scrollbar-thumb { background: #90a4ae; border-radius: 6px; border: 2px solid #eef3f6; }
+        .contacts-table-scroll::-webkit-scrollbar-thumb:hover { background: #78909c; }
+      `}</style>
+      <div ref={topTableScrollRef} onScroll={() => syncTableScroll('top')} className="contacts-table-scroll" title="Прокрутка таблицы по горизонтали" style={{ overflowX: 'auto', overflowY: 'hidden', height: 16, borderBottom: '1px solid var(--border-color)', background: '#eef3f6' }}>
+        <div ref={topSpacerRef} style={{ width: listMinWidth + 32, height: 1 }} />
+      </div>
+      <div ref={mainTableScrollRef} onScroll={() => syncTableScroll('main')} className="contacts-table-scroll" style={{ overflowX: 'auto', overflowY: 'visible' }}>
       <div style={{
         display: 'grid',
         gridTemplateColumns: gridColsTemplate,
@@ -1099,21 +1244,29 @@ export function ContactList() {
         minWidth: listMinWidth,
       }}>
         <input type="checkbox" checked={selectedIds.size === sortedContacts.length && sortedContacts.length > 0} onChange={selectAll} style={{ width: 18, height: 18 }} />
-        <span style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <span onClick={() => toggleHeaderSort(NAME_COLUMN_KEY)} title="Сортировать по имени" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', userSelect: 'none', color: colSort?.key === NAME_COLUMN_KEY ? '#1565c0' : undefined }}>
           Имя / Компания
+          <span style={{ fontSize: 11, opacity: colSort?.key === NAME_COLUMN_KEY ? 1 : 0.45 }}>{colSort?.key === NAME_COLUMN_KEY ? (colSort.dir === 'asc' ? '↑' : '↓') : '↕'}</span>
           <ResizeHandle colKey={NAME_COLUMN_KEY} defWidth={NAME_COLUMN_WIDTH} />
         </span>
         {visibleColumns.map(c => (
           <span
             key={c.key}
+            onClick={() => toggleHeaderSort(c.key)}
+            title={`Сортировать по колонке «${c.label}»`}
             style={{
               position: 'relative',
               display: 'flex',
               alignItems: 'center',
+              gap: 4,
+              cursor: 'pointer',
+              userSelect: 'none',
+              color: colSort?.key === c.key ? '#1565c0' : undefined,
               ...(['tasks', 'deals', 'points', 'income', 'maxIcon', 'tgIcon', 'vkIcon'].includes(c.key) ? { justifyContent: 'center' } : {}),
             }}
           >
             {c.label}
+            <span style={{ fontSize: 11, opacity: colSort?.key === c.key ? 1 : 0.45 }}>{colSort?.key === c.key ? (colSort.dir === 'asc' ? '↑' : '↓') : '↕'}</span>
             <ResizeHandle colKey={c.key} defWidth={c.defaultWidth} />
           </span>
         ))}
@@ -1184,7 +1337,8 @@ export function ContactList() {
       })}
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div>
@@ -1200,7 +1354,8 @@ export function ContactList() {
             <option value="">Все теги</option>
             {allTags.map(tag => <option key={tag} value={tag}>{tag}</option>)}
           </select>
-          <select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ padding: '6px 12px', borderRadius: 12, border: '1px solid var(--border-color)', fontSize: 14 }}>
+          <select value={colSort ? '__col' : sortBy} onChange={e => { setColSort(null); setSortBy(e.target.value); }} style={{ padding: '6px 12px', borderRadius: 12, border: '1px solid var(--border-color)', fontSize: 14 }}>
+            {colSort && <option value="__col">По колонке: {colSort.dir === 'asc' ? '↑ А-Я / 0-9' : '↓ Я-А / 9-0'}</option>}
             <option value="createdAtDesc">По дате ↓</option>
             <option value="createdAtAsc">По дате ↑</option>
             <option value="nameAsc">По имени А-Я</option>
@@ -1258,6 +1413,10 @@ export function ContactList() {
             </div>
           )}
         </div>
+
+      {typeError && (
+        <div style={{ marginBottom: 12, padding: '8px 14px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', fontSize: 13 }}>{typeError}</div>
+      )}
 
       {selectedIds.size > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', marginBottom: 12, borderRadius: 12, background: '#f0f7ff', border: '1px solid #cce5ff' }}>
