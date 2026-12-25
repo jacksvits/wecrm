@@ -110,7 +110,7 @@ export default function PublicAuthArea({ mobile = false, avatarModal = false }: 
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.token) {
-        setLoginErr(data?.error || 'Неверный логин или пароль');
+        setLoginErr(!res.ok && data?.error && data.error !== 'Invalid credentials' ? data.error : 'Неверный логин или пароль');
         return;
       }
       localStorage.setItem('token', data.token);

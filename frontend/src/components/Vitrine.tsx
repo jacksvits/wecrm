@@ -1,5 +1,6 @@
 import VitrinePromoSlider from './VitrinePromoSlider';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { Product, ProductCategory, PromoBlock } from '../types';
@@ -1053,6 +1054,11 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         .btn-cart:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; }
         @media (max-width: 640px) { .btn-reserve span { display: none; } .btn-reserve { flex: 1; justify-content: center; padding: 8px; } .btn-cart { flex: 1; } }
         .vitrine-cart { width: 380px; }
+        .vitrine-checkout-panel { width: 420px; }
+        @media (max-width: 640px) {
+          .vitrine-checkout-overlay { align-items: stretch !important; padding: 0 !important; }
+          .vitrine-checkout-panel { width: 100% !important; height: 100% !important; height: 100dvh !important; max-height: none !important; border-radius: 0 !important; border: none !important; box-shadow: none !important; }
+        }
         @media (max-width: 640px) {
           .vitrine-cart-overlay { align-items: flex-end !important; padding: 0 !important; }
           .vitrine-cart { width: 100% !important; height: auto !important; max-height: 92vh !important; border-radius: 16px 16px 0 0 !important; border-left: none !important; border-top: 1px solid var(--border-color); box-shadow: 0 -8px 24px rgba(0,0,0,.15) !important; }
@@ -1646,9 +1652,9 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         );
       })()}
 
-      {cartOpen && (
-        <div className="vitrine-cart-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 210, display: 'flex', justifyContent: 'flex-end' }} onClick={() => setCartOpen(false)}>
-          <div className="vitrine-cart" style={{ height: '100%', maxWidth: '100vw', background: 'var(--bg-hover)', borderLeft: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', boxShadow: '-8px 0 24px rgba(0,0,0,.18)' }} onClick={(e) => e.stopPropagation()}>
+      {cartOpen && createPortal(
+        <div className="vitrine-cart-overlay vitrine-checkout-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1200, display: 'flex', justifyContent: 'flex-end' }} onClick={() => setCartOpen(false)}>
+          <div className="vitrine-checkout-panel" style={{ height: '100%', maxWidth: '100vw', background: 'var(--bg-hover)', borderLeft: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', boxShadow: '-8px 0 24px rgba(0,0,0,.18)' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-card)', flexShrink: 0 }}>
               <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>Корзина</div>
               <button type="button" onClick={() => setCartOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 18, cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}>✕</button>
@@ -1855,7 +1861,8 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {subscribeProduct && (
