@@ -299,11 +299,11 @@ export default function VitrineCampaignsShowcase({ campaigns, cardStyle: rawStyl
       )}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: preview ? '1fr' : 'repeat(auto-fill, minmax(270px, 1fr))',
+        gridTemplateColumns: preview ? 'minmax(0, 1fr)' : 'repeat(auto-fill, minmax(min(100%, 270px), 1fr))',
         gap: preview ? 10 : 14,
         alignItems: 'stretch',
       }}>
-        {list.map((c, i) => renderCard(c, i))}
+        {list.map((c, i) => <div key={`w-${c.id || i}`} style={{ minWidth: 0 }}>{renderCard(c, i)}</div>)}
       </div>
     </div>
   );
