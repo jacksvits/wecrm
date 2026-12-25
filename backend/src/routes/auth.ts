@@ -20,14 +20,36 @@ import { getLinkedContact } from '../lib/contact-link.js';
  */
 /** Флаг товара-подписки CRM организации (главная организация - всегда true) */
 /** Список разрешённых интеграций подписки (null - без ограничений) */
+// Единый in-flight запрос тарифного продукта организации: параллельные хелперы
+// одного /api/auth/me читают tenant+product один раз вместо 7 раз, но TTL нет —
+// следующий запрос всегда получает свежие данные из БД.
+const planInflight = new Map<string, Promise<{ tenantRow: any; product: any }>>();
+
+function getTenantPlanContext(): Promise<{ tenantRow: any; product: any }> {
+  const t = currentTenant();
+  if (!t || t.isMain) return Promise.resolve({ tenantRow: null, product: null });
+  const hit = planInflight.get(t.id);
+  if (hit) return hit;
+  const promise = (async () => {
+    const tenantRow = await (platformPrisma as any).tenant.findUnique({ where: { id: t.id } });
+    const product = tenantRow?.planProductId
+      ? await (platformPrisma as any).product.findUnique({ where: { id: tenantRow.planProductId } })
+      : null;
+    return { tenantRow, product };
+  })();
+  planInflight.set(t.id, promise);
+  const done = () => { if (planInflight.get(t.id) === promise) planInflight.delete(t.id); };
+  promise.then(done, done);
+  return promise;
+}
+
 async function getTenantIntegrations(): Promise<string[] | null> {
   try {
     const t = currentTenant();
     if (!t || t.isMain) return null;
-    const tenantRow = await (platformPrisma as any).tenant.findUnique({ where: { id: t.id } });
-    if (!tenantRow?.planProductId) return null;
-    const product = await (platformPrisma as any).product.findUnique({ where: { id: tenantRow.planProductId } });
-    return Array.isArray(product?.crmIntegrations) ? product.crmIntegrations : []; // не настроено = все интеграции закрыты
+    const { product } = await getTenantPlanContext();
+    if (!product) return [];
+    return Array.isArray(product.crmIntegrations) ? product.crmIntegrations : [];
   } catch { return null; }
 }
 
@@ -35,32 +57,23 @@ async function getTenantProductFlag(field: string): Promise<boolean> {
   try {
     const t = currentTenant();
     if (!t || t.isMain) return true;
-    const tenantRow = await (platformPrisma as any).tenant.findUnique({ where: { id: t.id } });
-    if (!tenantRow?.planProductId) return false;
-    const product = await (platformPrisma as any).product.findUnique({ where: { id: tenantRow.planProductId } });
-    return product?.[field] === true;
+    const { product } = await getTenantPlanContext();
+    if (!product) return false;
+    return product[field] === true;
   } catch { return false; }
 }
 /** Подключение камер разрешено подпиской CRM организации */
 async function getTenantCrmCameras(): Promise<boolean> {
-  try {
-    const t = currentTenant();
-    if (!t || t.isMain) return true;
-    const tenantRow = await (platformPrisma as any).tenant.findUnique({ where: { id: t.id } });
-    if (!tenantRow?.planProductId) return false;
-    const product = await (platformPrisma as any).product.findUnique({ where: { id: tenantRow.planProductId } });
-    return product?.crmCameras === true;
-  } catch { return false; }
+  return getTenantProductFlag('crmCameras');
 }
 async function applyTenantSubscriptionPages(pages: string[]): Promise<string[]> {
   try {
     const t = currentTenant();
     if (!t || t.isMain) return pages;
-    const tenantRow = await (platformPrisma as any).tenant.findUnique({ where: { id: t.id } });
-    const productId = tenantRow?.planProductId;
-    if (!productId) return pages;
-    const product = await (platformPrisma as any).product.findUnique({ where: { id: productId } });
-    const subPages = product?.crmAllowedPages;
+    const { product } = await getTenantPlanContext();
+    if (!product) return pages;
+    const subPages = product.crmAllowedPages;
+
     if (!Array.isArray(subPages) || !subPages.length) return pages;
     // «Документы» — базовая страница с отдельным правом роли, а не платной опцией тарифа.
     // Для остальных страниц пустой список роли означает полный список тарифа,
@@ -264,6 +277,19 @@ router.get('/me', async (req, res) => {
       impersonatorName = imp?.name || null;
     }
 
+    const [
+      linkedContact, allowedPages, crmCameras, crmBilling, crmAccounting,
+      crmVideoNotes, crmCalls, crmIntegrations,
+    ] = await Promise.all([
+      getLinkedContact(user.id),
+      applyTenantSubscriptionPages(user.role?.allowedPages || []),
+      getTenantCrmCameras(),
+      getTenantProductFlag('crmSubscriptions'),
+      getTenantProductFlag('crmAccounting'),
+      getTenantProductFlag('crmVideoNotes'),
+      getTenantProductFlag('crmCalls'),
+      getTenantIntegrations(),
+    ]);
     res.json({
       id: user.id,
       email: user.email,
@@ -275,14 +301,15 @@ router.get('/me', async (req, res) => {
       avatar: user.avatar,
       emails: user.emails,
       phone: user.phone,
-      linkedContact: await getLinkedContact(user.id),
-      allowedPages: await applyTenantSubscriptionPages(user.role?.allowedPages || []),
-      crmCameras: await getTenantCrmCameras(),
-      crmBilling: await getTenantProductFlag('crmSubscriptions'),
-      crmAccounting: await getTenantProductFlag('crmAccounting'),
-      crmVideoNotes: await getTenantProductFlag('crmVideoNotes'),
-      crmCalls: await getTenantProductFlag('crmCalls'),
-      crmIntegrations: await getTenantIntegrations(),
+      linkedContact,
+      allowedPages,
+      crmCameras,
+      crmBilling,
+      crmAccounting,
+      crmVideoNotes,
+      crmCalls,
+      crmIntegrations,
+      hideCompletedTasks: user.hideCompletedTasks,
       mobileNav: user.mobileNav || [],
       timezone: user.timezone || 'Europe/Moscow',
       soundEnabled: user.soundEnabled,

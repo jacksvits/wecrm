@@ -749,6 +749,7 @@ model Comment {
   editedAt    DateTime? @map("edited_at")
 
   @@index([taskId, pinnedAt])
+  @@index([taskId, createdAt])
   @@map("comments")
 }
 

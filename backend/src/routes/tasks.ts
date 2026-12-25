@@ -1,30 +1,58 @@
 import { Router } from 'express' ; import { z } from 'zod' ; import { prisma } from '../lib/prisma.js' ;
-import { uploadsRoot, pinTenantContext } from '../lib/tenant.js' ; import { taskDirFor, taskUploadUrlPrefix } from '../lib/task-dir.js' ; import { authMiddleware, AuthRequest, guestCreateGuard } from '../middleware/auth.js' ; import { sendPushToTaskAssignees, sendPushToTaskCurators, sendPushToRoleUsers } from '../lib/push.js' ; import { notifyTaskAssignees, notifyTaskCurators, notifyRoleUsers } from '../lib/notifications.js' ; import { broadcast, CHANNELS } from '../lib/events.js' ; import { syncTaskStatusToTicket } from '../lib/support-ticket-tasks.js' ;
+import { uploadsRoot, pinTenantContext, currentTenant } from '../lib/tenant.js' ; import { taskDirFor, taskUploadUrlPrefix } from '../lib/task-dir.js' ; import { authMiddleware, AuthRequest, guestCreateGuard } from '../middleware/auth.js' ; import { sendPushToTaskAssignees, sendPushToTaskCurators, sendPushToRoleUsers } from '../lib/push.js' ; import { notifyTaskAssignees, notifyTaskCurators, notifyRoleUsers } from '../lib/notifications.js' ; import { broadcast, CHANNELS } from '../lib/events.js' ; import { syncTaskStatusToTicket } from '../lib/support-ticket-tasks.js' ;
 import fs from 'fs' ;
 import path from 'path' ;
 import multer from 'multer' ;
 import { randomUUID } from 'crypto' ; import { buildTaskPdf } from '../lib/task-pdf.js' ; import { postHandlerGreeting, postHandlerCompletion } from '../lib/handler-messages.js' ; const router = Router() ; router.use(authMiddleware) ;
 
-// Simple in-memory cache for task lists (TTL 60s)
+// Кэш списка задач: ограниченный по размеру, ключ включает БД tenant'а (защита от
+// смешивания данных между организациями и утечки памяти на вариантах поиска).
+// Одновременные одинаковые запросы делят один общий Promise (in-flight dedup),
+// чтобы всплеск событий не запускал N одинаковых SQL-запросов параллельно.
 const taskListCache = new Map<string, { data: any; expiry: number }>();
-const CACHE_TTL_MS = 60_000;
+const taskListInflight = new Map<string, Promise<any>>();
+const CACHE_TTL_MS = 20_000;
+const MAX_CACHE_ENTRIES = 200;
+const CACHEABLE_QUERY_KEYS = [
+  'status', 'priority', 'assigneeId', 'projectId', 'contactId', 'search',
+  'parentId', 'includeChildren', 'filter', 'page', 'limit', 'dueFrom', 'dueTo',
+  'includeNoDue', 'favorite', 'hideCompleted', 'sort', 'view',
+];
+
 function getCacheKey(userId: string, query: any) {
-  return `tasks_${userId}_${JSON.stringify(query)}`;
+  const dbName = currentTenant()?.dbName || 'main';
+  const relevant: Record<string, any> = {};
+  for (const k of CACHEABLE_QUERY_KEYS) {
+    if (query[k] !== undefined) relevant[k] = query[k];
+  }
+  return `tasks_${dbName}_${userId}_${JSON.stringify(relevant)}`;
 }
 
-// Инвалидация кэша списка задач одного пользователя (напр. после markRead
-// комментариев — иначе до конца TTL в канбане висит старый бейдж)
+function setCachedTasks(key: string, data: any) {
+  // Удаляем и ставим заново, чтобы сохранить порядок «самые свежие в конце»
+  taskListCache.delete(key);
+  taskListCache.set(key, { data, expiry: Date.now() + CACHE_TTL_MS });
+  while (taskListCache.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = taskListCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    taskListCache.delete(oldestKey);
+  }
+}
+
+// Инвалидация кэша списка задач одного пользователя (в рамках текущего tenant'а)
 export function clearUserTaskListCache(userId: string) {
-  const prefix = `tasks_${userId}_`;
+  const prefix = `tasks_${currentTenant()?.dbName || 'main'}_${userId}_`;
   for (const key of taskListCache.keys()) {
     if (key.startsWith(prefix)) taskListCache.delete(key);
   }
 }
 
-// Полный сброс кэша списка задач (напр. после нового комментария — меняются
-// счётчики непрочитанных у всех пользователей)
+// Полный сброс кэша списка задач текущего tenant'а (при глобальных изменениях)
 export function clearTaskListCache() {
-  taskListCache.clear();
+  const prefix = `tasks_${currentTenant()?.dbName || 'main'}_`;
+  for (const key of taskListCache.keys()) {
+    if (key.startsWith(prefix)) taskListCache.delete(key);
+  }
 }
 
 // Папка задач текущего tenant'а (для tenant'ов — с префиксом /t-<slug>, см. lib/tenant.ts).
@@ -91,25 +119,263 @@ const canAccessTask = async (taskId: string, userId: string, role: string) => { 
   if (task.contact?.userId === userId) return true ; if (task.creatorId === userId) return true ; if (task.assignees.some(a => a.userId === userId)) return true ; if (task.curators.some(c => c.userId === userId)) return true ; if (task.project?.users.some(u => u.userId === userId)) return true ; return false ; } ; const canEditTask = async (taskId: string, userId: string, role: string) => { if (role === 'admin' || role === 'developer') return true ; const task = await prisma.task.findUnique({ where: { id: taskId }, select: { creatorId: true, assignees: { select: { userId: true } }, curators: { select: { userId: true } }, project: { select: { users: { select: { userId: true } } } } } }) ; if (!task) return false ;
   // Примечание: привязанный к контакту пользователь получает только просмотр (canAccessTask),
   // прав на редактирование (смену статуса и полей) у него нет
-  if (task.creatorId === userId) return true ; if (task.assignees.some(a => a.userId === userId)) return true ; if (task.curators.some(c => c.userId === userId)) return true ; if (task.project?.users.some(u => u.userId === userId)) return true ; return false ; } ; router.get('/:id/export/pdf', async (req: AuthRequest, res) => { try { const hasAccess = await canAccessTask(req.params.id, req.user!.id, req.user!.role) ; if (!hasAccess) return res.status(403).json({ error: 'Доступ запрещен' }) ; const task = await prisma.task.findUnique({ where: { id: req.params.id }, include: { creator: { select: { id: true, name: true, avatar: true } }, assignees: { include: { user: { select: { name: true } } } }, curators: { include: { user: { select: { name: true } } } }, project: { select: { name: true } }, contact: { select: { name: true } }, deal: { select: { title: true } }, comments: { where: { isInternal: false }, include: { author: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }, }, }) ; if (!task) return res.status(404).json({ error: 'Задача не найдена' }) ; const filename = `wecrm-zadacha-${task.id}.pdf` ; res.setHeader('Content-Type', 'application/pdf') ; res.setHeader('Content-Disposition', `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`) ; await buildTaskPdf(task, req.user!, res) ; } catch (err: any) { if (!res.headersSent) res.status(500).json({ error: err.message }) ; else res.end() ; } }) ; router.get('/:id', async (req: AuthRequest, res) => { let task = await prisma.task.findUnique({ where: { id: req.params.id }, include: { assignees: { include: { user: { select: { id: true, name: true, avatar: true } } } }, creator: { select: { id: true, name: true, avatar: true } }, curators: { include: { user: { select: { id: true, name: true, avatar: true } } } }, project: { select: { id: true, name: true } }, contact: { select: { id: true, name: true } }, deal: { select: { id: true, title: true, value: true } }, comments: { include: { author: { select: { id: true, name: true, avatar: true } } }, orderBy: { createdAt: 'asc' } }, parent: { select: { id: true, title: true, status: true } }, children: { include: { assignees: { include: { user: { select: { id: true, name: true, avatar: true } } } }, _count: { select: { comments: true } }, }, orderBy: { createdAt: 'asc' } }, }, }) ; if (!task && /^\d+$/.test(req.params.id)) task = await prisma.task.findFirst({ where: { ticketNumber: parseInt(req.params.id, 10) }, include: { assignees: { include: { user: { select: { id: true, name: true, avatar: true } } } }, creator: { select: { id: true, name: true, avatar: true } }, curators: { include: { user: { select: { id: true, name: true, avatar: true } } } }, project: { select: { name: true } }, contact: { select: { name: true } }, deal: { select: { title: true, value: true } }, comments: { include: { author: { select: { id: true, name: true, avatar: true } } }, orderBy: { createdAt: 'asc' } }, parent: { select: { id: true, title: true, status: true } }, children: { include: { assignees: { include: { user: { select: { id: true, name: true } } } }, _count: { select: { comments: true } }, }, orderBy: { createdAt: 'asc' } }, }, }) as unknown as typeof task ; if (!task) return res.status(404).json({ error: 'Задача не найдена' }) ; const hasAccess = await canAccessTask(task.id, req.user!.id, req.user!.role) ; if (!hasAccess) return res.status(403).json({ error: 'Доступ запрещен' }) ; const attachments = await prisma.fileAttachment.findMany({ where: { entityType: 'task', entityId: task.id }, select: { id: true, originalName: true, mimeType: true, size: true, path: true, createdAt: true }, orderBy: { createdAt: 'asc' }, }) ; const commentIds = task.comments.map((c) => c.id) ; const commentAttachments = await prisma.fileAttachment.findMany({ where: { entityType: 'comment', entityId: { in: commentIds } }, select: { id: true, originalName: true, mimeType: true, size: true, path: true, createdAt: true, entityId: true }, orderBy: { createdAt: 'asc' }, }) ; const commentsWithAttachments = task.comments.map((c) => ({ ...c, attachments: commentAttachments.filter((a) => a.entityId === c.id), })) ; const favoriteRow = await prisma.taskFavorite.findUnique({ where: { taskId_userId: { taskId: task.id, userId: req.user!.id } } }) ; res.json({ ...task, isFavorite: !!favoriteRow, comments: commentsWithAttachments, attachments, assignee: task.assignees[0]?.user ?? null, assigneeId: task.assignees[0]?.userId ?? null, curators: task.curators?.map((c) => c.user) ?? [], curatorIds: task.curators?.map((c) => c.userId) ?? [], }) ; }) ; router.get('/:id/history', async (req: AuthRequest, res) => { const hasAccess = await canAccessTask(req.params.id, req.user!.id, req.user!.role) ; if (!hasAccess) return res.status(403).json({ error: 'Доступ запрещен' }) ; const history = await prisma.taskHistory.findMany({ where: { taskId: req.params.id }, include: { user: { select: { id: true, name: true, avatar: true } } }, orderBy: { createdAt: 'desc' }, }) ; res.json(history) ; }) ; router.get('/', async (req: AuthRequest, res) => { const cacheKey = getCacheKey(req.user!.id, req.query); const cached = taskListCache.get(cacheKey); if (cached && cached.expiry > Date.now()) { return res.json(cached.data); } const { status, priority, assigneeId, projectId, contactId, search, parentId, includeChildren, filter, page, limit, dueFrom, dueTo, includeNoDue } = req.query ; const where: any = {} ; const pageNum = Math.max(1, parseInt(page as string) || 1) ; const pageSize = Math.min(100, Math.max(1, parseInt(limit as string) || 50)) ; const skip = (pageNum - 1) * pageSize ; const usePagination = !!(page || limit) ; if (status) { if (Array.isArray(status)) { where.status = { in: status } ; } else { where.status = status ; } } ; if (priority) where.priority = priority ; if (projectId) where.projectId = projectId as string ; if (contactId) where.contactId = contactId as string ; if (parentId !== undefined) { where.parentId = parentId === 'null' ? null : (parentId as string) ; } else if (includeChildren !== 'true') { where.parentId = null ; } if (search) where.title = { contains: search as string, mode: 'insensitive' } ; if (assigneeId && assigneeId !== 'all') { where.assignees = { some: { userId: assigneeId as string } } ; } if (filter === 'overdue') { where.status = { in: ['open', 'in_progress', 'load'] } ; where.dueDate = { lt: new Date() } ; } if (filter === 'no_assignee') { where.assignees = { none: {} } ; } if (dueFrom || dueTo) { const range: any = {} ; if (dueFrom) { const d = new Date(String(dueFrom) + 'T00:00:00') ; if (!isNaN(d.getTime())) range.gte = d ; } if (dueTo) { const d = new Date(String(dueTo) + 'T23:59:59.999') ; if (!isNaN(d.getTime())) range.lte = d ; } if (range.gte || range.lte) { const dueRange = { ...(where.dueDate || {}), ...range } ; if (includeNoDue === 'true') { where.AND = [...(where.AND || []), { OR: [{ dueDate: dueRange }, { startDate: dueRange }, { dueDate: null }] }] ; delete where.dueDate ; } else { where.AND = [...(where.AND || []), { OR: [{ dueDate: dueRange }, { startDate: dueRange }] }] ; delete where.dueDate ; } ; } ; } if (req.query.favorite === 'true') where.favorites = { some: { userId: req.user!.id } } ;
-    if (filter === 'my') { const myUserId = req.user!.id ; where.OR = [ { creatorId: myUserId }, { assignees: { some: { userId: myUserId } } }, { curators: { some: { userId: myUserId } } } ] ; } if (!isAdmin(req)) { const userId = req.user!.id ; where.OR = [ { creatorId: userId }, { assignees: { some: { userId } } }, { curators: { some: { userId } } }, { project: { users: { some: { userId } } } }, { contact: { userId } }, ] ; } const [tasks, totalCount] = await Promise.all([ prisma.task.findMany({ where, ...(usePagination ? { skip, take: pageSize } : {}), include: { assignees: { include: { user: { select: { id: true, name: true } } } }, creator: { select: { id: true, name: true, avatar: true } }, curators: { include: { user: { select: { id: true, name: true } } } }, project: { select: { id: true, name: true } }, contact: { select: { id: true, name: true } }, deal: { select: { id: true, title: true, value: true } }, _count: { select: { comments: true, children: true } }, children: { select: { id: true, title: true, status: true, priority: true, dueDate: true, startDate: true }, orderBy: { createdAt: 'asc' } }, }, orderBy: { createdAt: 'desc' }, }), prisma.task.count({ where }) ]) ; const taskIds = tasks.map(t => t.id) ; const attachments = await prisma.fileAttachment.findMany({ where: { entityType: 'task', entityId: { in: taskIds } }, select: { id: true, originalName: true, mimeType: true, size: true, path: true, createdAt: true, entityId: true }, orderBy: { createdAt: 'asc' }, }) ; const favoriteRows = await prisma.taskFavorite.findMany({ where: { userId: req.user!.id, taskId: { in: taskIds } }, select: { taskId: true } }) ; const favoriteIds = new Set(favoriteRows.map((f: { taskId: string }) => f.taskId)) ;
-    // Бейдж непрочитанных комментариев (канбан): один groupBy на все задачи списка.
-    // Свои комментарии не считаем; для внешнего клиента (пользователь с привязанным
-    // контактом) — только видимые ему (isInternal = false), как в роуте комментариев
-    const [readStates, linkedContact] = await Promise.all([
-      prisma.taskCommentReadState.findMany({ where: { userId: req.user!.id, taskId: { in: taskIds } }, select: { taskId: true, lastReadAt: true } }),
-      prisma.contact.findFirst({ where: { userId: req.user!.id }, select: { id: true } }),
-    ]) ;
-    const unreadWhere: any[] = tasks.map((t: { id: string }) => {
-      const lastRead = readStates.find((r: { taskId: string }) => r.taskId === t.id)?.lastReadAt ;
-      return { taskId: t.id, ...(lastRead ? { createdAt: { gt: lastRead } } : {}) } ;
-    }) ;
-    const unreadRows = unreadWhere.length ? await prisma.comment.groupBy({
-      by: ['taskId'],
-      where: { OR: unreadWhere, authorId: { not: req.user!.id }, ...(linkedContact ? { isInternal: false } : {}) },
-      _count: { _all: true },
-    }) : [] ;
-    const lastCommentRows = await prisma.comment.groupBy({ by: ['taskId'], where: { taskId: { in: taskIds } }, _max: { createdAt: true } }) ; const lastCommentMap = new Map(lastCommentRows.map((r: any) => [r.taskId, (r as any)?._max?.createdAt ?? null])) ; const unreadMap = new Map(unreadRows.map((r: { taskId: string; _count: { _all: number } }) => [r.taskId, r._count._all])) ; const mapped = tasks.map(t => ({ ...t, isFavorite: favoriteIds.has(t.id), unreadCommentsCount: unreadMap.get(t.id) || 0, lastCommentAt: lastCommentMap.get(t.id) || null, attachments: attachments.filter(a => a.entityId === t.id), assignee: t.assignees[0]?.user ?? null, assigneeId: t.assignees[0]?.userId ?? null, curators: t.curators?.map((c) => c.user) ?? [], curatorIds: t.curators?.map((c) => c.userId) ?? [], })) ; if (page || limit) { const result = { tasks: mapped, totalCount, page: pageNum, pageSize }; taskListCache.set(cacheKey, { data: result, expiry: Date.now() + CACHE_TTL_MS }); res.json(result); } else { taskListCache.set(cacheKey, { data: mapped, expiry: Date.now() + CACHE_TTL_MS }); res.json(mapped); } ; }) ; router.post('/', guestCreateGuard, async (req: AuthRequest, res) => { try { const data = createSchema.parse(req.body) ;
+  if (task.creatorId === userId) return true ; if (task.assignees.some(a => a.userId === userId)) return true ; if (task.curators.some(c => c.userId === userId)) return true ; if (task.project?.users.some(u => u.userId === userId)) return true ; return false ; } ; router.get('/:id/export/pdf', async (req: AuthRequest, res) => { try { const hasAccess = await canAccessTask(req.params.id, req.user!.id, req.user!.role) ; if (!hasAccess) return res.status(403).json({ error: 'Доступ запрещен' }) ; const task = await prisma.task.findUnique({ where: { id: req.params.id }, include: { creator: { select: { id: true, name: true, avatar: true } }, assignees: { include: { user: { select: { name: true } } } }, curators: { include: { user: { select: { name: true } } } }, project: { select: { name: true } }, contact: { select: { name: true } }, deal: { select: { title: true } }, comments: { where: { isInternal: false }, include: { author: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }, }, }) ; if (!task) return res.status(404).json({ error: 'Задача не найдена' }) ; const filename = `wecrm-zadacha-${task.id}.pdf` ; res.setHeader('Content-Type', 'application/pdf') ; res.setHeader('Content-Disposition', `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`) ; await buildTaskPdf(task, req.user!, res) ; } catch (err: any) { if (!res.headersSent) res.status(500).json({ error: err.message }) ; else res.end() ; } }) ; router.get('/:id', async (req: AuthRequest, res) => { let task = await prisma.task.findUnique({ where: { id: req.params.id }, include: { assignees: { include: { user: { select: { id: true, name: true, avatar: true } } } }, creator: { select: { id: true, name: true, avatar: true } }, curators: { include: { user: { select: { id: true, name: true, avatar: true } } } }, project: { select: { id: true, name: true } }, contact: { select: { id: true, name: true } }, deal: { select: { id: true, title: true, value: true } }, comments: { include: { author: { select: { id: true, name: true, avatar: true } } }, orderBy: { createdAt: 'asc' } }, parent: { select: { id: true, title: true, status: true } }, children: { include: { assignees: { include: { user: { select: { id: true, name: true, avatar: true } } } }, _count: { select: { comments: true } }, }, orderBy: { createdAt: 'asc' } }, }, }) ; if (!task && /^\d+$/.test(req.params.id)) task = await prisma.task.findFirst({ where: { ticketNumber: parseInt(req.params.id, 10) }, include: { assignees: { include: { user: { select: { id: true, name: true, avatar: true } } } }, creator: { select: { id: true, name: true, avatar: true } }, curators: { include: { user: { select: { id: true, name: true, avatar: true } } } }, project: { select: { name: true } }, contact: { select: { name: true } }, deal: { select: { title: true, value: true } }, comments: { include: { author: { select: { id: true, name: true, avatar: true } } }, orderBy: { createdAt: 'asc' } }, parent: { select: { id: true, title: true, status: true } }, children: { include: { assignees: { include: { user: { select: { id: true, name: true } } } }, _count: { select: { comments: true } }, }, orderBy: { createdAt: 'asc' } }, }, }) as unknown as typeof task ; if (!task) return res.status(404).json({ error: 'Задача не найдена' }) ; const hasAccess = await canAccessTask(task.id, req.user!.id, req.user!.role) ; if (!hasAccess) return res.status(403).json({ error: 'Доступ запрещен' }) ; const attachments = await prisma.fileAttachment.findMany({ where: { entityType: 'task', entityId: task.id }, select: { id: true, originalName: true, mimeType: true, size: true, path: true, createdAt: true }, orderBy: { createdAt: 'asc' }, }) ; const commentIds = task.comments.map((c) => c.id) ; const commentAttachments = await prisma.fileAttachment.findMany({ where: { entityType: 'comment', entityId: { in: commentIds } }, select: { id: true, originalName: true, mimeType: true, size: true, path: true, createdAt: true, entityId: true }, orderBy: { createdAt: 'asc' }, }) ; const commentsWithAttachments = task.comments.map((c) => ({ ...c, attachments: commentAttachments.filter((a) => a.entityId === c.id), })) ; const favoriteRow = await prisma.taskFavorite.findUnique({ where: { taskId_userId: { taskId: task.id, userId: req.user!.id } } }) ; res.json({ ...task, isFavorite: !!favoriteRow, comments: commentsWithAttachments, attachments, assignee: task.assignees[0]?.user ?? null, assigneeId: task.assignees[0]?.userId ?? null, curators: task.curators?.map((c) => c.user) ?? [], curatorIds: task.curators?.map((c) => c.userId) ?? [], }) ; }) ; router.get('/:id/history', async (req: AuthRequest, res) => { const hasAccess = await canAccessTask(req.params.id, req.user!.id, req.user!.role) ; if (!hasAccess) return res.status(403).json({ error: 'Доступ запрещен' }) ; const history = await prisma.taskHistory.findMany({ where: { taskId: req.params.id }, include: { user: { select: { id: true, name: true, avatar: true } } }, orderBy: { createdAt: 'desc' }, }) ; res.json(history) ; }) ; router.get('/', async (req: AuthRequest, res) => {
+  try {
+    const cacheKey = getCacheKey(req.user!.id, req.query);
+    const cached = taskListCache.get(cacheKey);
+    if (cached && cached.expiry > Date.now()) {
+      return res.json(cached.data);
+    }
+    const existing = taskListInflight.get(cacheKey);
+    if (existing) {
+      const data = await existing;
+      return res.json(data);
+    }
+
+    const compute = async () => {
+      const {
+        status, priority, assigneeId, projectId, contactId, search, parentId,
+        includeChildren, filter, page, limit, dueFrom, dueTo, includeNoDue,
+      } = req.query;
+      const isKanbanView = req.query.view === 'kanban';
+      const where: any = {};
+      const pageNum = Math.max(1, parseInt(page as string) || 1);
+      const pageSize = Math.min(100, Math.max(1, parseInt(limit as string) || 50));
+      const skip = (pageNum - 1) * pageSize;
+      const usePagination = !!(page || limit);
+      if (status) {
+        where.status = Array.isArray(status) ? { in: status } : status;
+      }
+      if (priority) where.priority = priority;
+      if (projectId) where.projectId = projectId as string;
+      if (contactId) where.contactId = contactId as string;
+      if (parentId !== undefined) {
+        where.parentId = parentId === 'null' ? null : (parentId as string);
+      } else if (includeChildren !== 'true') {
+        where.parentId = null;
+      }
+      if (search) where.title = { contains: search as string, mode: 'insensitive' };
+      if (assigneeId && assigneeId !== 'all') {
+        where.assignees = { some: { userId: assigneeId as string } };
+      }
+      if (filter === 'overdue') {
+        where.status = { in: ['open', 'in_progress', 'load'] };
+        where.dueDate = { lt: new Date() };
+      }
+      if (filter === 'no_assignee') {
+        where.assignees = { none: {} };
+      }
+      if (dueFrom || dueTo) {
+        const range: any = {};
+        if (dueFrom) {
+          const d = new Date(String(dueFrom) + 'T00:00:00');
+          if (!isNaN(d.getTime())) range.gte = d;
+        }
+        if (dueTo) {
+          const d = new Date(String(dueTo) + 'T23:59:59.999');
+          if (!isNaN(d.getTime())) range.lte = d;
+        }
+        if (range.gte || range.lte) {
+          const dueRange = { ...(where.dueDate || {}), ...range };
+          if (includeNoDue === 'true') {
+            where.AND = [
+              ...(where.AND || []),
+              { OR: [{ dueDate: dueRange }, { startDate: dueRange }, { dueDate: null }] },
+            ];
+          } else {
+            where.AND = [
+              ...(where.AND || []),
+              { OR: [{ dueDate: dueRange }, { startDate: dueRange }] },
+            ];
+          }
+          delete where.dueDate;
+        }
+      }
+      if (req.query.favorite === 'true') {
+        where.favorites = { some: { userId: req.user!.id } };
+      }
+      if (filter === 'my') {
+        const myUserId = req.user!.id;
+        where.OR = [
+          { creatorId: myUserId },
+          { assignees: { some: { userId: myUserId } } },
+          { curators: { some: { userId: myUserId } } },
+        ];
+      }
+      if (!isAdmin(req)) {
+        const userId = req.user!.id;
+        where.OR = [
+          { creatorId: userId },
+          { assignees: { some: { userId } } },
+          { curators: { some: { userId } } },
+          { project: { users: { some: { userId } } } },
+          { contact: { userId } },
+        ];
+      }
+
+      // Раньше hideCompleted фильтровался только в браузере ПОСЛЕ скачивания всех
+      // задач (в т.ч. тысяч завершённых). Фильтруем на SQL: только активные статусы.
+      if (req.query.hideCompleted === 'true') {
+        const activeStatuses = await prisma.status.findMany({
+          where: { entityType: 'task', isActive: true },
+          select: { name: true },
+        });
+        const activeNames = activeStatuses.map((s) => s.name);
+        where.AND = [...(where.AND || []), { status: { in: activeNames } }];
+      }
+
+      // Канбан-карточке нужны только её поля — без HTML description, файлов,
+      // сделок и массива объектов подзадач (оставляем только счётчик children).
+      const taskQuery: any = {
+        where,
+        ...(usePagination ? { skip, take: pageSize } : {}),
+        orderBy: { createdAt: 'desc' },
+      };
+      if (isKanbanView) {
+        taskQuery.select = {
+          id: true,
+          ticketNumber: true,
+          title: true,
+          status: true,
+          priority: true,
+          dueDate: true,
+          startDate: true,
+          createdAt: true,
+          updatedAt: true,
+          creatorId: true,
+          projectId: true,
+          parentId: true,
+          contactId: true,
+          sourceEmail: true,
+          assignees: { select: { userId: true, user: { select: { id: true, name: true, avatar: true } } } },
+          creator: { select: { id: true, name: true, avatar: true } },
+          curators: { select: { userId: true, user: { select: { id: true, name: true, avatar: true } } } },
+          project: { select: { id: true, name: true } },
+          contact: { select: { id: true, name: true } },
+          _count: { select: { comments: true, children: true } },
+        };
+      } else {
+        taskQuery.include = {
+          assignees: { include: { user: { select: { id: true, name: true } } } },
+          creator: { select: { id: true, name: true, avatar: true } },
+          curators: { include: { user: { select: { id: true, name: true } } } },
+          project: { select: { id: true, name: true } },
+          contact: { select: { id: true, name: true } },
+          deal: { select: { id: true, title: true, value: true } },
+          _count: { select: { comments: true, children: true } },
+          children: {
+            select: { id: true, title: true, status: true, priority: true, dueDate: true, startDate: true },
+            orderBy: { createdAt: 'asc' },
+          },
+        };
+      }
+
+      // count нужен только при пагинации — иначе лишний запрос к БД
+      const [tasks, totalCount] = await Promise.all([
+        prisma.task.findMany(taskQuery) as Promise<any[]>,
+        usePagination ? prisma.task.count({ where }) : Promise.resolve(0),
+      ]);
+      const taskIds = tasks.map((t) => t.id);
+
+      // Для канбана файлы не нужны — не запрашиваем их вообще
+      const attachments = isKanbanView || !taskIds.length
+        ? []
+        : await prisma.fileAttachment.findMany({
+            where: { entityType: 'task', entityId: { in: taskIds } },
+            select: {
+              id: true, originalName: true, mimeType: true, size: true,
+              path: true, createdAt: true, entityId: true,
+            },
+            orderBy: { createdAt: 'asc' },
+          });
+      const attachmentsByTask = new Map<string, any[]>();
+      for (const a of attachments) {
+        const arr = attachmentsByTask.get(a.entityId!) || [];
+        arr.push(a);
+        attachmentsByTask.set(a.entityId!, arr);
+      }
+
+      const favoriteRows = taskIds.length
+        ? await prisma.taskFavorite.findMany({
+            where: { userId: req.user!.id, taskId: { in: taskIds } },
+            select: { taskId: true },
+          })
+        : [];
+      const favoriteIds = new Set(favoriteRows.map((f) => f.taskId));
+
+      const [readStates, linkedContact] = taskIds.length
+        ? await Promise.all([
+            prisma.taskCommentReadState.findMany({
+              where: { userId: req.user!.id, taskId: { in: taskIds } },
+              select: { taskId: true, lastReadAt: true },
+            }),
+            prisma.contact.findFirst({ where: { userId: req.user!.id }, select: { id: true } }),
+          ])
+        : [[], null];
+      const readMap = new Map(readStates.map((r) => [r.taskId, r.lastReadAt]));
+      // Map последнего прочтения вместо O(n*m) find внутри цикла
+      const unreadWhere: any[] = tasks.map((t) => {
+        const lastRead = readMap.get(t.id);
+        return {
+          taskId: t.id,
+          ...(lastRead ? { createdAt: { gt: lastRead } } : {}),
+        };
+      });
+      const [unreadRows, lastCommentRows] = unreadWhere.length
+        ? await Promise.all([
+            prisma.comment.groupBy({
+              by: ['taskId'],
+              where: {
+                OR: unreadWhere,
+                authorId: { not: req.user!.id },
+                ...(linkedContact ? { isInternal: false } : {}),
+              },
+              _count: { _all: true },
+            }),
+            prisma.comment.groupBy({
+              by: ['taskId'],
+              where: { taskId: { in: taskIds } },
+              _max: { createdAt: true },
+            }),
+          ])
+        : [[], []];
+      const lastCommentMap = new Map(
+        lastCommentRows.map((r: any) => [r.taskId, r._max?.createdAt ?? null]),
+      );
+      const unreadMap = new Map(unreadRows.map((r: any) => [r.taskId, r._count._all]));
+
+      const mapped = tasks.map((t: any) => ({
+        ...t,
+        isFavorite: favoriteIds.has(t.id),
+        unreadCommentsCount: unreadMap.get(t.id) || 0,
+        lastCommentAt: lastCommentMap.get(t.id) || null,
+        ...(isKanbanView ? {} : { attachments: attachmentsByTask.get(t.id) || [] }),
+        assignee: t.assignees?.[0]?.user ?? null,
+        assigneeId: t.assignees?.[0]?.userId ?? null,
+        curators: t.curators?.map((c: any) => c.user) ?? [],
+        curatorIds: t.curators?.map((c: any) => c.userId) ?? [],
+      }));
+      const result = (page || limit)
+        ? { tasks: mapped, totalCount, page: pageNum, pageSize }
+        : mapped;
+      setCachedTasks(cacheKey, result);
+      return result;
+    };
+
+    const promise = compute();
+    taskListInflight.set(cacheKey, promise);
+    try {
+      const result = await promise;
+      return res.json(result);
+    } finally {
+      taskListInflight.delete(cacheKey);
+    }
+  } catch (err: any) {
+    console.error('[tasks] GET / error:', err?.message || err);
+    return res.status(500).json({ error: 'Не удалось загрузить задачи' });
+  }
+});
+router.post('/', guestCreateGuard, async (req: AuthRequest, res) => { try { const data = createSchema.parse(req.body) ;
     // При создании задачи проверяем право роли на назначение указанного статуса (кроме статуса по умолчанию)
     if (data.status !== 'open') {
       const statusError = await checkTaskStatusPermission(req.user!.role, data.status) ;

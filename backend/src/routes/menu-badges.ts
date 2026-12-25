@@ -13,6 +13,11 @@ router.use(authMiddleware) ;
 export type MenuBadgesData = { tasks: number; reminders: number; mailUnread: number; chat: number; support: number };
 const badgesCache = new Map<string, { data: MenuBadgesData; expiry: number }>() ;
 const CACHE_TTL_MS = 60_000 ;
+const lastMailUnread = new Map<string, number>() ;
+const mailInflight = new Map<string, Promise<any>>() ;
+function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p, new Promise<T>(resolve => setTimeout(() => resolve(fallback), ms))]) ;
+}
 
 // userId глобально уникален, но ключ tenant всё равно обязателен: он исключает
 // случайное переиспользование записи при смене контекста в фоновых обработчиках.
@@ -32,13 +37,12 @@ export function invalidateMenuBadges(userIds: string[]) {
 // Непрочитанные сообщения в чатах пользователя (без обращений в поддержку)
 async function countChatUnread(userId: string): Promise<number> {
   const memberships = await prisma.chatMember.findMany({ where: { userId }, select: { chatId: true, lastReadAt: true } });
-  let total = 0;
-  for (const m of memberships) {
-    total += await prisma.chatMessage.count({
+  const counts = await Promise.all(memberships.map(m =>
+    prisma.chatMessage.count({
       where: { chatId: m.chatId, deletedAt: null, authorId: { not: userId }, createdAt: { gt: m.lastReadAt } },
-    });
-  }
-  return total;
+    }),
+  ));
+  return counts.reduce((a, b) => a + b, 0);
 }
 
 // Обращения в поддержку без ответа (для ролей «Все запросы тех. поддержки»)
@@ -46,14 +50,13 @@ async function countSupportAppeals(userId: string, canSeeAllSupportTickets?: boo
   if (!canSeeAllSupportTickets) return 0;
   const supportUser = await prisma.user.findUnique({ where: { email: 'support@platform.welans.local' } });
   const threads = await prisma.chat.findMany({ where: { type: 'support' }, select: { id: true } });
-  let total = 0;
-  for (const t of threads) {
+  const counts = await Promise.all(threads.map(async t => {
     const lastSupportReply = await prisma.chatMessage.findFirst({
       where: { chatId: t.id, authorId: supportUser?.id, deletedAt: null },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
-    total += await prisma.chatMessage.count({
+    return prisma.chatMessage.count({
       where: {
         chatId: t.id,
         deletedAt: null,
@@ -61,8 +64,8 @@ async function countSupportAppeals(userId: string, canSeeAllSupportTickets?: boo
         ...(lastSupportReply ? { createdAt: { gt: lastSupportReply.createdAt } } : {}),
       },
     });
-  }
-  return total;
+  }));
+  return counts.reduce((a, b) => a + b, 0);
 }
 
 // Активные напоминания: не завершённые, свои или расшаренные текущему пользователю
@@ -138,9 +141,22 @@ router.get('/', async (req: AuthRequest, res) => {
     ]) ;
     // SSE чатов/задач не должен дёргать все IMAP-ящики. Свежий mailUnread
     // сохраняем; событие IMAP IDLE передаёт mail=1 и пересчитывает его сразу.
-    const mailUnread = !refreshMail && cachedFresh
-      ? cachedFresh.data.mailUnread
-      : await countMailUnread(req.user!.id) ;
+    // IMAP никогда не должен блокировать ответ бейджей меню при обычной загрузке
+    // страницы или событии чата/задач. Принудительный пересчёт (mail=1 от IMAP IDLE)
+    // идёт с разумным таймаутом, обычный запрос использует последнее значение и
+    // обновляет его в фоне.
+    const mailCacheKey = cacheKey + ':mail' ;
+    let mailUnread = lastMailUnread.get(mailCacheKey) ?? 0 ;
+    if (refreshMail) {
+      mailUnread = await withTimeout(countMailUnread(req.user!.id), 6000, mailUnread) ;
+      lastMailUnread.set(mailCacheKey, mailUnread) ;
+    } else if (!mailInflight.has(mailCacheKey)) {
+      const bg = countMailUnread(req.user!.id)
+        .then(v => { lastMailUnread.set(mailCacheKey, v) ; })
+        .catch(() => {})
+        .finally(() => { mailInflight.delete(mailCacheKey) ; }) ;
+      mailInflight.set(mailCacheKey, bg) ;
+    }
     const data: MenuBadgesData = { tasks, reminders, mailUnread, chat, support: support + supportNotifications } ;
     badgesCache.set(cacheKey, { data, expiry: Date.now() + CACHE_TTL_MS }) ;
     res.json(data) ;
