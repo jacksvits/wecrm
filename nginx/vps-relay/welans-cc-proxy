@@ -9,7 +9,7 @@ server {
     client_max_body_size 2G;
     client_body_timeout 300s;
 
-    listen 443 ssl;
+    listen 443 ssl http2;
     server_name welans.cc;
 
     ssl_certificate /etc/letsencrypt/live/welans-cc-failover/fullchain.pem;
