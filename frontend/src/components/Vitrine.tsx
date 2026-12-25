@@ -69,7 +69,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   };
   const promoAction = (c: any) => {
     if (c.kind === 'promocode' && c.promoCode) {
-      setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartAcc(prev => ({ ...prev, promo: true })); setCartOpen(true);
+      setPromoInput(c.promoCode); setPromoApplied(c.promoCode); setCartAccOpen('promo'); setCartOpen(true);
     } else if (c.categoryId) {
       setActiveCategoryId(c.categoryId);
     } else {
@@ -167,18 +167,26 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
     try { return JSON.parse(localStorage.getItem('wecrm_vitrine_cart') || '[]'); } catch { return []; }
   });
   const [cartOpen, setCartOpen] = useState(false);
-  const [cartAcc, setCartAcc] = useState<{ items: boolean; promo: boolean; buyer: boolean }>({ items: true, promo: false, buyer: false });
-  const toggleCartAcc = (k: 'items' | 'promo' | 'buyer') => setCartAcc(prev => ({ ...prev, [k]: !prev[k] }));
+  type CartAccKey = 'items' | 'promo' | 'buyer' | 'pay';
+  const [cartAccOpen, setCartAccOpen] = useState<CartAccKey | null>('items');
+  const toggleCartAcc = (k: CartAccKey) => setCartAccOpen(prev => (prev === k ? null : k));
+  const [warehouseInfoOpen, setWarehouseInfoOpen] = useState(false);
   const cartFieldLabel: any = { display: 'block', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 };
   const cartInputSt: any = { width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 15, boxSizing: 'border-box', outline: 'none' };
-  const cartAccHead = (k: 'items' | 'promo' | 'buyer', title: string, right: ReactNode) => (
-    <button type="button" onClick={() => toggleCartAcc(k)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '14px 14px', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left' }}>
+  const cartAccHead = (k: CartAccKey, title: string, right: ReactNode) => (
+    <button type="button" onClick={() => toggleCartAcc(k)} aria-expanded={cartAccOpen === k} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '14px 14px', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left' }}>
       <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{title}</span>
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-        <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 170 }}>{right}</span>
-        <span style={{ fontSize: 16, color: 'var(--text-muted)', transform: cartAcc[k] ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease', display: 'inline-block' }}>▾</span>
+        <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 165 }}>{right}</span>
+        <span style={{ fontSize: 16, color: 'var(--text-muted)', transform: cartAccOpen === k ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease', display: 'inline-block' }}>▾</span>
       </span>
     </button>
+  );
+  // Тело раскрытого блока: свой скролл при переполнении, без сжатия внутренних элементов
+  const cartAccBody = (children: ReactNode) => (
+    <div style={{ borderTop: '1px solid var(--border-color)', maxHeight: 'calc(100dvh - 430px)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
+      <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>{children}</div>
+    </div>
   );
   // Способ получения заказа: самовывоз со склада / доставка
   const [receiveMode, setReceiveMode] = useState<'pickup' | 'delivery'>('pickup');
@@ -434,6 +442,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   }, []);
 
   const { user } = useAuth();
+  useEffect(() => { if (!user && paymentMethod === 'tochka') setPaymentMethod('postpone'); }, [user, paymentMethod]);
   // Роль «Пользователь»: резерв оформляется на себя — контакт не выбирается
   const isUserRole = (user as any)?.role === 'user';
 
@@ -825,7 +834,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
 
   const checkout = async () => {
     if (!cart.length) { setSaleError('Корзина пуста'); return; }
-    if (!buyerPhone.trim() && !buyerEmail.trim()) { setCartAcc(prev => ({ ...prev, buyer: true })); setSaleError('Укажите телефон или email — по ним привязывается кошелёк баллов'); return; }
+    if (!buyerPhone.trim() && !buyerEmail.trim()) { setCartAccOpen('buyer'); setSaleError('Укажите телефон или email — по ним привязывается кошелёк баллов'); return; }
     setSavingSale(true); setSaleError('');
     try {
       const deliveryNote = receiveMode === 'delivery' && deliveryAddress.trim() ? `Доставка: ${deliveryAddress.trim()}` : '';
@@ -836,7 +845,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         email: buyerEmail.trim() || undefined,
         comment: [deliveryNote, saleComment].filter(Boolean).join('\n') || undefined,
         warehouseId: receiveMode === 'pickup' && effPickupId ? effPickupId : undefined,
-        paymentMethod: user ? (paymentMethod === 'tochka' ? 'card' : paymentMethod) : 'postpone',
+        paymentMethod: user ? (paymentMethod === 'tochka' ? 'card' : paymentMethod) : paymentMethod,
         promoCode: promoApplied || undefined,
         usePoints,
         items: cart.map(i => ({ productId: i.productId, quantity: i.quantity })),
@@ -1660,17 +1669,16 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
               <button type="button" onClick={() => setCartOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 18, cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}>✕</button>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: '12px 12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
               {/* 1. Выбранные товары */}
-              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden' }}>
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden', flexShrink: 0 }}>
                 {cartAccHead('items', 'Выбранные товары', cart.length ? `${cart.length} поз.` : 'пусто')}
-                {cartAcc.items && (
-                  <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {!cart.length ? (
-                      <div style={{ color: 'var(--text-muted)', fontSize: 14, textAlign: 'center', padding: '8px 0' }}>Корзина пуста. Добавьте товары с витрины.</div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {cart.map(i => (
+                {cartAccOpen === 'items' && cartAccBody(
+                  !cart.length ? (
+                    <div style={{ color: 'var(--text-muted)', fontSize: 14, textAlign: 'center', padding: '8px 0' }}>Корзина пуста. Добавьте товары с витрины.</div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {cart.map(i => (
                 <div key={i.productId} style={{ display: 'flex', gap: 10, alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 12, padding: 8 }}>
                   <div style={{ width: 48, height: 48, borderRadius: 8, overflow: 'hidden', background: 'var(--bg-hover)', flexShrink: 0, position: 'relative' }}>
                     {i.imageUrl ? <img src={`${origin}${i.imageUrl}`} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>📦</span>}
@@ -1688,17 +1696,16 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                   <button type="button" onClick={() => setCart(prev => prev.filter(x => x.productId !== i.productId))} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--text-muted)', fontSize: 14, padding: 4 }}>✕</button>
                 </div>
               ))}
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  )
                 )}
               </div>
 
               {/* 2. Скидки и акции */}
-              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden' }}>
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden', flexShrink: 0 }}>
                 {cartAccHead('promo', 'Скидки и акции', promoApplied ? `Промокод ${promoApplied}` : (Number(cartCalc?.discountSum || 0) > 0 ? `Скидка −${fmtMoney(cartCalc.discountSum)} ₽` : 'Промокод и баллы'))}
-                {cartAcc.promo && (
-                  <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {cartAccOpen === 'promo' && cartAccBody(
+                  <>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Промокод</span>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -1734,15 +1741,15 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                         <span>−{fmtMoney(Number(cartCalc.maxSpendPoints))} ₽</span>
                       </div>
                     )}
-                  </div>
+                  </>
                 )}
               </div>
 
               {/* 3. Данные покупателя */}
-              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden' }}>
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden', flexShrink: 0 }}>
                 {cartAccHead('buyer', 'Данные покупателя', buyerPhone.trim() || buyerEmail.trim() ? 'заполнено' : 'телефон / email')}
-                {cartAcc.buyer && (
-                  <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {cartAccOpen === 'buyer' && cartAccBody(
+                  <>
                     <div>
                       <label style={{ ...cartFieldLabel }}>Контакты для заказа и баллов</label>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1753,82 +1760,116 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                     </div>
                     <div>
                       <span style={{ ...cartFieldLabel }}>Способ получения</span>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                  <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 8, border: `1px solid ${receiveMode === 'pickup' ? '#007AFF' : 'var(--border-color)'}`, cursor: 'pointer', fontSize: 13, color: 'var(--text-primary)' }}>
-                    <input type="radio" name="receive-mode" checked={receiveMode === 'pickup'} onChange={() => setReceiveMode('pickup')} />
-                    Самовывоз
-                  </label>
-                  <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 8, border: `1px solid ${receiveMode === 'delivery' ? '#007AFF' : 'var(--border-color)'}`, cursor: 'pointer', fontSize: 13, color: 'var(--text-primary)' }}>
-                    <input type="radio" name="receive-mode" checked={receiveMode === 'delivery'} onChange={() => setReceiveMode('delivery')} />
-                    Доставка
-                  </label>
-                </div>
-                {receiveMode === 'pickup' ? (
-                  cartWarehouses.length ? (
-                    <>
-                      <select value={effPickupId} onChange={e => setPickupWarehouseId(e.target.value)}
-                        style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, outline: 'none' }}>
-                        {cartWarehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-                      </select>
-                      {(() => {
-                        const w = cartWarehouses.find(x => x.id === effPickupId);
-                        return w ? (
-                          <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                            {!!w.address && <div className="rich-text" dangerouslySetInnerHTML={{ __html: safeHtml(w.address) }} />}
-                            {!!w.workSchedule && <div className="rich-text" dangerouslySetInnerHTML={{ __html: safeHtml(w.workSchedule) }} />}
-                            {!!w.phone && <div><a href={'tel:' + String(w.phone).replace(/[^\d+]/g, '')} style={{ color: '#007AFF', textDecoration: 'none' }}>{w.phone}</a></div>}
-                          </div>
-                        ) : null;
-                      })()}
-                    </>
-                  ) : (
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Нет активных складов для самовывоза</div>
-                  )
-                ) : (
-                  <input value={deliveryAddress} onChange={e => setDeliveryAddress(e.target.value)} placeholder="Адрес доставки"
-                    style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 14, outline: 'none' }} />
-                )}
-                    </div>
-                    <div>
-                      <span style={{ ...cartFieldLabel }}>Способ оплаты</span>
-                      {user ? (
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          {([
-                            ['tochka', 'Оплата онлайн'],
-                            ['invoice', 'Запросить счёт'],
-                            ['postpone', 'Отложить'],
-                          ] as const).map(([val, lbl]) => (
-                            <button key={val} type="button" onClick={() => setPaymentMethod(val)}
-                              style={{ flex: 1, justifyContent: 'center', borderRadius: 10, padding: '9px 6px', fontSize: 12, fontWeight: paymentMethod === val ? 600 : 400, border: paymentMethod === val ? 'none' : '1px solid var(--border-color)', background: paymentMethod === val ? 'var(--accent-color, #007AFF)' : 'var(--bg-card)', color: paymentMethod === val ? '#fff' : 'var(--text-primary)', cursor: 'pointer' }}>
-                              {lbl}
-                            </button>
-                          ))}
-                        </div>
+                      <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                        <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6, padding: '10px 12px', borderRadius: 10, border: `1px solid ${receiveMode === 'pickup' ? '#007AFF' : 'var(--border-color)'}`, background: receiveMode === 'pickup' ? 'rgba(0,122,255,0.06)' : 'var(--bg-card)', cursor: 'pointer', fontSize: 14, color: 'var(--text-primary)' }}>
+                          <input type="radio" name="receive-mode" checked={receiveMode === 'pickup'} onChange={() => setReceiveMode('pickup')} />
+                          Самовывоз
+                        </label>
+                        <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 6, padding: '10px 12px', borderRadius: 10, border: `1px solid ${receiveMode === 'delivery' ? '#007AFF' : 'var(--border-color)'}`, background: receiveMode === 'delivery' ? 'rgba(0,122,255,0.06)' : 'var(--bg-card)', cursor: 'pointer', fontSize: 14, color: 'var(--text-primary)' }}>
+                          <input type="radio" name="receive-mode" checked={receiveMode === 'delivery'} onChange={() => setReceiveMode('delivery')} />
+                          Доставка
+                        </label>
+                      </div>
+                      {receiveMode === 'pickup' ? (
+                        cartWarehouses.length ? (
+                          <>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <select value={effPickupId} onChange={e => setPickupWarehouseId(e.target.value)} aria-label="Склад самовывоза"
+                                style={{ ...cartInputSt, flex: 1, width: 'auto', minWidth: 0, fontSize: 14, cursor: 'pointer' }}>
+                                {cartWarehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                              </select>
+                              <button type="button" onClick={() => setWarehouseInfoOpen(true)} title="Информация о выбранном складе" aria-label="Информация о выбранном складе"
+                                style={{ width: 44, height: 44, borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-card)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 0 }}>
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#007AFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <circle cx="12" cy="12" r="10"/>
+                                  <line x1="12" y1="16" x2="12" y2="12"/>
+                                  <line x1="12" y1="8" x2="12.01" y2="8"/>
+                                </svg>
+                              </button>
+                            </div>
+                            {(() => {
+                              const w = cartWarehouses.find(x => x.id === effPickupId);
+                              return w ? (
+                                <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 6 }}>
+                                  {!!w.address && <div className="rich-text" dangerouslySetInnerHTML={{ __html: safeHtml(w.address) }} />}
+                                  {!!w.workSchedule && <div className="rich-text" dangerouslySetInnerHTML={{ __html: safeHtml(w.workSchedule) }} />}
+                                </div>
+                              ) : null;
+                            })()}
+                          </>
+                        ) : (
+                          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Нет активных складов для самовывоза</div>
+                        )
                       ) : (
-                        <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Оплата после подтверждения заказа менеджером</div>
+                        <input value={deliveryAddress} onChange={e => setDeliveryAddress(e.target.value)} placeholder="Адрес доставки" style={cartInputSt} />
                       )}
                     </div>
                     <div>
                       <span style={{ ...cartFieldLabel }}>Комментарий</span>
                       <input value={saleComment} onChange={e => setSaleComment(e.target.value)} placeholder="Комментарий к заказу" style={cartInputSt} />
                     </div>
-                  </div>
+                  </>
                 )}
               </div>
 
-              {saleError && (
-                <div style={{ fontSize: 13, color: '#ef4444', background: 'rgba(239,68,68,0.08)', padding: '10px 12px', borderRadius: 10 }}>
-                  {saleError}
-                </div>
-              )}
-              {saleOk && (
-                <div style={{ fontSize: 13, color: '#16a34a', background: 'rgba(22,163,74,0.1)', padding: '10px 12px', borderRadius: 10 }}>
-                  {saleOk}
-                </div>
-              )}
+              {/* 4. Способ оплаты */}
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 14, background: 'var(--bg-card)', overflow: 'hidden', flexShrink: 0 }}>
+                {cartAccHead('pay', 'Способ оплаты', ({
+                  tochka: 'Онлайн-оплата', invoice: 'Счёт на организацию', cash: 'Наличными при получении',
+                  card: 'Картой при получении', postpone: 'После подтверждения',
+                } as Record<string, string>)[paymentMethod] || 'Выбрать')}
+                {cartAccOpen === 'pay' && cartAccBody(
+                  <>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {(user ? [
+                        ['tochka', 'Онлайн-оплата', 'Картой, через СБП, T-Pay или Долями — на странице банка сразу после оформления'],
+                        ['invoice', 'Счёт на организацию', 'Безналичный расчёт по выставленному счёту'],
+                        ['cash', 'Наличными при получении', 'Оплата наличными в магазине или курьеру'],
+                        ['postpone', 'Оплатить позже', 'Заказ оформляется без перехода к оплате'],
+                      ] : [
+                        ['cash', 'Наличными при получении', 'В магазине или курьеру при получении заказа'],
+                        ['card', 'Банковской картой при получении', 'Оплата картой в точке выдачи'],
+                        ['invoice', 'Счёт на организацию', 'Безналичный расчёт по выставленному счёту'],
+                        ['postpone', 'После подтверждения заказа', 'Менеджер свяжется с вами для согласования заказа и оплаты'],
+                      ]).map(([val, lbl, sub]) => {
+                        const active = paymentMethod === val;
+                        return (
+                          <button key={val} type="button" onClick={() => setPaymentMethod(val as any)}
+                            style={{ display: 'flex', alignItems: 'flex-start', gap: 10, textAlign: 'left', padding: '11px 12px', borderRadius: 12, border: active ? '1.5px solid #007AFF' : '1px solid var(--border-color)', background: active ? 'rgba(0,122,255,0.07)' : 'var(--bg-card)', cursor: 'pointer', width: '100%' }}>
+                            <span style={{ width: 18, height: 18, borderRadius: '50%', border: `2px solid ${active ? '#007AFF' : 'var(--text-muted)'}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1 }}>
+                              {active && <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#007AFF' }}/>}
+                            </span>
+                            <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+                              <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>{lbl}</span>
+                              <span style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.35 }}>{sub}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {!user && (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                        Хотите оплатить онлайн картой или через СБП сразу? Войдите в аккаунт через аватарку в шапке сайта.
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
 
             <div style={{ borderTop: '1px solid var(--border-color)', padding: '12px 16px calc(12px + env(safe-area-inset-bottom, 0px))', background: 'var(--bg-card)', display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0 }}>
+              {saleError && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13, color: '#ef4444', background: 'rgba(239,68,68,0.08)', padding: '8px 12px', borderRadius: 10 }}>
+                  <span>{saleError}</span>
+                  <button type="button" onClick={() => setSaleError('')} aria-label="Скрыть ошибку" style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', fontSize: 15, padding: 0 }}>✕</button>
+                </div>
+              )}
+              {saleOk && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13, color: '#16a34a', background: 'rgba(22,163,74,0.1)', padding: '8px 12px', borderRadius: 10 }}>
+                  <span>{saleOk}</span>
+                  <button type="button" onClick={() => setSaleOk('')} aria-label="Скрыть сообщение" style={{ border: 'none', background: 'transparent', color: '#16a34a', cursor: 'pointer', fontSize: 15, padding: 0 }}>✕</button>
+                </div>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>Итого к оплате</span>
                 <span style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)' }}>{fmtMoney(cartCalc ? Math.max(0, cartCalc.totalBeforePoints - (useAllPoints ? Number(cartCalc.maxSpendPoints || 0) : 0)) : cartTotal)} ₽</span>
@@ -1864,6 +1905,55 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
         </div>,
         document.body,
       )}
+
+      {warehouseInfoOpen && createPortal(
+        <div onClick={() => setWarehouseInfoOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18 }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 420, maxHeight: '85dvh', overflowY: 'auto', background: 'var(--bg-card)', color: 'var(--text-primary)', borderRadius: 18, padding: 20, boxShadow: '0 24px 60px rgba(0,0,0,0.35)', border: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Информация о складе</div>
+              <button type="button" onClick={() => setWarehouseInfoOpen(false)} aria-label="Закрыть" style={{ border: 'none', background: 'transparent', fontSize: 20, cursor: 'pointer', color: 'var(--text-muted)', lineHeight: 1, padding: 2 }}>✕</button>
+            </div>
+            {(() => {
+              const w = cartWarehouses.find(x => x.id === effPickupId) || pickupWarehouses.find(x => x.id === effPickupId);
+              if (!w) return <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>Склад не выбран</div>;
+              const plainAddr = String(w.address || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ fontSize: 19, fontWeight: 800, lineHeight: 1.25 }}>{w.name}</div>
+                  {!!w.address && (
+                    <div>
+                      <div style={{ ...cartFieldLabel }}>Адрес</div>
+                      <div className="rich-text" style={{ fontSize: 14, lineHeight: 1.45, color: 'var(--text-primary)' }} dangerouslySetInnerHTML={{ __html: safeHtml(w.address) }} />
+                    </div>
+                  )}
+                  {!!w.workSchedule && (
+                    <div>
+                      <div style={{ ...cartFieldLabel }}>График работы</div>
+                      <div className="rich-text" style={{ fontSize: 14, lineHeight: 1.45, color: 'var(--text-primary)' }} dangerouslySetInnerHTML={{ __html: safeHtml(w.workSchedule) }} />
+                    </div>
+                  )}
+                  {!!w.phone && (
+                    <div>
+                      <div style={{ ...cartFieldLabel }}>Телефон</div>
+                      <a href={'tel:' + String(w.phone).replace(/[^\d+]/g, '')} style={{ fontSize: 16, fontWeight: 600, color: '#007AFF', textDecoration: 'none' }}>{w.phone}</a>
+                    </div>
+                  )}
+                  {!!plainAddr && (
+                    <a href={'https://yandex.ru/maps/?text=' + encodeURIComponent(plainAddr)} target="_blank" rel="noopener noreferrer"
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 4, padding: '12px 14px', borderRadius: 12, border: '1px solid rgba(0,122,255,0.35)', background: 'rgba(0,122,255,0.08)', color: '#007AFF', fontSize: 14, fontWeight: 600, textDecoration: 'none' }}>
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+                      Построить маршрут на карте ↗
+                    </a>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>,
+        document.body,
+      )}
+
+
 
       {subscribeProduct && (
         <div className="vitrine-cart-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 210, display: 'flex', justifyContent: 'flex-end' }} onClick={() => { setSubscribeOk(''); setSubscribeProduct(null); }}>
@@ -1986,7 +2076,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
                     ['postpone', 'Отложить'],
                     ['invoice', 'Запросить счёт'],
                   ] as const).map(([val, lbl]) => (
-                    <button key={val} type="button" onClick={() => setPaymentMethod(val)}
+                    <button key={val} type="button" onClick={() => setPaymentMethod(val as any)}
                       className={paymentMethod === val ? 'btn-action' : undefined}
                       style={{ flex: 1, justifyContent: 'center', borderRadius: 12, padding: '10px 12px', fontWeight: paymentMethod === val ? 600 : 400, whiteSpace: 'nowrap', border: paymentMethod === val ? 'none' : '1px solid var(--border-color)', background: paymentMethod === val ? undefined : 'var(--bg-card)', color: paymentMethod === val ? '#fff' : 'var(--text-primary)', cursor: 'pointer' }}>
                       {lbl}
