@@ -5,6 +5,17 @@ import { computeCart, findContactByIdentity, getActiveCampaigns, maxSpendablePoi
 // Публичные эндпоинты скидок и баллов витрины — БЕЗ authMiddleware (покупатели без входа в CRM).
 const router = Router();
 
+router.get('/settings', async (_req, res) => {
+  try {
+    const rows = await prisma.$queryRawUnsafe(`SELECT slider_style FROM vitrine_promo_settings WHERE id = 'default'`) as any[];
+    const allowed = ['gloss', 'neumorph', 'coverflow', 'glass', 'luxury', 'stack'];
+    const st = rows?.[0]?.slider_style || 'gloss';
+    res.json({ sliderStyle: allowed.includes(st) ? st : 'gloss' });
+  } catch {
+    res.json({ sliderStyle: 'gloss' });
+  }
+});
+
 router.get('/campaigns', async (_req, res) => {
   try {
     const list = await getActiveCampaigns(prisma);

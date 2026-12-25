@@ -46,6 +46,26 @@ function parseBody(b: any) {
   };
 }
 
+const PROMO_STYLES = new Set(['gloss', 'neumorph', 'coverflow', 'glass', 'luxury', 'stack']);
+
+router.get('/slider-settings', async (_req, res) => {
+  try {
+    const rows = await prisma.$queryRawUnsafe(`SELECT slider_style FROM vitrine_promo_settings WHERE id = 'default'`) as any[];
+    const st = rows?.[0]?.slider_style || 'gloss';
+    res.json({ sliderStyle: PROMO_STYLES.has(st) ? st : 'gloss' });
+  } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+router.put('/slider-settings', async (req: any, res) => {
+  if (!['admin', 'manager'].includes(req.user?.role) && !req.user?.stockAccess) return res.status(403).json({ error: 'Недостаточно прав' });
+  const st = String(req.body?.sliderStyle || '');
+  if (!PROMO_STYLES.has(st)) return res.status(400).json({ error: 'Неизвестный стиль слайдера' });
+  try {
+    await prisma.$executeRawUnsafe(`INSERT INTO vitrine_promo_settings (id, slider_style, updated_at) VALUES ('default', $1, now()) ON CONFLICT (id) DO UPDATE SET slider_style = EXCLUDED.slider_style, updated_at = now()`, st);
+    res.json({ sliderStyle: st });
+  } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
 router.get('/', async (_req, res) => {
   try {
     const list = await prisma.discountCampaign.findMany({ orderBy: [{ isActive: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'desc' }] });

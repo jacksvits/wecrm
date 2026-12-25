@@ -1,3 +1,4 @@
+import VitrinePromoSlider from './VitrinePromoSlider';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
@@ -34,6 +35,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   const [onlyDiscount, setOnlyDiscount] = useState(false);
   // Мобильный слайдер акций: определение ширины экрана, индекс активного слайда и плавная прокрутка
   const [isMobilePromo, setIsMobilePromo] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
+  const [sliderStyle, setSliderStyle] = useState<string>('gloss');
   const [promoIdx, setPromoIdx] = useState(0);
   const promoTrackRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -791,6 +793,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   };
   useEffect(() => {
     api.vitrinePromo.campaigns().then(list => setCampaigns(Array.isArray(list) ? list : [])).catch(() => {});
+    api.vitrinePromo.settings().then(s => setSliderStyle(s?.sliderStyle || 'gloss')).catch(() => {});
   }, []);
   useEffect(() => { if (user?.email) setBuyerEmail(prev => prev || user.email); }, [user?.email]);
   useEffect(() => {
@@ -1094,79 +1097,8 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
       )}
       {campaigns.length > 0 && (
         isMobilePromo ? (
-          <div style={{ margin: '0 12px 12px', flexShrink: 0 }}>
-            <style>{'.vitrine-promo-slider::-webkit-scrollbar{display:none}'}</style>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, padding: '0 2px' }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>🔥 Акции и скидки</span>
-              {campaigns.length > 1 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)', marginRight: 4 }}>{promoIdx + 1} / {campaigns.length}</span>
-                  <button type="button" onClick={() => goPromo(promoIdx - 1)} aria-label="Предыдущая акция" style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 16, cursor: 'pointer', padding: 0, lineHeight: 1 }}>‹</button>
-                  <button type="button" onClick={() => goPromo(promoIdx + 1)} aria-label="Следующая акция" style={{ width: 28, height: 28, borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 16, cursor: 'pointer', padding: 0, lineHeight: 1 }}>›</button>
-                </div>
-              )}
-            </div>
-            <div
-              ref={promoTrackRef}
-              onScroll={onPromoTrackScroll}
-              className="vitrine-promo-slider"
-              style={{
-                display: 'flex', gap: 10, overflowX: 'auto', scrollSnapType: 'x mandatory',
-                WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', msOverflowStyle: 'none',
-                borderRadius: 16, padding: '2px 0',
-              }}
-            >
-              {campaigns.map((c, i) => {
-                const palettes = [
-                  'linear-gradient(135deg, #fff1f2 0%, #ffedd5 100%)',
-                  'linear-gradient(135deg, #eef2ff 0%, #fae8ff 100%)',
-                  'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
-                  'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
-                ];
-                const borders = ['rgba(239,68,68,0.3)', 'rgba(124,58,237,0.25)', 'rgba(22,163,74,0.25)', 'rgba(217,119,6,0.3)'];
-                const actionLabel = c.kind === 'promocode' && c.promoCode ? `Промокод ${c.promoCode} →` : 'Смотреть акцию →';
-                return (
-                  <div
-                    key={c.id}
-                    onClick={() => promoAction(c)}
-                    style={{
-                      flex: '0 0 auto', width: '87%', maxWidth: 460, boxSizing: 'border-box',
-                      scrollSnapAlign: 'center', borderRadius: 16, border: `1px solid ${borders[i % borders.length]}`,
-                      background: palettes[i % palettes.length], padding: '16px 16px 14px', cursor: 'pointer',
-                      boxShadow: '0 4px 14px rgba(15,23,42,0.07)', display: 'flex', flexDirection: 'column', gap: 8,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ background: '#ef4444', color: '#fff', borderRadius: 8, padding: '4px 10px', fontSize: 16, fontWeight: 800, boxShadow: '0 2px 6px rgba(239,68,68,0.3)' }}>{c.valueType === 'percent' ? `−${c.value}%` : `−${c.value} ₽`}</span>
-                      {c.cashbackPercent > 0 && (
-                        <span style={{ background: '#16a34a', color: '#fff', borderRadius: 8, padding: '4px 9px', fontSize: 12, fontWeight: 700 }}>+{c.cashbackPercent}% баллами</span>
-                      )}
-                    </div>
-                    <div style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3, color: '#1e293b' }}>{c.title}</div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
-                      <span style={{ fontSize: 11, color: '#64748b' }}>{c.endAt ? `до ${new Date(c.endAt).toLocaleDateString('ru-RU')}` : 'Бессрочная акция'}</span>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: '#dc2626' }}>{actionLabel}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {campaigns.length > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 10 }}>
-                {campaigns.map((c: any, i: number) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    aria-label={`Слайд ${i + 1}`}
-                    onClick={() => goPromo(i)}
-                    style={{
-                      width: promoIdx === i ? 20 : 8, height: 8, borderRadius: 4, border: 'none', padding: 0, cursor: 'pointer',
-                      background: promoIdx === i ? '#ef4444' : '#cbd5e1', transition: 'all 0.2s ease',
-                    }}
-                  />
-                ))}
-              </div>
-            )}
+          <div style={{ margin: '0 0 10px', flexShrink: 0 }}>
+            <VitrinePromoSlider campaigns={campaigns} style={sliderStyle as any} onAction={promoAction} />
           </div>
         ) : (
           <div style={{ marginBottom: 14, flexShrink: 0 }}>

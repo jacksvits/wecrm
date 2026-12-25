@@ -1,3 +1,4 @@
+import VitrinePromoSlider, { PROMO_SLIDER_STYLES } from './VitrinePromoSlider';
 import { Suspense, useEffect, useState } from 'react';
 import ReactQuill from './LazyQuill';
 import { api } from '../api/client';
@@ -30,6 +31,12 @@ export default function VitrineDiscountsPanel() {
   const [form, setForm] = useState<any>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [cats, setCats] = useState<any[]>([]);
+  // Дизайн мобильного слайдера акций: сохранённый стиль и выбранный в превью
+  const [sliderStyle, setSliderStyle] = useState<string>('gloss');
+  const [selectedStyle, setSelectedStyle] = useState<string>('gloss');
+  const [styleSaving, setStyleSaving] = useState(false);
+  const [styleMsg, setStyleMsg] = useState('');
+  const [previewList, setPreviewList] = useState<any[]>([]);
   const [prodOpts, setProdOpts] = useState<any[]>([]);
   const [prodQuery, setProdQuery] = useState('');
   const [selectedNames, setSelectedNames] = useState<Record<string, string>>({});
@@ -40,6 +47,26 @@ export default function VitrineDiscountsPanel() {
       .then(([l, c]: any[]) => { setList(l); setCats(c); })
       .catch((e: any) => setError(e.message || 'Ошибка загрузки'))
       .finally(() => setLoading(false));
+    api.discounts.getSliderSettings().then((r: any) => {
+      setSliderStyle(r?.sliderStyle || 'gloss'); setSelectedStyle(r?.sliderStyle || 'gloss');
+    }).catch(() => {});
+    api.vitrinePromo.campaigns().then((real: any[]) => {
+      const demos = [
+        { id: 'demo-prev-1', title: 'Промокод под новый год!', kind: 'promocode', valueType: 'percent', value: 20, promoCode: 'START2027', cashbackPercent: 20, description: 'Скидка 20% на услуги сервисного центра + кэшбэк 20% от суммы оплаты', endAt: '2026-12-31T16:00:00Z' },
+        { id: 'demo-prev-2', title: 'Скидка 10% на работы сервисного центра', kind: 'category', valueType: 'percent', value: 10, cashbackPercent: 10, description: 'Ремонт ноутбуков, установка ПО и чистка техники со скидкой', endAt: '2026-12-31T16:00:00Z' },
+        { id: 'demo-prev-3', title: 'Скидка от суммы заказа', kind: 'order_sum', valueType: 'percent', value: 15, cashbackPercent: 5, description: 'Дополнительная скидка при заказе от 10 000 ₽', endAt: null },
+      ];
+      const list = Array.isArray(real) ? real : [];
+      const merged = [...list];
+      for (const d of demos) { if (merged.length >= 3) break; if (!merged.some(m => m.id === d.id)) merged.push(d); }
+      setPreviewList(merged);
+    }).catch(() => {
+      setPreviewList([
+        { id: 'demo-prev-1', title: 'Промокод под новый год!', kind: 'promocode', valueType: 'percent', value: 20, promoCode: 'START2027', cashbackPercent: 20, description: 'Скидка 20% на услуги сервисного центра + кэшбэк 20% от суммы оплаты', endAt: '2026-12-31T16:00:00Z' },
+        { id: 'demo-prev-2', title: 'Скидка 10% на работы сервисного центра', kind: 'category', valueType: 'percent', value: 10, cashbackPercent: 10, description: 'Ремонт ноутбуков, установка ПО и чистка техники со скидкой', endAt: '2026-12-31T16:00:00Z' },
+        { id: 'demo-prev-3', title: 'Скидка от суммы заказа', kind: 'order_sum', valueType: 'percent', value: 15, cashbackPercent: 5, description: 'Дополнительная скидка при заказе от 10 000 ₽', endAt: null },
+      ]);
+    });
   };
   useEffect(load, []);
 
@@ -129,6 +156,18 @@ export default function VitrineDiscountsPanel() {
     return { label: 'Активна', bg: '#dcfce7', color: '#166534' };
   };
 
+  const saveStyle = async () => {
+    setStyleSaving(true); setStyleMsg('');
+    try {
+      const r: any = await api.discounts.saveSliderSettings(selectedStyle);
+      setSliderStyle(r.sliderStyle || selectedStyle);
+      setStyleMsg('Дизайн сохранён — уже действует на мобильной витрине ✓');
+      setTimeout(() => setStyleMsg(''), 4000);
+    } catch (e: any) {
+      setStyleMsg(e.message || 'Ошибка сохранения дизайна');
+    } finally { setStyleSaving(false); }
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
@@ -140,6 +179,70 @@ export default function VitrineDiscountsPanel() {
           <button onClick={openNew} className="btn-action" style={{ padding: '9px 18px', fontWeight: 600 }}>+ Создать акцию</button>
         </div>
       </div>
+      <div style={{ marginBottom: 20, padding: 16, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>Дизайн мобильного слайдера акций</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>6 объёмных стилей на всю ширину экрана телефона и не выше четверти его высоты, с описанием снизу. Слайды в превью можно листать.</div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {styleMsg && <span style={{ fontSize: 12, color: styleMsg.includes('✓') ? '#16a34a' : '#dc2626', fontWeight: 600 }}>{styleMsg}</span>}
+            <button
+              type="button"
+              onClick={saveStyle}
+              disabled={styleSaving || selectedStyle === sliderStyle}
+              className="btn-action"
+              style={{ padding: '9px 18px', fontWeight: 600, opacity: styleSaving || selectedStyle === sliderStyle ? 0.5 : 1, cursor: styleSaving || selectedStyle === sliderStyle ? 'default' : 'pointer' }}
+            >
+              {styleSaving ? 'Сохранение...' : (selectedStyle === sliderStyle ? 'Дизайн уже применён' : 'Применить выбранный дизайн')}
+            </button>
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))', gap: 16 }}>
+          {PROMO_SLIDER_STYLES.map((st) => {
+            const isSelected = selectedStyle === st.key;
+            return (
+              <div key={st.key} style={{
+                borderRadius: 14, border: `2px solid ${isSelected ? '#007AFF' : 'var(--border-color)'}`,
+                background: isSelected ? 'rgba(0,122,255,0.04)' : 'var(--bg-secondary, #fafafa)', padding: 12,
+                boxShadow: isSelected ? '0 4px 16px rgba(0,122,255,0.15)' : 'none',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>{st.title}</div>
+                  {sliderStyle === st.key && <span style={{ fontSize: 10, fontWeight: 700, background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 8 }}>СЕЙЧАС НА ВИТРИНЕ</span>}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.35 }}>{st.desc}</div>
+                {/* Рамка телефона с превью на всю ширину экрана */}
+                <div style={{ maxWidth: 350, margin: '0 auto', background: '#1e293b', borderRadius: 26, padding: 7, boxShadow: '0 8px 20px rgba(15,23,42,0.18)' }}>
+                  <div style={{ borderRadius: 20, overflow: 'hidden', background: '#f4f6f8' }}>
+                    <div style={{ height: 28, background: '#fff', borderBottom: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px' }}>
+                      <span style={{ fontSize: 11, fontWeight: 800, color: '#1a1a1a' }}>WeLANS</span>
+                      <div style={{ flex: 1, height: 16, borderRadius: 5, background: '#f1f5f9', border: '1px solid #e2e8f0' }} />
+                      <div style={{ width: 18, height: 16, borderRadius: 5, background: '#6366f1' }} />
+                    </div>
+                    <VitrinePromoSlider campaigns={previewList} style={st.key} previewMode onAction={() => {}} />
+                    <div style={{ height: 20, background: '#f4f6f8', borderTop: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', paddingLeft: 10 }}>
+                      <span style={{ fontSize: 9, color: '#94a3b8' }}>Витрина товаров…</span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedStyle(st.key); setStyleMsg(''); }}
+                  style={{
+                    marginTop: 12, width: '100%', padding: '8px 12px', borderRadius: 9, cursor: 'pointer', fontSize: 13, fontWeight: 600,
+                    border: isSelected ? 'none' : '1px solid var(--border-color)',
+                    background: isSelected ? '#007AFF' : 'var(--bg-card)', color: isSelected ? '#fff' : 'var(--text-primary)',
+                  }}
+                >
+                  {isSelected ? '✓ Выбран' : 'Выбрать этот дизайн'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {error && !modal && <div style={{ color: '#ef4444', marginBottom: 8 }}>{error}</div>}
       {loading ? <div style={{ color: 'var(--text-muted)' }}>Загрузка...</div> : (
         <div style={{ overflowX: 'auto' }}>
