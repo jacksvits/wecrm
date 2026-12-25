@@ -28,7 +28,7 @@ function promoDesc(c: any) {
   const base = txt || (c.kind === 'promocode' && c.promoCode ? 'Получите скидку по промокоду в корзине' : c.kind === 'category' ? 'Скидка на акционную категорию' : 'Выгодное предложение в каталоге');
   const prefix = c.kind === 'promocode' && c.promoCode && !txt.toLowerCase().includes(String(c.promoCode).toLowerCase()) ? `${c.promoCode} · ` : '';
   const full = `${prefix}${base}`;
-  return full.length > 115 ? full.slice(0, 112) + '…' : full;
+  return full.length > 86 ? full.slice(0, 84) + '…' : full;
 }
 function promoPeriod(c: any) {
   return c.endAt ? `до ${new Date(c.endAt).toLocaleDateString('ru-RU')}` : 'Бессрочная';
@@ -136,7 +136,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
                   {c.cashbackPercent > 0 && <span style={{ fontSize: 11, fontWeight: 700, color: '#fde047' }}>+{c.cashbackPercent}% баллами</span>}
                 </div>
                 <div style={{ fontSize: previewMode ? 15 : 17, fontWeight: 800, marginTop: 7 }}>{c.title}</div>
-                <div style={{ position: 'absolute', bottom: 9, left: 16, right: 16, fontSize: previewMode ? 10.5 : 11.5, color: 'rgba(255,255,255,0.95)', borderTop: '1px solid rgba(255,255,255,0.22)', paddingTop: 6, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                <div style={{ position: 'absolute', bottom: 9, left: 16, right: 16, fontSize: previewMode ? 10.5 : 11.5, color: 'rgba(255,255,255,0.95)', borderTop: '1px solid rgba(255,255,255,0.22)', paddingTop: 6, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.7em' }}>
                   <b style={{ color: '#fde047' }}>{c.promoCode ? `${c.promoCode} · ` : ''}</b>{stripHtml(c.description) || promoDesc(c)}
                 </div>
               </div>
@@ -181,11 +181,11 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <div style={{ fontSize: previewMode ? 33 : 36, fontWeight: 900, lineHeight: 1, color: '#ef4444', textShadow: '1px 1px 0 #b91c1c, 2px 2px 0 #b91c1c, 3px 3px 0 #b91c1c, 5px 6px 10px rgba(185,28,28,0.25)' }}>{promoBadge(campaigns[cur])}</div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: previewMode ? 14 : 15, fontWeight: 800, color: '#1e293b', lineHeight: 1.2, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{campaigns[cur].title}</div>
+                <div style={{ fontSize: previewMode ? 14 : 15, fontWeight: 800, color: '#1e293b', lineHeight: 1.2, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', whiteSpace: 'nowrap' }}>{campaigns[cur].title}</div>
                 {campaigns[cur].cashbackPercent > 0 && <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, fontWeight: 700, color: '#16a34a', background: '#dcfce7', padding: '2px 8px', borderRadius: 10 }}>+{campaigns[cur].cashbackPercent}% баллами</span>}
               </div>
             </div>
-            <div style={{ marginTop: previewMode ? 7 : '1vh', padding: '5px 9px', borderRadius: 11, background: '#f8fafc', border: '1px dashed #cbd5e1', fontSize: previewMode ? 10.5 : 11, color: '#475569', lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+            <div style={{ position: 'absolute', bottom: 9, left: 14, right: 14, marginTop: 0, padding: '4px 9px', borderRadius: 11, background: '#f8fafc', border: '1px dashed #cbd5e1', fontSize: previewMode ? 10.5 : 11, color: '#475569', lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.7em' }}>
               {promoDesc(campaigns[cur])}
             </div>
           </div>
@@ -220,8 +220,8 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
             </div>
           </div>
           <div style={{ color: '#fff', fontSize: previewMode ? 15 : 17, fontWeight: 800, marginTop: 7, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{c.title}</div>
-          <div style={{ marginTop: 6, padding: '5px 9px', borderRadius: 11, background: 'rgba(15,23,42,0.28)', border: '1px solid rgba(255,255,255,0.14)', color: 'rgba(255,255,255,0.95)', fontSize: previewMode ? 10.5 : 11, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-            {promoDesc(c)} <span style={{ opacity: 0.8 }}>· {promoPeriod(c)}</span>
+          <div style={{ marginTop: 6, padding: '5px 9px', borderRadius: 11, background: 'rgba(15,23,42,0.28)', border: '1px solid rgba(255,255,255,0.14)', color: 'rgba(255,255,255,0.95)', fontSize: previewMode ? 10.5 : 11, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.7em' }}>
+            {promoDesc(c)}
           </div>
         </div>
         {dots(true)}
@@ -248,7 +248,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
     };
     badgeStyle = { background: 'linear-gradient(180deg,#ffffff,#e2e8f0)', color: '#dc2626', fontWeight: 900, fontSize: previewMode ? 24 : 27, padding: '2px 13px', borderRadius: 13, boxShadow: '0 5px 0 #cbd5e1, 0 8px 16px rgba(0,0,0,0.25)' };
     cashStyle = { background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.45)', color: '#fff', fontWeight: 700, fontSize: 11.5, padding: '5px 10px', borderRadius: 20 };
-    titleStyle = { color: '#fff', fontSize: previewMode ? 16 : 18, fontWeight: 800, marginTop: 7, textShadow: '0 2px 6px rgba(120,0,0,0.3)' };
+    titleStyle = { color: '#fff', fontSize: previewMode ? 16 : 18, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' fontWeight: 800, marginTop: 7, textShadow: '0 2px 6px rgba(120,0,0,0.3)' };
     descStyle = { position: 'absolute', left: 0, right: 0, bottom: 0, padding: '6px 16px 8px', background: 'linear-gradient(180deg, rgba(0,0,0,0), rgba(60,0,0,0.6))', color: 'rgba(255,255,255,0.96)', fontSize: previewMode ? 10.5 : 11.5, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' };
   } else if (style === 'neumorph') {
     wrapBg = { background: '#e6ebf0' };
@@ -256,12 +256,12 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
     cardStyle = {
       background: 'linear-gradient(145deg, #f5f8fb, #dde4ec)', borderRadius: 24, position: 'relative',
       boxShadow: '10px 12px 22px rgba(163,177,198,0.6), -8px -8px 18px rgba(255,255,255,0.95)',
-      height: cardH('17.5vh', 148), padding: previewMode ? '10px 14px' : '1.2vh 16px',
+      height: cardH('17.5vh', 148), padding: previewMode ? '10px 14px' : '1.2vh 16px', overflow: 'hidden',
     };
     badgeStyle = { background: 'linear-gradient(145deg,#f87171,#dc2626)', color: '#fff', fontWeight: 900, fontSize: previewMode ? 19 : 22, padding: '4px 14px', borderRadius: 15, boxShadow: '5px 6px 12px rgba(220,38,38,0.3), inset 0 2px 2px rgba(255,255,255,0.35)' };
     cashStyle = { background: '#e6ebf0', color: '#16a34a', fontWeight: 800, fontSize: 11.5, padding: '7px 11px', borderRadius: 13, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.45), inset -3px -3px 6px rgba(255,255,255,0.9)' };
-    titleStyle = { fontSize: previewMode ? 15 : 16.5, fontWeight: 800, color: '#334155', marginTop: 8 };
-    descStyle = { marginTop: 6, background: '#e6ebf0', borderRadius: 12, padding: '5px 10px', fontSize: previewMode ? 10.5 : 11, color: '#64748b', lineHeight: 1.3, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.35), inset -3px -3px 6px rgba(255,255,255,0.85)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' };
+    titleStyle = { fontSize: previewMode ? 15 : 16.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' fontWeight: 800, color: '#334155', marginTop: 8 };
+    descStyle = { position: 'absolute', bottom: 10, left: 14, right: 14, marginTop: 0, background: '#e6ebf0', borderRadius: 12, padding: '5px 10px', fontSize: previewMode ? 10.5 : 11, color: '#64748b', lineHeight: 1.3, boxShadow: 'inset 3px 3px 6px rgba(163,177,198,0.35), inset -3px -3px 6px rgba(255,255,255,0.85)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' };
   } else {
     // luxury
     wrapBg = { background: 'linear-gradient(180deg, #f8f6f2, #efeae1)' };
@@ -274,7 +274,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
     };
     badgeStyle = { fontWeight: 900, fontSize: previewMode ? 22 : 25, padding: '2px 13px', borderRadius: 11, color: '#3b1d00', background: 'linear-gradient(135deg, #bf953f 0%, #fcf6ba 35%, #d4af37 65%, #b38728 100%)', boxShadow: '0 4px 0 #8a6a1c, 0 8px 16px rgba(0,0,0,0.4)' };
     cashStyle = { color: '#fde68a', fontSize: 11.5, fontWeight: 700, border: '1px solid rgba(212,175,55,0.45)', padding: '5px 9px', borderRadius: 14, background: 'rgba(212,175,55,0.08)' };
-    titleStyle = { color: '#f8e8c2', fontSize: previewMode ? 15 : 17, fontWeight: 800, marginTop: 7 };
+    titleStyle = { color: '#f8e8c2', fontSize: previewMode ? 15 : 17, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' fontWeight: 800, marginTop: 7 };
     descStyle = { position: 'absolute', bottom: 8, left: 15, right: 15, color: '#e7d2a0', fontSize: previewMode ? 10.5 : 11, paddingTop: 6, borderTop: '1px solid rgba(212,175,55,0.25)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
   }
 
@@ -294,7 +294,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
             </div>
           </div>
           <div style={titleStyle}>{c.title}</div>
-          <div style={descStyle}>{promoDesc(c)}{style !== 'luxury' ? ` · ${promoPeriod(c)}` : ''}</div>
+          <div style={descStyle}>{promoDesc(c)}</div>
         </div>
       </div>
       <div style={{ ...wrapBg === undefined ? {} : { background: wrapBg.background } }}>{dots()}</div>
