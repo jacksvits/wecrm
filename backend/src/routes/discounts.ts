@@ -47,22 +47,38 @@ function parseBody(b: any) {
 }
 
 const PROMO_STYLES = new Set(['gloss', 'neumorph', 'coverflow', 'glass', 'luxury', 'stack']);
+const CARD_STYLES = new Set(['aurora', 'neumorph', 'glass', 'ticket', 'editorial', 'neon']);
 
 router.get('/slider-settings', async (_req, res) => {
   try {
-    const rows = await prisma.$queryRawUnsafe(`SELECT slider_style FROM vitrine_promo_settings WHERE id = 'default'`) as any[];
+    const rows = await prisma.$queryRawUnsafe(`SELECT slider_style, card_style FROM vitrine_promo_settings WHERE id = 'default'`) as any[];
     const st = rows?.[0]?.slider_style || 'gloss';
-    res.json({ sliderStyle: PROMO_STYLES.has(st) ? st : 'gloss' });
+    const cs = rows?.[0]?.card_style || 'aurora';
+    res.json({ sliderStyle: PROMO_STYLES.has(st) ? st : 'gloss', cardStyle: CARD_STYLES.has(cs) ? cs : 'aurora' });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
 router.put('/slider-settings', async (req: any, res) => {
   if (!['admin', 'manager'].includes(req.user?.role) && !req.user?.stockAccess) return res.status(403).json({ error: 'Недостаточно прав' });
-  const st = String(req.body?.sliderStyle || '');
-  if (!PROMO_STYLES.has(st)) return res.status(400).json({ error: 'Неизвестный стиль слайдера' });
+  const hasSt = req.body?.sliderStyle !== undefined && req.body?.sliderStyle !== null && req.body?.sliderStyle !== '';
+  const hasCard = req.body?.cardStyle !== undefined && req.body?.cardStyle !== null && req.body?.cardStyle !== '';
+  const st = hasSt ? String(req.body.sliderStyle) : '';
+  const card = hasCard ? String(req.body.cardStyle) : '';
+  if (hasSt && !PROMO_STYLES.has(st)) return res.status(400).json({ error: 'Неизвестный стиль слайдера' });
+  if (hasCard && !CARD_STYLES.has(card)) return res.status(400).json({ error: 'Неизвестный стиль карточек акций' });
+  if (!hasSt && !hasCard) return res.status(400).json({ error: 'Не переданы настройки стиля' });
   try {
-    await prisma.$executeRawUnsafe(`INSERT INTO vitrine_promo_settings (id, slider_style, updated_at) VALUES ('default', $1, now()) ON CONFLICT (id) DO UPDATE SET slider_style = EXCLUDED.slider_style, updated_at = now()`, st);
-    res.json({ sliderStyle: st });
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO vitrine_promo_settings (id, slider_style, card_style, updated_at)
+       VALUES ('default', COALESCE($1, 'gloss'), COALESCE($2, 'aurora'), now())
+       ON CONFLICT (id) DO UPDATE SET
+         slider_style = COALESCE($1, vitrine_promo_settings.slider_style),
+         card_style = COALESCE($2, vitrine_promo_settings.card_style),
+         updated_at = now()`,
+      hasSt ? st : null, hasCard ? card : null,
+    );
+    const rows = await prisma.$queryRawUnsafe(`SELECT slider_style, card_style FROM vitrine_promo_settings WHERE id = 'default'`) as any[];
+    res.json({ sliderStyle: rows?.[0]?.slider_style || 'gloss', cardStyle: rows?.[0]?.card_style || 'aurora' });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 

@@ -1,4 +1,5 @@
 import VitrinePromoSlider, { PROMO_SLIDER_STYLES } from './VitrinePromoSlider';
+import VitrineCampaignsShowcase, { CAMPAIGN_CARD_STYLES } from './VitrineCampaignsShowcase';
 import { Suspense, useEffect, useState } from 'react';
 import ReactQuill from './LazyQuill';
 import { api } from '../api/client';
@@ -36,6 +37,11 @@ export default function VitrineDiscountsPanel() {
   const [selectedStyle, setSelectedStyle] = useState<string>('gloss');
   const [styleSaving, setStyleSaving] = useState(false);
   const [styleMsg, setStyleMsg] = useState('');
+  // Дизайн блока акций рядом с промо-блоками (карточки с описанием)
+  const [cardStyle, setCardStyle] = useState<string>('aurora');
+  const [selectedCardStyle, setSelectedCardStyle] = useState<string>('aurora');
+  const [cardSaving, setCardSaving] = useState(false);
+  const [cardMsg, setCardMsg] = useState('');
   const [previewList, setPreviewList] = useState<any[]>([]);
   const [prodOpts, setProdOpts] = useState<any[]>([]);
   const [prodQuery, setProdQuery] = useState('');
@@ -49,6 +55,7 @@ export default function VitrineDiscountsPanel() {
       .finally(() => setLoading(false));
     api.discounts.getSliderSettings().then((r: any) => {
       setSliderStyle(r?.sliderStyle || 'gloss'); setSelectedStyle(r?.sliderStyle || 'gloss');
+      setCardStyle(r?.cardStyle || 'aurora'); setSelectedCardStyle(r?.cardStyle || 'aurora');
     }).catch(() => {});
     api.vitrinePromo.campaigns().then((real: any[]) => {
       const demos = [
@@ -168,6 +175,25 @@ export default function VitrineDiscountsPanel() {
     } finally { setStyleSaving(false); }
   };
 
+  const saveCardStyle = async () => {
+    setCardSaving(true); setCardMsg('');
+    try {
+      const r: any = await api.discounts.saveSliderSettings({ cardStyle: selectedCardStyle });
+      setCardStyle(r.cardStyle || selectedCardStyle);
+      setCardMsg('Дизайн карточек сохранён — уже показан рядом с промо-блоками ✓');
+      setTimeout(() => setCardMsg(''), 4000);
+    } catch (e: any) {
+      setCardMsg(e.message || 'Ошибка сохранения дизайна');
+    } finally { setCardSaving(false); }
+  };
+
+  const cardPreviewList = previewList.slice(0, 2).map((p: any, i: number) => ({
+    ...p,
+    description: i === 0
+      ? '• Скидка действует на выбранные категории и товары\n• Переносы строк сохраняются, выводится до 3 строк\n• Кэшбэк начисляется баллами на кошелёк покупателя'
+      : (p.description || 'Скидка на популярные товары каталога\nДействует при оформлении заказа на витрине\nПодробности — в карточке предложения'),
+  }));
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
@@ -179,6 +205,59 @@ export default function VitrineDiscountsPanel() {
           <button onClick={openNew} className="btn-action" style={{ padding: '9px 18px', fontWeight: 600 }}>+ Создать акцию</button>
         </div>
       </div>
+      <div style={{ marginBottom: 20, padding: 16, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>Дизайн блока акций (там же, где промо-блоки)</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Блок акций выводится вместе с промо-блоками в основной колонке витрины, в каждой карточке показывается описание до 3 строк. Ниже — 6 готовых видов дизайна с живым превью.</div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {cardMsg && <span style={{ fontSize: 12, color: cardMsg.includes('✓') ? '#16a34a' : '#dc2626', fontWeight: 600 }}>{cardMsg}</span>}
+            <button
+              type="button"
+              onClick={saveCardStyle}
+              disabled={cardSaving || selectedCardStyle === cardStyle}
+              className="btn-action"
+              style={{ padding: '9px 18px', fontWeight: 600, opacity: cardSaving || selectedCardStyle === cardStyle ? 0.5 : 1, cursor: cardSaving || selectedCardStyle === cardStyle ? 'default' : 'pointer' }}
+            >
+              {cardSaving ? 'Сохранение...' : (selectedCardStyle === cardStyle ? 'Дизайн уже применён' : 'Применить выбранный дизайн')}
+            </button>
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))', gap: 16 }}>
+          {CAMPAIGN_CARD_STYLES.map((st) => {
+            const isSelected = selectedCardStyle === st.key;
+            return (
+              <div key={st.key} style={{
+                borderRadius: 14, border: `2px solid ${isSelected ? '#007AFF' : 'var(--border-color)'}`,
+                background: isSelected ? 'rgba(0,122,255,0.04)' : 'var(--bg-secondary, #fafafa)', padding: 12,
+                boxShadow: isSelected ? '0 4px 16px rgba(0,122,255,0.15)' : 'none',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>{st.title}</div>
+                  {cardStyle === st.key && <span style={{ fontSize: 10, fontWeight: 700, background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: 8, whiteSpace: 'nowrap' }}>СЕЙЧАС НА ВИТРИНЕ</span>}
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.35 }}>{st.desc}</div>
+                <div style={{ borderRadius: 12, background: '#f5f6f8', border: '1px solid #e5e7eb', padding: 10, overflow: 'hidden' }}>
+                  <VitrineCampaignsShowcase campaigns={cardPreviewList} cardStyle={st.key} preview onAction={() => {}} />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setSelectedCardStyle(st.key); setCardMsg(''); }}
+                  style={{
+                    marginTop: 12, width: '100%', padding: '8px 12px', borderRadius: 9, cursor: 'pointer', fontSize: 13, fontWeight: 600,
+                    border: isSelected ? 'none' : '1px solid var(--border-color)',
+                    background: isSelected ? '#007AFF' : 'var(--bg-card)', color: isSelected ? '#fff' : 'var(--text-primary)',
+                  }}
+                >
+                  {isSelected ? '✓ Выбран' : 'Выбрать этот дизайн'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div style={{ marginBottom: 20, padding: 16, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
           <div>

@@ -7,12 +7,14 @@ const router = Router();
 
 router.get('/settings', async (_req, res) => {
   try {
-    const rows = await prisma.$queryRawUnsafe(`SELECT slider_style FROM vitrine_promo_settings WHERE id = 'default'`) as any[];
+    const rows = await prisma.$queryRawUnsafe(`SELECT slider_style, card_style FROM vitrine_promo_settings WHERE id = 'default'`) as any[];
     const allowed = ['gloss', 'neumorph', 'coverflow', 'glass', 'luxury', 'stack'];
+    const cardAllowed = ['aurora', 'neumorph', 'glass', 'ticket', 'editorial', 'neon'];
     const st = rows?.[0]?.slider_style || 'gloss';
-    res.json({ sliderStyle: allowed.includes(st) ? st : 'gloss' });
+    const cs = rows?.[0]?.card_style || 'aurora';
+    res.json({ sliderStyle: allowed.includes(st) ? st : 'gloss', cardStyle: cardAllowed.includes(cs) ? cs : 'aurora' });
   } catch {
-    res.json({ sliderStyle: 'gloss' });
+    res.json({ sliderStyle: 'gloss', cardStyle: 'aurora' });
   }
 });
 

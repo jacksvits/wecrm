@@ -1,4 +1,5 @@
 import VitrinePromoSlider from './VitrinePromoSlider';
+import VitrineCampaignsShowcase, { normalizeCampaignCardStyle } from './VitrineCampaignsShowcase';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/client';
@@ -37,6 +38,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   // Мобильный слайдер акций: определение ширины экрана, индекс активного слайда и плавная прокрутка
   const [isMobilePromo, setIsMobilePromo] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const [sliderStyle, setSliderStyle] = useState<string>('gloss');
+  const [campaignCardStyle, setCampaignCardStyle] = useState<string>('aurora');
   const [promoIdx, setPromoIdx] = useState(0);
   const promoTrackRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -832,7 +834,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
   };
   useEffect(() => {
     api.vitrinePromo.campaigns().then(list => setCampaigns(Array.isArray(list) ? list : [])).catch(() => {});
-    api.vitrinePromo.settings().then(s => setSliderStyle(s?.sliderStyle || 'gloss')).catch(() => {});
+    api.vitrinePromo.settings().then(s => { setSliderStyle(s?.sliderStyle || 'gloss'); setCampaignCardStyle(s?.cardStyle || 'aurora'); }).catch(() => {});
   }, []);
   useEffect(() => { if (user?.email) setBuyerEmail(prev => prev || user.email); }, [user?.email]);
   useEffect(() => {
@@ -1153,28 +1155,10 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
           </button>
         </div>
       )}
-      {campaigns.length > 0 && (
-        isMobilePromo ? (
-          <div style={{ margin: '0 0 10px', flexShrink: 0 }}>
-            <VitrinePromoSlider campaigns={campaigns} style={sliderStyle as any} onAction={promoAction} />
-          </div>
-        ) : (
-          <div style={{ marginBottom: 14, flexShrink: 0 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 8 }}>Акции и скидки</div>
-            <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
-              {campaigns.map(c => (
-                <div key={c.id} onClick={() => promoAction(c)} style={{ minWidth: 230, maxWidth: 290, flex: '0 0 auto', borderRadius: 12, border: '1px solid rgba(239,68,68,0.25)', background: 'linear-gradient(135deg, rgba(239,68,68,0.14), rgba(249,115,22,0.10))', padding: '12px 14px', cursor: 'pointer', boxShadow: '0 2px 10px rgba(239,68,68,0.08)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <span style={{ background: '#ef4444', color: '#fff', borderRadius: 6, padding: '2px 7px', fontSize: 12, fontWeight: 700 }}>{c.valueType === 'percent' ? `−${c.value}%` : `−${c.value} ₽`}</span>
-                    {c.cashbackPercent > 0 && <span style={{ color: '#16a34a', fontSize: 11, fontWeight: 700 }}>+{c.cashbackPercent}% баллами</span>}
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>🔥 {c.title}</div>
-                  {c.endAt && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>до {new Date(c.endAt).toLocaleDateString('ru-RU')}</div>}
-                </div>
-              ))}
-            </div>
-          </div>
-        )
+      {campaigns.length > 0 && isMobilePromo && (
+        <div style={{ margin: '0 0 10px', flexShrink: 0 }}>
+          <VitrinePromoSlider campaigns={campaigns} style={sliderStyle as any} onAction={promoAction} />
+        </div>
       )}
       <div ref={layoutRef} className="vitrine-layout" style={{ display: 'flex', gap: 16, flex: 1, minHeight: 0 }}>
         <div className={'vitrine-cat-wrap' + (catPanelOpen ? '' : ' collapsed') + (embedded ? ' embedded' : '')}>
@@ -1214,7 +1198,7 @@ export function Vitrine({ search = '', embedded = false, taskContactId }: { sear
           </button>
         )}
                 {!activeCategoryId && !effectiveSearch.trim() ? (
-          <PromoMosaic onOpenCategory={(id) => setActiveCategoryId(id)} />
+          <PromoMosaic onOpenCategory={(id) => setActiveCategoryId(id)} campaigns={campaigns} campaignCardStyle={campaignCardStyle} onCampaignAction={promoAction} />
         ) : (
         <div className={viewMode === 'cards' ? 'vitrine-grid' : 'vitrine-list'}>
           <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -2414,7 +2398,7 @@ function PromoBlockCard({ block: b, spanStyle, onOpen }: { block: PromoBlock; sp
 }
 
 /* ---------- Промо-мозаика раздела «Каталог» ---------- */
-function PromoMosaic({ onOpenCategory }: { onOpenCategory: (id: string) => void }) {
+function PromoMosaic({ onOpenCategory, campaigns = [], campaignCardStyle = 'aurora', onCampaignAction }: { onOpenCategory: (id: string) => void; campaigns?: any[]; campaignCardStyle?: string; onCampaignAction?: (c: any) => void }) {
   const [blocks, setBlocks] = useState<PromoBlock[]>([]);
 
   useEffect(() => {
@@ -2429,6 +2413,11 @@ function PromoMosaic({ onOpenCategory }: { onOpenCategory: (id: string) => void 
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+      {!!campaigns.length && (
+        <div style={{ marginBottom: 18, paddingRight: 2 }}>
+          <VitrineCampaignsShowcase campaigns={campaigns} cardStyle={normalizeCampaignCardStyle(campaignCardStyle)} onAction={onCampaignAction} />
+        </div>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gridAutoRows: '170px', gap: 16, padding: '2px' }}>
         {blocks.map(b => (
           <PromoBlockCard key={b.id} block={b} spanStyle={span(b.format)} onOpen={() => open(b)} />

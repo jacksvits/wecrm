@@ -30,8 +30,8 @@ export const api = {
     remove: (id: string) => fetchApi(`/api/discounts/${id}`, { method: 'DELETE' }),
     products: (q = '', ids: string[] = []) => fetchApi(`/api/discounts/products?q=${encodeURIComponent(q)}${ids.length ? `&ids=${encodeURIComponent(ids.join(','))}` : ''}`),
     categories: () => fetchApi('/api/discounts/categories'),
-    getSliderSettings: (): Promise<{ sliderStyle: string }> => fetchApi('/api/discounts/slider-settings'),
-    saveSliderSettings: (sliderStyle: string): Promise<{ sliderStyle: string }> => fetchApi('/api/discounts/slider-settings', { method: 'PUT', body: JSON.stringify({ sliderStyle }) }),
+    getSliderSettings: (): Promise<{ sliderStyle: string; cardStyle?: string }> => fetchApi('/api/discounts/slider-settings'),
+    saveSliderSettings: (settings: string | { sliderStyle?: string; cardStyle?: string }): Promise<{ sliderStyle: string; cardStyle?: string }> => fetchApi('/api/discounts/slider-settings', { method: 'PUT', body: JSON.stringify(typeof settings === 'string' ? { sliderStyle: settings } : settings) }),
   },
   wallet: {
     get: (contactId: string) => fetchApi(`/api/wallet/${contactId}`),
@@ -39,7 +39,7 @@ export const api = {
   },
   vitrinePromo: {
     campaigns: (): Promise<any[]> => fetch(`${API_URL}/api/vitrine-promo/campaigns`).then(r => r.ok ? r.json() : []),
-    settings: (): Promise<{ sliderStyle: string }> => fetch(`${API_URL}/api/vitrine-promo/settings`).then(r => r.ok ? r.json() : { sliderStyle: 'gloss' }).catch(() => ({ sliderStyle: 'gloss' })),
+    settings: (): Promise<{ sliderStyle: string; cardStyle?: string }> => fetch(`${API_URL}/api/vitrine-promo/settings`).then(r => r.ok ? r.json() : { sliderStyle: 'gloss' }).catch(() => ({ sliderStyle: 'gloss' })),
     cartCalc: (data: any): Promise<any> => fetch(`${API_URL}/api/vitrine-promo/cart-calc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(r => r.json()),
     checkout: (data: any): Promise<any> => fetch(`${API_URL}/api/vitrine-promo/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Ошибка оформления заказа'); return j; }),
   },
