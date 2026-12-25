@@ -137,7 +137,7 @@ export default function VitrinePromoSlider({ campaigns, style: rawStyle, onActio
                 </div>
                 <div style={{ fontSize: previewMode ? 15 : 17, fontWeight: 800, marginTop: 7 }}>{c.title}</div>
                 <div style={{ position: 'absolute', bottom: 9, left: 16, right: 16, fontSize: previewMode ? 10.5 : 11.5, color: 'rgba(255,255,255,0.95)', borderTop: '1px solid rgba(255,255,255,0.22)', paddingTop: 6, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxHeight: '3.7em' }}>
-                  <b style={{ color: '#fde047' }}>{c.promoCode ? `${c.promoCode} · ` : ''}</b>{stripHtml(c.description) || promoDesc(c)}
+                  {promoDesc(c)}
                 </div>
               </div>
             );
