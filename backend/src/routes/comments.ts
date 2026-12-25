@@ -425,38 +425,38 @@ router.post('/:taskId/comments', authMiddleware, async (req: AuthRequest, res) =
           const authorName = req.user!.name || 'Сотрудник';
           let vkMessageText = `${authorName}:\n${content}`;
 
-          // Добавляем ссылки на вложения, если есть
+          // Вложения комментария. VK не разворачивает внешние ссылки в превью,
+          // поэтому грузим файлы нативными photo/doc через VK API (как в MAX).
+          // Ссылки остаются только для файлов, которые не удалось загрузить.
           const fileAttachments = await prisma.fileAttachment.findMany({
             where: { entityType: 'comment', entityId: comment.id },
           });
 
-          if (fileAttachments.length > 0) {
+          const { uploadVkAttachments, sendVkMessage } = await import('../lib/vk-upload.js');
+          const { attachment, failed } = await uploadVkAttachments(
+            fileAttachments,
+            vkSettings.accessToken,
+            Number(task.vkPeerId),
+          );
+
+          if (failed.length > 0) {
             vkMessageText += '\n\n📎 Вложения:';
-            for (const file of fileAttachments) {
+            for (const file of failed) {
               const fileUrl = `https://welans.cc${file.path}`;
               vkMessageText += `\n${file.originalName}: ${fileUrl}`;
             }
           }
 
-          const randomId = Date.now() + Math.floor(Math.random() * 1000);
-          const vkUrl = `https://api.vk.com/method/messages.send?peer_id=${task.vkPeerId}&message=${encodeURIComponent(vkMessageText)}&random_id=${randomId}&access_token=${vkSettings.accessToken}&v=5.199`;
+          console.log('[VK Community Comment Send] Sending reply to peer', task.vkPeerId, 'text:', vkMessageText.substring(0, 100), 'attachment:', attachment || 'none');
 
-          console.log('[VK Community Comment Send] Sending reply to peer', task.vkPeerId, 'text:', vkMessageText.substring(0, 100));
+          const vkMsgId = await sendVkMessage(Number(task.vkPeerId), vkMessageText, vkSettings.accessToken, attachment);
 
-          const vkResponse = await fetch(vkUrl, { method: 'POST' });
-          const vkData: any = await vkResponse.json();
-
-          if (vkData.error) {
-            console.error('[VK Community Comment Send] VK API error:', vkData.error.error_msg, '(code', vkData.error.error_code, ')');
-          } else {
-            console.log('[VK Community Comment Send] Sent successfully, msg_id:', vkData.response);
+          if (vkMsgId !== null) {
+            console.log('[VK Community Comment Send] Sent successfully, msg_id:', vkMsgId);
             // Запоминаем id сообщения ВК: воркер импортирует исходящие (out = 1),
             // без пометки ответ продублировался бы в обсуждении
             try {
-              const vkMsgId = Array.isArray(vkData.response) ? vkData.response[0] : vkData.response;
-              if (typeof vkMsgId === 'number') {
-                await prisma.comment.update({ where: { id: comment.id }, data: { vkMessageId: vkMsgId } });
-              }
+              await prisma.comment.update({ where: { id: comment.id }, data: { vkMessageId: vkMsgId } });
             } catch (e: any) {
               console.error('[VK Community Comment Send] Failed to store vkMessageId:', e?.message || e);
             }
