@@ -70,15 +70,18 @@ jobs:
                   ctx.add_init_script(f"localStorage.setItem('token', '{tag}');")
                   page = ctx.new_page()
                   page.goto('https://welans.cc/chat', wait_until='domcontentloaded', timeout=60000)
-                  page.wait_for_timeout(3500)
-                  # open room ВыЖИТЬ if visible
-                  loc = page.get_by_text('ВыЖИТЬ', exact=True).first
-                  if loc.count() > 0:
-                      try:
-                          loc.click(timeout=5000)
-                      except Exception as e:
-                          print('room click warn:', e)
-                  page.wait_for_selector('button[title="Эмодзи и стикеры"]', timeout=20000)
+                  page.wait_for_timeout(4500)
+                  rows = page.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]')
+                  cnt = rows.count()
+                  print('chat list rows found:', cnt, 'url:', page.url)
+                  if cnt > 0:
+                      rows.first.click()
+                  try:
+                      page.wait_for_selector('button[title="Эмодзи и стикеры"]', timeout=15000)
+                  except Exception as e:
+                      page.screenshot(path=f'debug-{page.viewport_size["width"]}.png')
+                      print('BODY TEXT:', page.locator('body').inner_text()[:800])
+                      raise
                   page.click('button[title="Эмодзи и стикеры"]')
                   page.get_by_role('button', name='Стикеры', exact=True).first.click()
                   page.wait_for_timeout(1500)
