@@ -39,8 +39,8 @@ jobs:
 
           # Права 644 обязательны: после сброса привилегий coturn не читает 600
           chmod 644 /home/crm/coturn/turnserver.conf
-          cp -L /etc/letsencrypt/live/www.welans.ru/fullchain.pem /home/crm/coturn/tls/cert.pem
-          cp -L /etc/letsencrypt/live/www.welans.ru/privkey.pem /home/crm/coturn/tls/key.pem
+          s cp -L /etc/letsencrypt/live/www.welans.ru/fullchain.pem /home/crm/coturn/tls/cert.pem
+          s cp -L /etc/letsencrypt/live/www.welans.ru/privkey.pem /home/crm/coturn/tls/key.pem
           chmod 644 /home/crm/coturn/tls/cert.pem /home/crm/coturn/tls/key.pem
 
           # Хук автообновления сертификатов coturn при продлении Let's Encrypt
@@ -66,6 +66,8 @@ jobs:
 
           # Проверяем, что HAProxy работает с правилом маршрутизации TURN TLS (SNI www.welans.ru без HTTP ALPN)
           docker exec wecrm-haproxy-1 sh -c 'grep -c is_turn_tls /usr/local/etc/haproxy/haproxy.cfg'
-          curl -skI --max-time 8 https://www.welans.ru/ | head -2
+          curl -skI --max-time 8 https://www.welans.ru/ > /tmp/coturn_web_check.txt || true
+          head -2 /tmp/coturn_web_check.txt
+          cd /home/crm/wecrm && git pull --ff-only origin master && git status --short
           echo "=== COTURN UP ==="
           REMOTE
