@@ -61,7 +61,7 @@ jobs:
 
         docker cp /tmp/ind_api_job.cjs "$BE:/tmp/ind_api_job.cjs"
 
-        docker exec -w /app -e NODE_PATH=/app/node_modules -e BE_PORT=$BP "$BE" node /tmp/ind_api_job.cjs api
+        docker exec -w /app -e NODE_PATH=/app/node_modules "$BE" node /tmp/ind_api_job.cjs api
 
         docker cp "$BE:/tmp/ind_state.json" /tmp/ind_state_job.json
 
@@ -82,7 +82,7 @@ jobs:
         '
     - name: Cleanup test data on server
       if: always()
-      run: "set +e\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"$SSH_USER@$SSH_HOST\" 'bash -s' <<'REMOTE'\ncd /home/crm/wecrm\nactive=$(cat .active-pair)\nif [ \"$active\" = green ]; then BE=wecrm-green-backend-1; BP=4002; else BE=wecrm-backend-1; BP=4000; fi\ndocker cp /tmp/ind_api_job.cjs \"$BE:/tmp/ind_api_job.cjs\"\nif [ -f /tmp/ind_state_job.json ]; then\n  docker cp /tmp/ind_state_job.json \"$BE:/tmp/ind_state.json\"\n  docker exec -w /app -e NODE_PATH=/app/node_modules -e BE_PORT=$BP \"$BE\" node /tmp/ind_api_job.cjs cleanup\nfi\ndocker exec \"$BE\" rm -f /tmp/ind_api_job.cjs /tmp/ind_state.json\nrm -f /tmp/ind_api_job.cjs /tmp/ind_state_job.json\necho 'CLEANUP STEP FINISHED'\nREMOTE\n"
+      run: "set +e\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"$SSH_USER@$SSH_HOST\" 'bash -s' <<'REMOTE'\ncd /home/crm/wecrm\nactive=$(cat .active-pair)\nif [ \"$active\" = green ]; then BE=wecrm-green-backend-1; BP=4002; else BE=wecrm-backend-1; BP=4000; fi\ndocker cp /tmp/ind_api_job.cjs \"$BE:/tmp/ind_api_job.cjs\"\nif [ -f /tmp/ind_state_job.json ]; then\n  docker cp /tmp/ind_state_job.json \"$BE:/tmp/ind_state.json\"\n  docker exec -w /app -e NODE_PATH=/app/node_modules \"$BE\" node /tmp/ind_api_job.cjs cleanup\nfi\ndocker exec \"$BE\" rm -f /tmp/ind_api_job.cjs /tmp/ind_state.json\nrm -f /tmp/ind_api_job.cjs /tmp/ind_state_job.json\necho 'CLEANUP STEP FINISHED'\nREMOTE\n"
     - name: Upload screenshots
       if: always()
       uses: actions/upload-artifact@v4
