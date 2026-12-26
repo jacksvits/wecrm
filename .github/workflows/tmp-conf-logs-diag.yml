@@ -12,23 +12,5 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Check coturn TLS logs
-      run: 'set -euo pipefail
-
-        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
-
-        SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
-
-        sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" ''bash -s'' <<''REMOTE''
-
-        docker logs coturn --tail 40 2>&1
-
-        openssl x509 -in /home/crm/coturn/tls/cert.pem -noout -text 2>/dev/null | grep -E "Public Key Algorithm|Signature Algorithm" | head -4
-
-        cat /home/crm/coturn/turnserver.conf | grep -v password
-
-        docker inspect coturn --format ''Cmd={{json .Config.Cmd}} Entry={{json .Config.Entrypoint}}''
-
-        REMOTE
-
-        '
+    - name: Restart coturn clean with TLS cert
+      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"${SSH_USER}@${SSH_HOST}\" 'bash -s' <<'REMOTE'\nset -e\ndocker run -d --name coturn_clean --net=host coturn/coturn:latest turnserver -c /etc/coturn/turnserver.conf >/dev/null 2>&1 || true\ndocker rm -f coturn_clean >/dev/null 2>&1 || true\n# \u041F\u0435\u0440\u0435\u0441\u043E\u0437\u0434\u0430\u0451\u043C \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 coturn \u0431\u0435\u0437 \u0431\u0438\u0442\u044B\u0445 \u0430\u0440\u0433\u0443\u043C\u0435\u043D\u0442\u043E\u0432 \u2014 \u0442\u043E\u043B\u044C\u043A\u043E \u043A\u043E\u043D\u0444\u0438\u0433-\u0444\u0430\u0439\u043B \u0438 \u043C\u043E\u043D\u0442 \u0441\u0435\u0440\u0442\u0438\u0444\u0438\u043A\u0430\u0442\u043E\u0432\ndocker rm -f coturn\ndocker run -d --name coturn --restart unless-stopped --net=host \\\n  -v /home/crm/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro \\\n  -v /home/crm/coturn/tls:/etc/coturn/tls:ro \\\n  coturn/coturn:latest\nsleep 6\ndocker logs coturn 2>&1 | grep -iE \"tls|cert|error|fail|listen|warning|external|turn server\" | head -30\nss -tln | grep -E '3478|5349' | head -8\nREMOTE\n"
