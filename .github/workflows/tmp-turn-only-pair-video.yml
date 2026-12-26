@@ -5,7 +5,6 @@ permissions:
   contents: read
 jobs:
   pair:
-    needs: setup
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
