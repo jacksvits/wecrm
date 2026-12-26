@@ -1,0 +1,18 @@
+name: tmp-upnp-check
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+env:
+  SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+  SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+  SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Server UPnP and router probe
+      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"${SSH_USER}@${SSH_HOST}\" 'bash -s' <<'REMOTE'\nset +e\necho \"=== SSDP UPnP discovery ===\"\npython3 - <<'PY'\nimport socket\nmsg = ('M-SEARCH * HTTP/1.1\\r\\nHOST: 239.255.255.250:1900\\r\\nMAN: \"ssdp:discover\"\\r\\nMX: 2\\r\\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\\r\\n\\r\\n').encode()\ns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)\ns.settimeout(4)\ns.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 4)\ns.sendto(msg, ('239.255.255.250', 1900))\nseen = set()\ntry:\n    while True:\n        data, addr = s.recvfrom(4096)\n        if addr[0] in seen: continue\n        seen.add(addr[0])\n        print('SSDP from', addr, data.decode('utf-8', 'replace')[:600])\nexcept Exception as e:\n    print('SSDP end:', e)\nPY\necho \"=== router http headers ===\"\ncurl -sI --max-time 4 http://192.168.8.1 | head -10\ncurl -s --max-time 4 http://192.168.8.1 | head -c 400; echo\nREMOTE\n"
+    - name: Runner VPS TCP ports check
+      run: "set -euo pipefail\npython3 - <<'PY'\nimport socket\nfor port in [22, 80, 443, 7000, 7443, 45391, 3478, 5349]:\n    s = socket.socket(); s.settimeout(4)\n    try:\n        s.connect(('217.177.73.225', port))\n        print('VPS TCP OPEN', port)\n    except Exception as e:\n        print('VPS TCP CLOSED', port, type(e).__name__)\n    s.close()\nPY\n"
