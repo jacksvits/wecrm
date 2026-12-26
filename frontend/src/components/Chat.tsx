@@ -90,6 +90,8 @@ export function Chat() {
   const [inviteLinkUrl, setInviteLinkUrl] = useState('');
   const [inviteLinkCopied, setInviteLinkCopied] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [groupTitleDraft, setGroupTitleDraft] = useState('');
+  const [groupTitleSaving, setGroupTitleSaving] = useState(false);
   const [chatFilesTab, setChatFilesTab] = useState<'users' | 'files'>('users');
   // Личный чат «Telegram Web» (только сотрудникам): веб-версия через прокси tg.welans.cc
   const [tgChatOpen, setTgChatOpen] = useState(false);
@@ -158,6 +160,7 @@ export function Chat() {
     setChatFiles(null); // файлы подгрузятся при первом переходе на вкладку «Файлы»
     setInviteLinkUrl('');
     setInviteLinkCopied(false);
+    setGroupTitleDraft(selected.title || '');
     if (selected.type === 'group' && selected.createdById === user?.id) {
       api.chat.inviteLink(selected.id)
         .then(r => setInviteLinkUrl(window.location.origin + r.path))
@@ -895,7 +898,35 @@ export function Chat() {
                   )}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chatDisplayName(selected, user?.id, canSeeAllSupport)}</div>
+                  {selected.createdById === user?.id ? (
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <input value={groupTitleDraft} maxLength={60} placeholder='Название группы'
+                        onChange={e => setGroupTitleDraft(e.target.value)}
+                        onKeyDown={async e => {
+                          if (e.key !== 'Enter' || !groupTitleDraft.trim() || groupTitleSaving) return;
+                          setGroupTitleSaving(true);
+                          try { await api.chat.updateChat(selected.id, { title: groupTitleDraft.trim() }); await loadChats(); }
+                          catch { window.alert('Не удалось изменить название группы'); }
+                          finally { setGroupTitleSaving(false); }
+                        }}
+                        style={{ flex: 1, minWidth: 0, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-hover)', color: 'var(--text-primary)', fontSize: 14, fontWeight: 700, outline: 'none' }} />
+                      <button type='button'
+                        disabled={groupTitleSaving || !groupTitleDraft.trim() || groupTitleDraft.trim() === (selected.title || '')}
+                        onClick={async () => {
+                          const next = groupTitleDraft.trim();
+                          if (!next || next === (selected.title || '')) return;
+                          setGroupTitleSaving(true);
+                          try { await api.chat.updateChat(selected.id, { title: next }); await loadChats(); }
+                          catch { window.alert('Не удалось изменить название группы'); }
+                          finally { setGroupTitleSaving(false); }
+                        }}
+                        style={{ background: 'var(--accent-color)', border: 'none', color: '#fff', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, padding: '7px 12px', borderRadius: 8, flexShrink: 0, cursor: 'pointer', opacity: (groupTitleSaving || !groupTitleDraft.trim() || groupTitleDraft.trim() === (selected.title || '')) ? 0.5 : 1 }}>
+                        OK
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chatDisplayName(selected, user?.id, canSeeAllSupport)}</div>
+                  )}
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                     {pluralParticipants(selected.members.length)}{selected.createdById === user?.id ? ' · вы создатель' : ''}
                   </div>

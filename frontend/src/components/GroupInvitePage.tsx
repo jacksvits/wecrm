@@ -1,5 +1,5 @@
 // Публичная страница входа в групповой чат по ссылке-приглашению (/join/<code>).
-// До входа в группу человек указывает своё имя — регистрация в CRM не нужна.
+// Вход либо по имени без регистрации в CRM, либо через «ВК» (если плагин ВК авторизации активен у тенанта).
 // После входа рендерит полноценный ChatRoom в standalone-режиме (без CRM-меню и Layout).
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -15,6 +15,7 @@ interface InviteInfo {
 }
 
 const GREEN = '#2e7d6b';
+const VK_BLUE = '#0077ff';
 
 export function GroupInvitePage() {
   const location = useLocation();
@@ -27,6 +28,9 @@ export function GroupInvitePage() {
   const [error, setError] = useState('');
   const [chat, setChat] = useState<ChatSummary | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [vkAvailable, setVkAvailable] = useState(false);
+  const [vkBusy, setVkBusy] = useState(false);
+  const [exiting, setExiting] = useState(false);
 
   const loadMyGroupChat = useCallback(async (token: string, groupId: string): Promise<ChatSummary | null> => {
     const r = await fetch('/api/chat/chats', { headers: { 'X-Auth-Token': token } });
@@ -36,16 +40,72 @@ export function GroupInvitePage() {
     return list.find((c: ChatSummary) => c.id === groupId) || null;
   }, []);
 
-  // Загрузка карточки группы + авто-вход, если этот браузер уже состоит в группе
+  // Загрузка карточки группы + обработка возврата из VK OAuth + авто-вход действующего участника
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        // 1. Если пришли обратно от VK OAuth — достаём токен из #vk_token или меняем ?vk_state через /api/vk/exchange
+        const hash = window.location.hash || '';
+        const qs = new URLSearchParams(window.location.search);
+        const vkState = qs.get('vk_state');
+        const vkErr = qs.get('vk_error');
+        let vkToken: string | null = hash.startsWith('#vk_token=') ? hash.slice('#vk_token='.length) : null;
+        if (vkToken || vkState || vkErr) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        if (!vkToken && vkState) {
+          try {
+            const er = await fetch('/api/vk/exchange', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ state: vkState }),
+            });
+            const ed = await er.json();
+            if (er.ok && ed.token) vkToken = ed.token;
+            else if (!cancelled) setError('Сессия входа через ВК устарела — попробуйте ещё раз');
+          } catch {
+            if (!cancelled) setError('Ошибка завершения входа через ВК — попробуйте ещё раз');
+          }
+        }
+
+        // 2. Карточка группы
         const r = await fetch(`/api/public/chat-invite/${encodeURIComponent(code)}`);
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'Приглашение недействительно');
         if (cancelled) return;
         setInfo(d);
+
+        // 3. Кнопка «Войти через ВК» — только если плагин ВК авторизации активен у тенанта
+        fetch('/api/vk/config')
+          .then(rr => (rr.ok ? rr.json() : null))
+          .then(v => { if (!cancelled && v && v.appId && v.active === true) setVkAvailable(true); })
+          .catch(() => {});
+
+        // 4. Возврат из ВК: вступаем в эту группу под VK-профилем и сразу открываем чат
+        if (vkToken && !cancelled) {
+          try {
+            const jr = await fetch(`/api/public/chat-invite/${encodeURIComponent(code)}/join`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Auth-Token': vkToken },
+              body: JSON.stringify({ name: '' }),
+            });
+            const jd = await jr.json();
+            if (!jr.ok) throw new Error(jd.error || 'Не удалось вступить в группу');
+            const useToken = jd.token || vkToken;
+            localStorage.setItem('token', useToken);
+            try { await refreshUser(); } catch { /* профиль подгрузится при рендере */ }
+            const ch = await loadMyGroupChat(useToken, d.chatId);
+            if (ch && !cancelled) setChat(ch);
+            else if (!cancelled) setError('Не удалось открыть групповой чат — попробуйте войти по имени');
+          } catch (e: any) {
+            if (!cancelled) setError(e.message || 'Не удалось войти в группу через ВК');
+          }
+          return;
+        }
+        if (vkErr && !cancelled) setError('Не удалось войти через ВК — попробуйте ещё раз или укажите имя ниже');
+
+        // 5. Обычный авто-вход: если этот браузер уже состоит в группе
         const tok = localStorage.getItem('token');
         if (tok) {
           const existing = await loadMyGroupChat(tok, d.chatId);
@@ -82,7 +142,6 @@ export function GroupInvitePage() {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Не удалось войти в группу');
       if (d.existingAccount) {
-        // Сотрудник CRM вступил под своим аккаунтом — ведём в обычный раздел чатов
         window.location.href = '/chat';
         return;
       }
@@ -98,9 +157,39 @@ export function GroupInvitePage() {
     }
   };
 
-  const handleExitGuest = () => {
-    localStorage.removeItem('token');
-    window.location.href = `/join/${encodeURIComponent(code)}`;
+  const handleVkLogin = async () => {
+    setVkBusy(true);
+    setError('');
+    try {
+      const r = await fetch(`/api/vk/login-url?host=${encodeURIComponent(window.location.origin)}&invite=${encodeURIComponent(code)}`);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.url) {
+        setError(d.error || 'Вход через ВК сейчас недоступен');
+        setVkBusy(false);
+        return;
+      }
+      window.location.href = d.url;
+    } catch (e: any) {
+      setError(e.message || 'Ошибка VK авторизации');
+      setVkBusy(false);
+    }
+  };
+
+  // «Выйти» для гостя: выходит из состава участников группы на сервере и очищает гостевую сессию
+  const handleExitGuest = async () => {
+    setExiting(true);
+    try {
+      const tok = localStorage.getItem('token');
+      if (tok && chat) {
+        await fetch(`/api/chat/chats/${chat.id}/leave`, {
+          method: 'POST',
+          headers: { 'X-Auth-Token': tok },
+        });
+      }
+    } catch { /* даже при ошибке сети сбрасываем локальную сессию */ } finally {
+      localStorage.removeItem('token');
+      window.location.href = `/join/${encodeURIComponent(code)}`;
+    }
   };
 
   const isExternal = !!user?.isExternalGuest || (user?.email || '').endsWith('@group-invite.local');
@@ -132,12 +221,13 @@ export function GroupInvitePage() {
             </div>
           </div>
           {isExternal ? (
-            <button onClick={handleExitGuest} title='Выйти из гостевой сессии'
+            <button onClick={handleExitGuest} disabled={exiting} title='Покинуть группу и выйти'
               style={{
                 background: 'none', border: '1px solid var(--border-color)', borderRadius: 10, padding: '7px 11px',
                 fontSize: 12, color: 'var(--text-muted)', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
+                opacity: exiting ? 0.6 : 1,
               }}>
-              Выйти
+              {exiting ? 'Выход…' : 'Выйти'}
             </button>
           ) : (
             <button onClick={() => { window.location.href = '/chat'; }}
@@ -156,7 +246,7 @@ export function GroupInvitePage() {
     );
   }
 
-  // Экран вступления: имя обязательно перед попаданием в группу
+  // Экран вступления: имя обязательно перед попаданием в группу (или вход через ВК)
   return (
     <div style={{
       minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -194,7 +284,7 @@ export function GroupInvitePage() {
             <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 6, wordBreak: 'break-word' }}>{info.title}</div>
             <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 24 }}>{memberCountLabel}</div>
 
-            <div style={{ textAlign: 'left', marginBottom: 16 }}>
+            <div style={{ textAlign: 'left', marginBottom: 14 }}>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>
                 Ваше имя <span style={{ color: '#d33' }}>*</span>
               </label>
@@ -221,6 +311,30 @@ export function GroupInvitePage() {
               }}>
               {busy ? 'Вход…' : 'Войти в групповой чат'}
             </button>
+
+            {vkAvailable && (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '18px 0 14px', color: 'var(--text-muted)', fontSize: 12 }}>
+                  <div style={{ flex: 1, height: 1, background: 'var(--border-color)' }} />
+                  <span>или</span>
+                  <div style={{ flex: 1, height: 1, background: 'var(--border-color)' }} />
+                </div>
+                <button onClick={handleVkLogin} disabled={vkBusy}
+                  style={{
+                    width: '100%', padding: '12px 16px', borderRadius: 12, border: 'none',
+                    background: VK_BLUE, color: '#fff', fontSize: 15, fontWeight: 700, fontFamily: 'inherit',
+                    cursor: vkBusy ? 'default' : 'pointer', opacity: vkBusy ? 0.65 : 1,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+                  }}>
+                  <span style={{
+                    width: 26, height: 26, borderRadius: 8, background: 'rgba(255,255,255,0.2)',
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800,
+                  }}>VK</span>
+                  {vkBusy ? 'Переход во ВК…' : 'Войти через ВК'}
+                </button>
+              </>
+            )}
+
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 14, lineHeight: 1.45 }}>
               Регистрация в CRM не требуется. Ваше имя увидят участники группы.
             </div>

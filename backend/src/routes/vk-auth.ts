@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../lib/jwt.js';
+import { verifyInviteCode } from '../lib/group-invite.js';
 import { prisma } from '../lib/prisma.js';
 import fs from 'fs';
 import path from 'path';
@@ -34,7 +35,7 @@ async function getAuthConfig() {
 // Сессии персистентны: restart бэкенда (деплой, crash) больше не убивает
 // начатые входы — verifier подгружается из файла.
 const VK_SESSIONS_FILE = '/app/data/vk_id_sessions.json';
-interface VkIdSession { verifier: string; expires: number; returnHost?: string }
+interface VkIdSession { verifier: string; expires: number; returnHost?: string; inviteCode?: string }
 function loadVkIdSessions(): Map<string, VkIdSession> {
   try {
     const raw = fs.readFileSync(VK_SESSIONS_FILE, 'utf-8');
@@ -47,8 +48,8 @@ function saveVkIdSessions() {
 const vkIdSessions = loadVkIdSessions();
 const VK_ID_SESSION_TTL = 10 * 60 * 1000; // 10 минут
 
-function setVkIdSession(state: string, verifier: string, expires: number, returnHost = '') {
-  vkIdSessions.set(state, { verifier, expires, ...(returnHost ? { returnHost } : {}) });
+function setVkIdSession(state: string, verifier: string, expires: number, returnHost = '', inviteCode = '') {
+  vkIdSessions.set(state, { verifier, expires, ...(returnHost ? { returnHost } : {}), ...(inviteCode ? { inviteCode } : {}) });
   saveVkIdSessions();
 }
 function deleteVkIdSession(state: string) {
@@ -262,10 +263,21 @@ router.get('/login-url', rejectBlockedIp, rateLimit({ prefix: 'vk-login-url', wi
     if (rawHost) {
       try {
         const u = new URL(rawHost);
-        if (u.protocol === 'https:' && (u.hostname === 'welans.cc' || u.hostname.endsWith('.welans.cc'))) {
+        // Разрешены welans.cc/поддомены и точный текущий хост запроса (кастомный домен тенанта) — против open redirect
+        if (u.protocol === 'https:' && (u.hostname === 'welans.cc' || u.hostname.endsWith('.welans.cc') || u.hostname === req.hostname)) {
           returnHost = u.origin;
         }
       } catch { /* некорректный URL — вход без возврата на хост */ }
+    }
+    // Приглашение в групповой чат: после OAuth вернём посетителя на /join/<invite>, а не на главную CRM
+    let inviteCode = '';
+    const rawInvite = typeof req.query.invite === 'string' ? req.query.invite.trim() : '';
+    if (rawInvite) {
+      const invChatId = verifyInviteCode(rawInvite);
+      if (!invChatId) return res.status(400).json({ error: 'Некорректная ссылка приглашения' });
+      const invChat = await prisma.chat.findUnique({ where: { id: invChatId }, select: { type: true } });
+      if (!invChat || invChat.type !== 'group') return res.status(400).json({ error: 'Приглашение в групповой чат не найдено' });
+      inviteCode = rawInvite;
     }
     // Чистка просроченных сессий
     const now = Date.now();
@@ -275,7 +287,7 @@ router.get('/login-url', rejectBlockedIp, rateLimit({ prefix: 'vk-login-url', wi
     const state = randomUUID();
     const deviceId = randomUUID();
     const verifier = randomBytes(32).toString('base64url');
-    setVkIdSession(state, verifier, now + VK_ID_SESSION_TTL, returnHost);
+    setVkIdSession(state, verifier, now + VK_ID_SESSION_TTL, returnHost, inviteCode);
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const params = new URLSearchParams({
       client_id: cfg.appId,
@@ -368,15 +380,19 @@ router.get('/callback', rejectBlockedIp, rateLimit({ prefix: 'vk-callback', wind
     interface VkExecOutcome { redirect: string; token?: string; user?: unknown }
     // Возврат на хост, с которого начат вход (тенантский поддомен); без него — на текущий
     const origin = session.returnHost || '';
+    const invTarget = session.inviteCode ? `${origin}/join/${session.inviteCode}` : null;
     const execPromise = (async (): Promise<VkExecOutcome> => {
       const result = await completeVkIdAuth(code as string, device_id as string, stateKey, session.verifier);
       if (!result.ok) {
-        return { redirect: `${origin}/?vk_error=${result.errorKey}` };
+        return { redirect: invTarget ? `${invTarget}?vk_error=${result.errorKey}` : `${origin}/?vk_error=${result.errorKey}` };
       }
       await recordAuthEvent(req, { login: result.user.email, userId: result.user.id, authMethod: 'vk-id' });
       // Основной путь: state в query (?vk_state=) — токен фронтенд обменяет через
       // POST /api/vk/exchange. Fragment #vk_token оставлен как фолбэк: iOS Safari
       // после OAuth-редиректа может потерять fragment, query — никогда.
+      if (invTarget) {
+        return { redirect: `${invTarget}?vk_state=${stateKey}#vk_token=${result.token}`, token: result.token, user: result.user };
+      }
       return { redirect: `${origin}/?vk_state=${stateKey}#vk_token=${result.token}`, token: result.token, user: result.user };
     })();
     const redirectPromise = execPromise.then((o) => o.redirect);

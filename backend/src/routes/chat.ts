@@ -817,7 +817,10 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
     if (avatar !== undefined && chat.type === 'group' && chat.createdById !== req.user!.id) {
       return res.status(403).json({ error: 'Менять аватар группы может только её создатель' });
     }
-    if (chat.type === 'group' && title && canEdit) {
+    if (title && chat.type === 'group' && chat.createdById !== req.user!.id) {
+      return res.status(403).json({ error: 'Менять название группы может только её создатель' });
+    }
+    if (chat.type === 'group' && title && chat.createdById === req.user!.id) {
       await prisma.chat.update({ where: { id: chat.id }, data: { title: title.trim() } });
     }
     if (avatar !== undefined && (chat.type === 'group' || chat.type === 'global') && canAvatar) {
