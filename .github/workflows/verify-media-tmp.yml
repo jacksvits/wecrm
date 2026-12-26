@@ -69,6 +69,8 @@ jobs:
       - name: Browser test — guest sends sticker via picker UI
         run: |
           set -euo pipefail
+          pip install --quiet playwright
+          python -m playwright install --with-deps chromium
           SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
           sshpass -e scp -O "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST:/tmp/media_invite_path.txt" /tmp/media_invite_path.txt
           IPATH=$(cat /tmp/media_invite_path.txt)
