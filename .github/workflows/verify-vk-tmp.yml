@@ -16,7 +16,7 @@ jobs:
         run: |
           set -euo pipefail
           SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
-          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' > /tmp/vk_api_out.json <<'REMOTE'
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /home/crm/wecrm
           ACTIVE=$(cat .active-pair 2>/dev/null || echo blue)
@@ -33,7 +33,7 @@ jobs:
               await p.$disconnect(); process.exit(0);
             })().catch(e=>{console.error(e.message);process.exit(1)});
           ')
-          echo "$IDS" > /tmp/ids.json
+          echo "$IDS" > /tmp/ids.json >&2
           AT=$(python3 -c "import json;print(json.load(open('/tmp/ids.json'))['adminTok'])")
           BT=$(python3 -c "import json;print(json.load(open('/tmp/ids.json'))['bTok'])")
           BI=$(python3 -c "import json;print(json.load(open('/tmp/ids.json'))['bId'])")
@@ -42,7 +42,7 @@ jobs:
           G_JSON=$(curl -s -X POST -H "X-Auth-Token: $AT" -H 'Content-Type: application/json' -d "{\"type\":\"group\",\"title\":\"Тест VK и выхода (временная)\",\"memberIds\":[\"$BI\"]}" "$BASE/api/chat/chats")
           G_ID=$(code "$G_JSON" id)
           [ -n "$G_ID" ]
-          echo "G_ID=$G_ID"
+          echo "G_ID=$G_ID" >&2
 
           # Title permissions
           R=$(curl -s -o /tmp/r.json -w "%{http_code}" -X PATCH -H "X-Auth-Token: $BT" -H 'Content-Type: application/json' -d '{"title":"Чужое название"}' "$BASE/api/chat/chats/$G_ID"); echo "non-creator rename -> $R"; [ "$R" = "403" ]
@@ -50,44 +50,45 @@ jobs:
 
           # Invite link and guest join -> leave -> absent from members -> rejoin
           IPATH=$(curl -s -H "X-Auth-Token: $AT" "$BASE/api/chat/chats/$G_ID/invite-link" | python3 -c "import sys,json;print(json.load(sys.stdin)['path'])")
-          echo "$IPATH" > /tmp/ipath.txt
+          echo "$IPATH" > /tmp/ipath.txt >&2
           J1=$(curl -s -X POST -H 'Content-Type: application/json' -d '{"name":"Гость Уход"}' "https://welans.cc/api/public/chat-invite/${IPATH#/join/}/join")
           GT1=$(code "$J1" token); U1=$(code "$J1" userId)
           CH1=$(curl -s -H "X-Auth-Token: $AT" "$BASE/api/chat/chats")
           python3 -c "import sys,json; chats=json.loads(sys.argv[1]); g=[c for c in chats if c['id']==sys.argv[2]][0]; assert any(m['user']['id']==sys.argv[3] for m in g['members'])" "$CH1" "$G_ID" "$U1"
-          echo "Guest joined and IS in members list: OK"
+          echo "Guest joined and IS in members list: OK" >&2
           R=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "X-Auth-Token: $GT1" "$BASE/api/chat/chats/$G_ID/leave")
-          echo "Guest leave -> $R"; [ "$R" = "200" ]
+          echo "Guest leave -> $R"; [ "$R" = "200" ] >&2
           CH2=$(curl -s -H "X-Auth-Token: $AT" "$BASE/api/chat/chats")
           python3 -c "import sys,json; chats=json.loads(sys.argv[1]); g=[c for c in chats if c['id']==sys.argv[2]][0]; assert not any(m['user']['id']==sys.argv[3] for m in g['members'])" "$CH2" "$G_ID" "$U1"
-          echo "After leave guest ABSENT from members list: OK"
+          echo "After leave guest ABSENT from members list: OK" >&2
           GEMPTY=$(curl -s -H "X-Auth-Token: $GT1" "$BASE/api/chat/chats")
           python3 -c "import sys,json; assert len(json.loads(sys.argv[1]))==0" "$GEMPTY"
           J2=$(curl -s -X POST -H 'Content-Type: application/json' -d '{"name":"Гость Вернулся"}' "https://welans.cc/api/public/chat-invite/${IPATH#/join/}/join")
           GT2=$(code "$J2" token)
           CH3=$(curl -s -H "X-Auth-Token: $AT" "$BASE/api/chat/chats")
           python3 -c "import sys,json; chats=json.loads(sys.argv[1]); g=[c for c in chats if c['id']==sys.argv[2]][0]; names=[m['user']['name'] for m in g['members']]; assert 'Гость Вернулся' in names and 'Гость Уход' not in names" "$CH3" "$G_ID"
-          echo "Guest REJOIN via link OK, old name gone, new name present"
+          echo "Guest REJOIN via link OK, old name gone, new name present" >&2
 
           # VK config and login-url with invite
           VKC=$(curl -s "$BASE/api/vk/config")
-          echo "VK config: $VKC"
+          echo "VK config: $VKC" >&2
           VK_ACTIVE=$(echo "$VKC" | python3 -c "import sys,json; print(json.load(sys.stdin).get('active', False))")
           LOGIN_URL=""
           if [ "$VK_ACTIVE" = "True" ]; then
             LU=$(curl -s "$BASE/api/vk/login-url?host=https%3A%2F%2Fwelans.cc&invite=${IPATH#/join/}")
             LOGIN_URL=$(echo "$LU" | python3 -c "import sys,json;print(json.load(sys.stdin).get('url',''))")
-            echo "VK login-url starts with id.vk.ru: $(echo "$LOGIN_URL" | cut -c1-45)"
+            echo "VK login-url starts with id.vk.ru: $(echo "$LOGIN_URL" | cut -c1-45)" >&2
             if [ -n "$LOGIN_URL" ]; then
               ST=$(python3 -c "import sys,urllib.parse as u; print(u.parse_qs(u.urlparse(sys.argv[1]).query)['state'][0])" "$LOGIN_URL")
               RED=$(curl -s -o /dev/null -w "%{redirect_url}" "$BASE/api/vk/callback?code=invalid_test_code&device_id=dev123&state=$ST")
-              echo "Callback with invite session redirects to: $RED"
+              echo "Callback with invite session redirects to: $RED" >&2
               case "$RED" in *"/join/${IPATH#/join/}"*"?vk_error="*) echo "Invite return path verified OK";; *) echo "UNEXPECTED REDIRECT"; exit 1;; esac
             fi
           fi
 
-          python3 -c "import json,sys; print(json.dumps({'groupId':sys.argv[1],'ipath':sys.argv[2],'bTok':sys.argv[3],'aTok':sys.argv[4],'vkActive':sys.argv[5]=='True','loginUrl':sys.argv[6]}))" "$G_ID" "$IPATH" "$BT" "$AT" "$VK_ACTIVE" "$LOGIN_URL"
-          REMOTE
+          python3 -c "import json,sys; open('/tmp/vk_api_res.json','w').write(json.dumps({'groupId':sys.argv[1],'ipath':sys.argv[2],'bTok':sys.argv[3],'aTok':sys.argv[4],'vkActive':sys.argv[5]=='True','loginUrl':sys.argv[6]}))" "$G_ID" "$IPATH" "$BT" "$AT" "$VK_ACTIVE" "$LOGIN_URL"
+          cat /tmp/vk_api_res.json > /tmp/vk_api_server_done.txt          REMOTE
+          sshpass -e scp -O "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST:/tmp/vk_api_res.json" /tmp/vk_api_out.json
       - name: Browser checks
         run: |
           set -euo pipefail
