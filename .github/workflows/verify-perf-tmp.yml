@@ -66,7 +66,7 @@ jobs:
                   if pos > 0 and y > pos: break
               # wait until Lottie containers with svg appear
               try:
-                  page.wait_for_function("() => document.querySelectorAll('div[style*="pointer-events: none"][style*="width: 68px"] svg').length >= 10", timeout=20000)
+                  page.wait_for_function("() => document.querySelectorAll(`div[style*='pointer-events: none'][style*='width: 68px'] svg`).length >= 10", timeout=20000)
               except Exception as e:
                   print('warn wait lottie svg:', e)
               page.wait_for_timeout(1500)
@@ -78,7 +78,7 @@ jobs:
               }""")
               page.wait_for_timeout(2000)
               changed = page.evaluate("() => window.__trackSvgs.map((el, i) => !el.isConnected || el.outerHTML !== window.__trackHtml[i]).filter(Boolean).length")
-              totalContainers = page.evaluate("() => document.querySelectorAll('div[style*="pointer-events: none"][style*="width: 68px"]').length")
+              totalContainers = page.evaluate("() => document.querySelectorAll(`div[style*='pointer-events: none'][style*='width: 68px']`).length")
               print(f'PICKER EXACT: containers={totalContainers}, svgsTracked={info1}, changedOrUnmounted={changed}')
               ctx.close()
 
