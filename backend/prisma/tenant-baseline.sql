@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict RmRBEy5BCnqohqHIXdP806HreEsffkp6Nrse89joz5N11MgWKU5GNnmJc7d8nhV
+\restrict UT2V9qQaxoh2fdxxI4GaGhcZEraDORrZcCMEDVmodIZufDAQlZWNajNRepWpDm9
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -2847,7 +2847,9 @@ CREATE TABLE public.users (
     novofon_extension text,
     phone text,
     "createdAt" timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    "updatedAt" timestamp(3) without time zone NOT NULL
+    "updatedAt" timestamp(3) without time zone NOT NULL,
+    chat_enter_send_mobile boolean DEFAULT false NOT NULL,
+    chat_enter_send_desktop boolean DEFAULT true NOT NULL
 );
 
 
@@ -7249,13 +7251,13 @@ ALTER TABLE ONLY public.wordpress_products
 -- PostgreSQL database dump complete
 --
 
-\unrestrict RmRBEy5BCnqohqHIXdP806HreEsffkp6Nrse89joz5N11MgWKU5GNnmJc7d8nhV
+\unrestrict UT2V9qQaxoh2fdxxI4GaGhcZEraDORrZcCMEDVmodIZufDAQlZWNajNRepWpDm9
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict 4tMF5gsMT2PjJpXgTpUNR7bvEypHe1UgvEDdEw5viXrsVt8QL2deSkSJ7KlWCNx
+\restrict bmeeOuj535YzTxcfbM1nhzPPc5jrrdrAQ5Nalj1jzJHh9G4w5gfVtwrMSaUCage
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -7563,11 +7565,12 @@ INSERT INTO public._prisma_migrations VALUES ('6a14af4d-5115-454d-b488-85562aa27
 INSERT INTO public._prisma_migrations VALUES ('3e41b5a5-453f-4216-8f25-6c5d75b4fd99', '5afad84bd5592d893dfec263c572e6dc3c55dc227a317e8e75cc92d21872cc39', '2026-12-25 17:26:03.078453+00', '20261225030000_vitrine_promo_settings', NULL, NULL, '2026-12-25 17:26:03.078453+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('87b0f777-82f5-4f1c-9290-4823045ef0be', 'e047b94aaf00acf0febbcc7573269f7d79ef5143f187d4a50a41e815bc3af663', '2026-12-25 17:26:03.078453+00', '20261225061500_vitrine_promo_card_style', NULL, NULL, '2026-12-25 17:26:03.078453+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('f3c61f2b-5f42-437c-a079-f42d5ffc1b6c', '1fa162af8b77fcbd7fc1193e935d6d561dd16dfea5d329b3f126dcf1fdffb50c', '2026-12-25 17:26:03.078453+00', '20261225170000_kanban_perf_index', NULL, NULL, '2026-12-25 17:26:03.078453+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('6b5a8fae-4175-434d-813d-6027f05de1b5', 'ef4d55a909003dd8cd78628353b929a8bc99c4e357941a5c585580bd7995def9', '2026-12-26 15:29:14.153111+00', '20261226080000_chat_enter_send_prefs', NULL, NULL, '2026-12-26 15:29:14.144024+00', 1);
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 4tMF5gsMT2PjJpXgTpUNR7bvEypHe1UgvEDdEw5viXrsVt8QL2deSkSJ7KlWCNx
+\unrestrict bmeeOuj535YzTxcfbM1nhzPPc5jrrdrAQ5Nalj1jzJHh9G4w5gfVtwrMSaUCage
 
