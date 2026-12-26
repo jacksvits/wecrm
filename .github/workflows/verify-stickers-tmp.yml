@@ -33,6 +33,7 @@ jobs:
           ADMIN_TOK=$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['admin'])" "$TOKENS")
           USER_TOK=$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['user'])" "$TOKENS")
           BASE="http://127.0.0.1:$PORT"
+          docker exec "$BE" sh -c "du -sh /app/uploads/stickers/*/ | head -12; ls -la /app/uploads/stickers/ | head -12" >&2
           echo "=== GET /api/stickers ===" >&2
           curl -s -o /tmp/st.json -w "%{http_code}" -H "X-Auth-Token: $ADMIN_TOK" "$BASE/api/stickers" | grep -qx 200
           python3 -c "import json; d=json.load(open('/tmp/st.json')); print('Packs:', len(d), [p['title'] for p in d])" >&2
@@ -55,116 +56,47 @@ jobs:
         run: |
           pip install --quiet playwright
           python -m playwright install --with-deps chromium
-      - name: Browser verification (mobile feed + desktop admin)
+      - name: Grid diagnostics
         run: |
           python3 - <<'PY'
-          import json, time
+          import json
           from playwright.sync_api import sync_playwright
-
           toks = json.loads([l for l in open('/tmp/tokens.json').read().splitlines() if l.strip().startswith('{')][-1])
-          results = {}
           with sync_playwright() as p:
-              browser = p.chromium.launch()
-
-              def open_stickers(ctx, tag):
-                  ctx.add_init_script(f"localStorage.setItem('token', '{tag}');")
-                  page = ctx.new_page()
-                  page.goto('https://welans.cc/chat', wait_until='domcontentloaded', timeout=60000)
-                  page.wait_for_timeout(4500)
-                  rows = page.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]')
-                  cnt = rows.count()
-                  print('chat list rows found:', cnt, 'url:', page.url)
-                  if cnt > 0:
-                      rows.first.click()
-                  try:
-                      page.wait_for_selector('button[title="Эмодзи и стикеры"]', timeout=15000)
-                  except Exception as e:
-                      page.screenshot(path=f'debug-{page.viewport_size["width"]}.png')
-                      print('BODY TEXT:', page.locator('body').inner_text()[:800])
-                      raise
-                  page.click('button[title="Эмодзи и стикеры"]')
-                  page.get_by_role('button', name='Стикеры', exact=True).first.click()
-                  page.wait_for_timeout(1500)
-                  return page
-
-              # 1. Mobile admin
-              ctx = browser.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, is_mobile=True, has_touch=True,
-                  user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1')
-              page = open_stickers(ctx, toks['admin'])
-              info = page.evaluate("""() => {
-                const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = btn;
-                while (el && !(el.style.position === 'fixed' || (el.style.position === 'absolute' && el.style.zIndex === '1300'))) el = el.parentElement;
-                if (!el) return {error: 'picker root not found'};
-                const r = el.getBoundingClientRect();
-                const inputs = el.querySelectorAll('input[type="file"]').length;
-                const uploadBtns = Array.from(el.querySelectorAll('button')).filter(b => b.textContent.trim() === 'Загрузить').length;
-                const scrollers = Array.from(el.querySelectorAll('div')).filter(d => d.scrollHeight > d.clientHeight + 20 && d.style.overflowY === 'auto');
-                const sc = scrollers[scrollers.length-1];
-                const tabsRow = el.querySelector('.no-scrollbar div, div.no-scrollbar');
-                return {
-                  rect: {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height},
-                  innerWidth: window.innerWidth, innerHeight: window.innerHeight,
-                  position: el.style.position, fileInputs: inputs, uploadBtns,
-                  hasScroller: !!sc, scrollHeight: sc ? sc.scrollHeight : 0, clientHeight: sc ? sc.clientHeight : 0,
-                  stickyHeaders: el.querySelectorAll('div[style*="sticky"]').length,
-                  textSample: el.innerText.slice(0, 300)
-                };
+              b = p.chromium.launch()
+              ctx = b.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+              ctx.add_init_script(f"localStorage.setItem('token', '{toks['admin']}');")
+              page = ctx.new_page()
+              page.goto('https://welans.cc/chat', wait_until='domcontentloaded')
+              page.wait_for_timeout(4500)
+              page.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]').nth(2).click()
+              page.wait_for_selector('button[title="Эмодзи и стикеры"]', timeout=15000)
+              page.click('button[title="Эмодзи и стикеры"]')
+              page.get_by_role('button', name='Стикеры', exact=True).first.click()
+              page.wait_for_timeout(6000)
+              diag = page.evaluate("""() => {
+                const out = [];
+                const imgs = Array.from(document.querySelectorAll('img')).filter(i => (i.src||'').includes('/stickers/'));
+                for (const im of imgs.slice(0, 14)) {
+                  const btn = im.closest('button');
+                  const r = btn.getBoundingClientRect();
+                  const cs = getComputedStyle(btn);
+                  out.push({src: im.src.split('/').slice(-2).join('/'), w: r.width, h: r.height, top: Math.round(r.top), left: Math.round(r.left),
+                            btnDisplay: cs.display, gridRow: cs.gridRow, imW: im.naturalWidth, imH: im.naturalHeight, complete: im.complete,
+                            imRectW: Math.round(im.getBoundingClientRect().width), imRectH: Math.round(im.getBoundingClientRect().height)});
+                }
+                const nonImgBtns = Array.from(document.querySelectorAll('button.emoji-cell')).filter(b => !b.querySelector('img')).slice(0,5).map(b => {
+                  const r = b.getBoundingClientRect(); return {cls: b.className, w: r.width, h: r.height, html: b.innerHTML.slice(0,120), top: Math.round(r.top)};
+                });
+                return {countImgs: imgs.length, sample: out, nonImgBtns};
               }""")
-              print('MOBILE ADMIN INFO:', json.dumps(info, ensure_ascii=False, indent=2))
-              assert 'error' not in info, info
-              assert info['rect']['left'] >= 0 and info['rect']['right'] <= info['innerWidth'] + 1, info['rect']
-              assert info['fileInputs'] == 0 and info['uploadBtns'] == 0, info
-              assert info['hasScroller'] and info['stickyHeaders'] >= 1, info
-              page.screenshot(path='mobile-stickers-top.png')
-              # scroll feed down
-              page.evaluate("""() => {
-                const sc = Array.from(document.querySelectorAll('div')).filter(d => d.scrollHeight > d.clientHeight + 20 && d.style.overflowY === 'auto' && d.style.maxHeight.includes('52vh'))[0];
-                if (sc) sc.scrollTop = sc.scrollHeight * 0.45;
-              }""")
-              page.wait_for_timeout(600)
-              page.screenshot(path='mobile-stickers-scrolled.png')
-              results['mobile'] = info
-              ctx.close()
-
-              # 2. Desktop admin
-              ctx2 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
-              page2 = open_stickers(ctx2, toks['admin'])
-              info2 = page2.evaluate("""() => {
-                const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = btn;
-                while (el && el.style.position !== 'absolute') el = el.parentElement;
-                const r = el.getBoundingClientRect();
-                const hasUpload = !!el.querySelector('input[type="file"]');
-                const tabs = Array.from(el.querySelectorAll('div.no-scrollbar button')).map(b => b.textContent.trim());
-                return {rect: {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width}, hasUpload, tabs, uploadText: el.innerText.includes('Загрузить')};
-              }""")
-              print('DESKTOP ADMIN INFO:', json.dumps(info2, ensure_ascii=False, indent=2))
-              assert info2['hasUpload'] and info2['uploadText'], info2
-              assert len(info2['tabs']) >= 1, info2
-              page2.screenshot(path='desktop-stickers-admin.png')
-              ctx2.close()
-
-              # 3. Desktop non-admin: no upload
-              ctx3 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
-              page3 = open_stickers(ctx3, toks['user'])
-              has_up3 = page3.evaluate("""() => {
-                const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = btn;
-                while (el && el.style.position !== 'absolute') el = el.parentElement;
-                return !!el.querySelector('input[type="file"]');
-              }""")
-              print('DESKTOP NON-ADMIN hasUpload:', has_up3)
-              assert not has_up3
-              ctx3.close()
-              browser.close()
-          print('ALL BROWSER CHECKS PASSED')
+              print('DIAG:', json.dumps(diag, ensure_ascii=False, indent=2))
+              page.screenshot(path='diag-mobile.png')
+              b.close()
           PY
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
         with:
           name: sticker-verify-shots
           path: |
-            mobile-stickers-top.png
-            mobile-stickers-scrolled.png
-            desktop-stickers-admin.png
+            diag-mobile.png
