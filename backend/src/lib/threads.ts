@@ -15,8 +15,14 @@ import tls from 'tls';
 import { URL } from 'url';
 
 const PROXY_URL = process.env.THREADS_PROXY_URL || process.env.TELEGRAM_PROXY_URL || 'http://vpn:2080';
-// Краулер-UA: с ним Threads отдаёт SSR-страницу поста (иначе — пустой SPA-шелл)
-const CRAWLER_UA = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
+// Краулер-UA: с ним Threads отдаёт SSR-страницу поста (иначе — пустой SPA-шелл).
+// Набор из трёх UA с ротацией: Threads нестабилен через VPN-выход — иногда отдаёт
+// «лайт»-вариант страницы без video_versions; повтор с другим UA помогает (обнаружено 2026-12-26).
+const CRAWLER_UAS = [
+  'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+  'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+  'Twitterbot/1.0',
+];
 const MAX_REDIRECTS = 5;
 const MAX_HTML_BYTES = 8 * 1024 * 1024;
 
@@ -70,7 +76,7 @@ interface ProxyResponse {
 }
 
 // GET/POST через CONNECT-туннель VPN-прокси (проверенный на проде паттерн)
-function proxyRequest(target: string, options: { method?: string; body?: string | null; maxBytes?: number } = {}): Promise<ProxyResponse> {
+function proxyRequest(target: string, options: { method?: string; body?: string | null; maxBytes?: number; userAgent?: string } = {}): Promise<ProxyResponse> {
   return new Promise((resolve, reject) => {
     const u = new URL(target);
     const proxy = new URL(PROXY_URL);
@@ -84,7 +90,7 @@ function proxyRequest(target: string, options: { method?: string; body?: string 
           method: options.method || 'GET',
           createConnection: () => sock,
           headers: {
-            'User-Agent': CRAWLER_UA,
+            'User-Agent': options.userAgent || CRAWLER_UAS[0],
             'Accept': 'text/html,application/xhtml+xml',
             ...(options.body ? { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(options.body) } : {}),
           },
@@ -137,14 +143,14 @@ function extractVersions(html: string, block: 'video_versions' | 'image_versions
   return out;
 }
 
-// Резолв ссылки → список медиа поста
-export async function resolveThreadsMedia(inputUrl: string): Promise<ThreadsResolution> {
+// Загрузка HTML поста с проходом цепочки редиректов (share → пост)
+async function fetchPostHtml(inputUrl: string, userAgent: string): Promise<{ html: string; url: string }> {
   let current = normalizeThreadsInput(inputUrl);
   let lastHtml = '';
   let lastUrl = current;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const r = await proxyRequest(current);
+    const r = await proxyRequest(current, { userAgent });
     if (r.status >= 300 && r.status < 400 && r.headers.location) {
       current = new URL(r.headers.location, current).href;
       lastUrl = current;
@@ -155,13 +161,43 @@ export async function resolveThreadsMedia(inputUrl: string): Promise<ThreadsReso
     lastUrl = current;
     break;
   }
+  if (!lastHtml) throw new Error('Threads не ответил страницей поста');
+  return { html: lastHtml, url: lastUrl };
+}
 
-  const videos = extractVersions(lastHtml, 'video_versions')
-    .filter((v) => v && typeof v.url === 'string' && isAllowedMediaUrl(v.url))
+// Резолв ссылки → список медиа поста.
+// Threads через VPN-выход нестабилен: иногда отдаёт «лайт»-вариант без video_versions.
+// Поэтому до 3 попыток с ротацией краулер-UA и паузой — выходим, как только медиа найдены.
+export async function resolveThreadsMedia(inputUrl: string): Promise<ThreadsResolution> {
+  let lastHtml = '';
+  let lastUrl = normalizeThreadsInput(inputUrl);
+  let lastError: any = null;
+
+  for (let attempt = 0; attempt < CRAWLER_UAS.length; attempt++) {
+    try {
+      const r = await fetchPostHtml(inputUrl, CRAWLER_UAS[attempt]);
+      lastHtml = r.html;
+      lastUrl = r.url;
+      const videos = extractVersions(lastHtml, 'video_versions')
+        .filter((v) => v && typeof v.url === 'string' && isAllowedMediaUrl(v.url));
+      if (videos.length) return buildResolution(lastUrl, lastHtml, videos);
+      lastError = new Error('Threads отдал страницу без video_versions (лайт-вариант)');
+    } catch (e: any) {
+      lastError = e;
+    }
+    if (attempt < CRAWLER_UAS.length - 1) {
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  throw lastError || new Error('Медиа не найдены');
+}
+
+function buildResolution(postUrl: string, html: string, rawVideos: any[]): ThreadsResolution {
+  const videos = rawVideos
     .map((v) => ({ kind: 'video' as const, url: v.url, width: v.width, height: v.height }));
 
   const seenImg = new Set<string>();
-  const images = extractVersions(lastHtml, 'image_versions')
+  const images = extractVersions(html, 'image_versions')
     .filter((v) => v && typeof v.url === 'string' && isAllowedMediaUrl(v.url) && (v.width ?? 0) >= 480)
     .sort((a, b) => (b.width ?? 0) - (a.width ?? 0))
     .filter((v) => {
@@ -175,7 +211,7 @@ export async function resolveThreadsMedia(inputUrl: string): Promise<ThreadsReso
 
   // og-изображение — если вдруг image_versions пусты
   if (!videos.length && !images.length) {
-    const og = lastHtml.match(/property="og:image"[^>]*content="([^"]+)"/) || lastHtml.match(/content="([^"]+)"[^>]*property="og:image"/);
+    const og = html.match(/property="og:image"[^>]*content="([^"]+)"/) || html.match(/content="([^"]+)"[^>]*property="og:image"/);
     if (og && isAllowedMediaUrl(og[1])) images.push({ kind: 'image', url: og[1] });
   }
 
@@ -183,8 +219,8 @@ export async function resolveThreadsMedia(inputUrl: string): Promise<ThreadsReso
     throw new Error('Медиа не найдены: пост недоступен без входа, удалён или ссылка битая');
   }
 
-  const title = (lastHtml.match(/<title>([^<]{0,300})/) || [])[1]?.trim() || '';
-  return { postUrl: lastUrl, title, media: [...videos, ...images] };
+  const title = (html.match(/<title>([^<]{0,300})/) || [])[1]?.trim() || '';
+  return { postUrl, title, media: [...videos, ...images] };
 }
 
 // Стриминговое скачивание медиа-файла через прокси (pipe в ответ express)
@@ -201,7 +237,7 @@ export function streamThreadsMedia(mediaUrl: string, res: any): Promise<void> {
           path: u.pathname + u.search,
           method: 'GET',
           createConnection: () => sock,
-          headers: { 'User-Agent': CRAWLER_UA, 'Accept': '*/*' },
+          headers: { 'User-Agent': CRAWLER_UAS[0], 'Accept': '*/*' },
           timeout: 120000,
         }, (up) => {
           if (up.statusCode !== 200) { up.resume(); return reject(new Error(`CDN вернул HTTP ${up.statusCode}`)); }
