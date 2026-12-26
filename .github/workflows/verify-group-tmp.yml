@@ -25,7 +25,7 @@ jobs:
           B="$BE"
           BASE="http://127.0.0.1:$PORT"
           echo "Active=$ACTIVE BE=$BE PORT=$PORT"
-          IDS=$(docker exec -i "$BE" node -e '
+          IDS=$(docker exec "$BE" node -e '
             const {PrismaClient}=require("@prisma/client"); const j=require("jsonwebtoken"); const p=new PrismaClient();
             (async()=>{
               const admins=await p.user.findMany({where:{role:{name:"admin"},NOT:{email:{endsWith:"@group-invite.local"}}},orderBy:{createdAt:"asc"},take:1});
@@ -118,7 +118,7 @@ jobs:
           cd /home/crm/wecrm
           ACTIVE=$(cat .active-pair 2>/dev/null || echo blue)
           if [ "$ACTIVE" = green ]; then BE=wecrm-green-backend-1; else BE=wecrm-backend-1; fi
-          IDS=$(docker exec -i "$BE" node -e '
+          IDS=$(docker exec "$BE" node -e '
             const {PrismaClient}=require("@prisma/client"); const j=require("jsonwebtoken"); const p=new PrismaClient();
             (async()=>{
               const admin=await p.user.findFirst({where:{role:{name:"admin"},NOT:{email:{endsWith:"@group-invite.local"}}},orderBy:{createdAt:"asc"}});
@@ -212,7 +212,7 @@ jobs:
           cd /home/crm/wecrm
           ACTIVE=$(cat .active-pair 2>/dev/null || echo blue)
           if [ "$ACTIVE" = green ]; then BE=wecrm-green-backend-1; else BE=wecrm-backend-1; fi
-          docker exec -i "$BE" node -e '
+          docker exec "$BE" node -e '
             const {PrismaClient}=require("@prisma/client"); const p=new PrismaClient();
             (async()=>{
               const chats=await p.chat.findMany({where:{title:{in:["Тест прав группы (временная)","Тест права B (временная)"]}},select:{id:true}});
