@@ -38,7 +38,7 @@ jobs:
         run: |
           pip install --quiet playwright
           python -m playwright install --with-deps chromium
-      - name: Check picker static and chat pixel animation
+      - name: Exact Lottie checks
         run: |
           python3 - <<'PY'
           import json
@@ -48,7 +48,7 @@ jobs:
           with sync_playwright() as p:
               browser = p.chromium.launch()
 
-              # 1. Picker static check after scrolling to mount multiple packs
+              # 1. Picker Lottie static check
               ctx = browser.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, is_mobile=True, has_touch=True)
               ctx.add_init_script(f"localStorage.setItem('token', '{info['admin']}');")
               page = ctx.new_page()
@@ -59,53 +59,64 @@ jobs:
               page.click('button[title="Эмодзи и стикеры"]')
               page.get_by_role('button', name='Стикеры', exact=True).first.click()
               page.wait_for_timeout(1000)
-              for y in range(0, 60000, 500):
-                  page.evaluate("(y) => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (sc) { sc.scrollTop = y; } }", y)
-                  page.wait_for_timeout(20)
-              page.evaluate("() => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (sc) sc.scrollTop = 0; }")
-              page.wait_for_timeout(2000)
+              # slowly scroll entire feed so every PackFeedSection mounts
+              for y in range(0, 90000, 350):
+                  pos = page.evaluate("(y) => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (!sc) return -1; sc.scrollTop = y; return sc.scrollHeight; }", y)
+                  page.wait_for_timeout(25)
+                  if pos > 0 and y > pos: break
+              # wait until Lottie containers with svg appear
+              try:
+                  page.wait_for_function("() => document.querySelectorAll('div[style*="pointer-events: none"][style*="width: 68px"] svg').length >= 10", timeout=20000)
+              except Exception as e:
+                  print('warn wait lottie svg:', e)
+              page.wait_for_timeout(1500)
               info1 = page.evaluate("""() => {
-                const svgs = Array.from(document.querySelectorAll('button.emoji-cell svg'));
+                const svgs = Array.from(document.querySelectorAll('div[style*="pointer-events: none"][style*="width: 68px"] svg'));
                 window.__trackSvgs = svgs;
                 window.__trackHtml = svgs.map(s => s.outerHTML);
-                const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                const r = el.getBoundingClientRect();
-                return {count: svgs.length, cells: el.querySelectorAll('button.emoji-cell').length, clip: {x: r.x + 4, y: r.y + 46, width: r.width - 8, height: r.height - 52}};
+                return svgs.length;
               }""")
-              pg1 = page.screenshot(clip=info1['clip'])
-              page.wait_for_timeout(1500)
+              page.wait_for_timeout(2000)
               changed = page.evaluate("() => window.__trackSvgs.map((el, i) => !el.isConnected || el.outerHTML !== window.__trackHtml[i]).filter(Boolean).length")
-              pg2 = page.screenshot(clip=info1['clip'])
-              print('PICKER RESULT: tracked svgs =', info1['count'], 'cells =', info1['cells'], 'changed/unmounted =', changed, 'pixels identical =', pg1 == pg2)
-              page.screenshot(path='final-mobile-feed.png')
+              totalContainers = page.evaluate("() => document.querySelectorAll('div[style*="pointer-events: none"][style*="width: 68px"]').length")
+              print(f'PICKER EXACT: containers={totalContainers}, svgsTracked={info1}, changedOrUnmounted={changed}')
               ctx.close()
 
-              # 2. Chat animation pixel check in Общий чат
+              # 2. Chat Lottie animation check in chat where we saw statue sticker
               ctx2 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
               ctx2.add_init_script(f"localStorage.setItem('token', '{info['admin']}');")
               page2 = ctx2.new_page()
               page2.goto('https://welans.cc/chat', wait_until='domcontentloaded')
               page2.wait_for_timeout(4500)
-              page2.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]').nth(0).click()
-              page2.wait_for_timeout(3500)
-              boxes = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg')).map(d => { const r = d.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; })""")
-              print('Общий чат Lottie bubbles boxes:', boxes)
-              # pick one fully inside viewport
-              vis = [b for b in boxes if b['y'] > 60 and b['y'] + b['h'] < 860]
-              if vis:
-                  b0 = vis[0]
-                  clip = {'x': b0['x'], 'y': b0['y'], 'width': b0['w'], 'height': b0['h']}
-                  pg1 = page2.screenshot(clip=clip)
+              # open chat via chatId of tgs message: find row index by matching chat title via API
+              label = page2.evaluate("""async (cid) => {
+                const tok = localStorage.getItem('token');
+                const res = await fetch('/api/chat/chats', {headers: {'X-Auth-Token': tok}});
+                const chats = await res.json();
+                const c = chats.find(x => x.id === cid);
+                return c ? (c.title || (c.type === 'direct' ? (c.members.find(m => m.user && m.user.id !== 'cmtch49ux00012exqiluormt8') || {}).user : null)?.name : null) : null;
+              }""", info.get('chatId'))
+              print('target chat label:', label)
+              if label:
+                  loc = page2.locator('aside').get_by_text(label, exact=True).first
+                  loc.click()
+                  page2.wait_for_timeout(3500)
+              sel_lottie = 'div[style*="pointer-events: none"][style*="width: 200px"][style*="height: 200px"]'
+              cnt = page2.locator(sel_lottie).count()
+              print('chat Lottie 200x200 containers:', cnt)
+              if cnt > 0:
+                  # check each visible container via full outerHTML diff
+                  res = page2.evaluate("""(sel) => {
+                    window.__chatLotties = Array.from(document.querySelectorAll(sel));
+                    window.__chatHtml = window.__chatLotties.map(el => el.innerHTML);
+                    return window.__chatLotties.length;
+                  }""", sel_lottie)
                   page2.wait_for_timeout(1200)
-                  pg2 = page2.screenshot(clip=clip)
-                  print('CHAT PIXEL ANIMATED (bytes differ):', pg1 != pg2)
-              else:
-                  print('No visible Lottie box fully inside viewport; boxes=', boxes)
-                  page2.screenshot(path='chat-scrolled-away.png')
+                  states = page2.evaluate("""() => window.__chatLotties.map((el, i) => ({connected: el.isConnected, changed: el.innerHTML !== window.__chatHtml[i]}))""")
+                  print('chat Lottie states after 1.2s:', states)
               ctx2.close()
               browser.close()
-          print('ALL CHECKS DONE')
+          print('EXACT CHECKS DONE')
           PY
       - name: Upload screenshots
         if: always()
