@@ -10,9 +10,9 @@ env:
 jobs:
   d:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-    - name: Find wildcard cert and 10443 owner
+    - name: Check acme DNS API plugin names
       run: 'set -euo pipefail
 
         export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
@@ -25,28 +25,24 @@ jobs:
 
         export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
 
-        SUDO() { printf ''%s\n'' "$SSHPASS" | sudo -S "$@"; }
+        SUDO() { printf ''%s\n'' "$SSHPASS" | sudo -S "$@" 2>/dev/null; }
 
-        echo "=== who listens 10443 ==="
+        echo "=== Le_Webroot ==="
 
-        SUDO ss -tlnp | grep -E ''10443|:80 |:443 ''
+        grep ''Le_Webroot'' /home/crm/.acme.sh/welans.cc_ecc/welans.cc.conf /root/.acme.sh/*/*.conf 2>/dev/null | head -5
 
-        echo "=== find 10443 server config ==="
+        SUDO grep ''Le_Webroot'' /root/.acme.sh/*/*.conf 2>/dev/null | head -5
 
-        PID=$(SUDO ss -tlnp | grep '':10443 '' | grep -oE ''pid=[0-9]+'' | head -1 | cut -d= -f2)
+        echo "=== saved api var NAMES only ==="
 
-        echo "PID=$PID"
+        grep -oE ''^SAVED_[A-Za-z0-9_]+='' /home/crm/.acme.sh/account.conf 2>/dev/null
 
-        if [ -n "$PID" ]; then SUDO ls -l /proc/$PID/cwd /proc/$PID/exe; SUDO cat /proc/$PID/cmdline | tr ''\0'' '' ''; echo; fi
+        SUDO grep -oE ''^SAVED_[A-Za-z0-9_]+='' /root/.acme.sh/account.conf 2>/dev/null
 
-        for f in $(SUDO grep -rl "10443" /etc/nginx/ 2>/dev/null); do echo "NGINX FILE $f"; SUDO cat "$f" | grep -E ''ssl_certificate|listen|server_name|ssl_preread'' ; done
+        ls /home/crm/.acme.sh/dnsapi/ 2>/dev/null | grep -i beget
 
-        echo "=== acme.sh / ssl pem files ==="
-
-        SUDO find /root/.acme.sh /home/crm/.acme.sh /etc/nginx /etc/ssl /home/crm -maxdepth 5 \( -name ''*welans*.pem'' -o -name ''fullchain.cer'' -o -name ''fullchain.pem'' -o -name ''*welans*.key'' \) 2>/dev/null | grep -v node_modules | head -25
+        ls /home/crm/.acme.sh/deploy/ 2>/dev/null | head -5
 
         REMOTE
 
         '
-    - name: Check wildcard DNS records
-      run: "set -euo pipefail\npython3 - <<'PY'\nimport requests\nfor name in ['randomsub12345.welans.cc', 'turn.welans.cc', 'welans.cc', 'turns.welans.cc']:\n    r = requests.get('https://dns.google/resolve', params={'name': name, 'type': 'A'}, timeout=10).json()\n    print(name, r.get('Status'), [(a['data']) for a in r.get('Answer', []) if a.get('type') == 1])\nr = requests.get('https://dns.google/resolve', params={'name': 'welans.cc', 'type': 'NS'}, timeout=10).json()\nprint('NS:', [a['data'] for a in r.get('Answer', [])])\nPY\n"
