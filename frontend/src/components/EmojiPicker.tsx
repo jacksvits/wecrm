@@ -1,6 +1,6 @@
 // Панель выбора эмодзи/стикеров в композере чата (кнопка слева от микрофона).
 // Вкладка «Эмодзи» — сетка по категориям; «Стикеры» — единая лента по наборам (на мобильном без управления наборами).
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LottieSticker } from './LottieSticker';
 import { useIsMobile } from '../hooks/useIsMobile';
 
@@ -76,6 +76,74 @@ interface EmojiPickerProps {
   canManage?: boolean;
   onUploadPack?: (title: string, files: File[]) => void;
   onDeletePack?: (id: string) => void;
+}
+
+// Секция набора в ленте стикеров: отрисовывается лениво, когда секция приближается к экрану.
+// Статичные превью остаются смонтированными после первой отрисовки — без перерисовок при прокрутке.
+function PackFeedSection({ pack, onSticker, showDelete, onDelete }: {
+  pack: StickerPack;
+  onSticker?: (path: string) => void;
+  showDelete?: boolean;
+  onDelete?: (id: string) => void;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const approxRows = Math.max(1, Math.ceil(pack.stickers.length / 4));
+  const minHeight = 44 + approxRows * 80;
+
+  useEffect(() => {
+    if (visible) return;
+    const el = wrapRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setVisible(true); return; }
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) {
+        setVisible(true);
+        io.disconnect();
+      }
+    }, { rootMargin: '320px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible]);
+
+  return (
+    <div ref={wrapRef}>
+      <div style={{
+        position: 'sticky', top: -4, zIndex: 1, margin: '0 -2px', padding: '9px 2px 6px',
+        background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+        borderBottom: '1px solid var(--border-color)',
+      }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {pack.title} <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>({pack.stickers.length})</span>
+        </span>
+        {showDelete && onDelete && (
+          <button onClick={() => { if (confirm(`Удалить набор «${pack.title}»?`)) onDelete(pack.id); }}
+            title={`Удалить набор «${pack.title}»`}
+            style={{
+              background: 'none', border: '1px solid var(--border-color)', cursor: 'pointer', color: 'var(--text-muted)',
+              fontSize: 11, padding: '2px 7px', borderRadius: 6, fontFamily: 'inherit', flexShrink: 0,
+            }}>
+            Удалить
+          </button>
+        )}
+      </div>
+      {visible ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, paddingTop: 8 }}>
+          {pack.stickers.map(s => (
+            <button key={s.id} onClick={() => onSticker?.(s.path)} title='Отправить стикер' className='emoji-cell'
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {(s.path || '').endsWith('.tgs') ? (
+                <LottieSticker path={s.path} size={68} static />
+              ) : (
+                <img src={s.path} alt='' loading='lazy' decoding='async' style={{ width: 68, height: 68, objectFit: 'contain' }} />
+              )}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div style={{ minHeight: minHeight - 44 }} />
+      )}
+    </div>
+  );
 }
 
 export function EmojiPicker({ onEmoji, packs, onSticker, canManage, onUploadPack, onDeletePack }: EmojiPickerProps) {
@@ -175,39 +243,13 @@ export function EmojiPicker({ onEmoji, packs, onSticker, canManage, onUploadPack
           {/* Единая лента сверху вниз по наборам — и на мобильном, и на десктопе */}
           <div style={{ flex: 1, overflowY: 'auto', maxHeight: isMobile ? '52vh' : undefined, WebkitOverflowScrolling: 'touch' as any, padding: '4px 12px 12px', overscrollBehavior: 'contain' }} className='no-scrollbar'>
             {(packs || []).length ? (packs || []).map(p => (
-              <div key={p.id}>
-                <div style={{
-                  position: 'sticky', top: -4, zIndex: 1, margin: '0 -2px', padding: '9px 2px 6px',
-                  background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-                  borderBottom: '1px solid var(--border-color)',
-                }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {p.title} <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>({p.stickers.length})</span>
-                  </span>
-                  {!isMobile && canEditPacks && onDeletePack && (
-                    <button onClick={() => { if (confirm(`Удалить набор «${p.title}»?`)) onDeletePack(p.id); }}
-                      title={`Удалить набор «${p.title}»`}
-                      style={{
-                        background: 'none', border: '1px solid var(--border-color)', cursor: 'pointer', color: 'var(--text-muted)',
-                        fontSize: 11, padding: '2px 7px', borderRadius: 6, fontFamily: 'inherit', flexShrink: 0,
-                      }}>
-                      Удалить
-                    </button>
-                  )}
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, paddingTop: 8 }}>
-                  {p.stickers.map(s => (
-                    <button key={s.id} onClick={() => onSticker?.(s.path)} title='Отправить стикер' className='emoji-cell'
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {(s.path || '').endsWith('.tgs') ? (
-                        <LottieSticker path={s.path} size={68} />
-                      ) : (
-                        <img src={s.path} alt='' loading='lazy' style={{ width: 68, height: 68, objectFit: 'contain' }} />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <PackFeedSection
+                key={p.id}
+                pack={p}
+                onSticker={onSticker}
+                showDelete={!isMobile && canEditPacks}
+                onDelete={!isMobile && canEditPacks ? onDeletePack : undefined}
+              />
             )) : (
               <div style={{ height: isMobile ? 180 : '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', minHeight: isMobile ? undefined : 200 }}>
                 <span style={{ fontSize: 40 }}>🎨</span>
