@@ -1,4 +1,4 @@
-name: Verify Sticker Perf Final (temporary)
+name: Verify Chat Lottie (temporary)
 on:
   workflow_dispatch:
 permissions:
@@ -6,121 +6,54 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
       SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
       SSH_USER: ${{ secrets.WECRM_SSH_USER }}
       SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
     steps:
-      - name: Mint JWT and find chat with tgs
+      - name: Mint JWT
         run: |
           set -euo pipefail
-          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
-          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' > /tmp/tokens.json <<'REMOTE'
-          set -euo pipefail
-          cd /home/crm/wecrm
-          ACTIVE=$(cat .active-pair 2>/dev/null || echo blue)
-          if [ "$ACTIVE" = green ]; then BE=wecrm-green-backend-1; PORT=4002; else BE=wecrm-backend-1; PORT=4000; fi
-          ADMIN_ID=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM \"users\" u JOIN \"roles\" r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
-          docker exec -e ADMIN_ID="$ADMIN_ID" "$BE" node -e '
-            const {PrismaClient}=require("@prisma/client"); const j=require("jsonwebtoken"); const p=new PrismaClient();
-            (async()=>{
-              const tok=j.sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:"20m"});
-              const a=await p.fileAttachment.findFirst({where:{path:{endsWith:".tgs"}},orderBy:{createdAt:"desc"}});
-              let chatId=null, msgCreatedAt=null;
-              if(a){ const m=await p.chatMessage.findUnique({where:{id:a.entityId}}); if(m){chatId=m.chatId; msgCreatedAt=m.createdAt;} }
-              console.log(JSON.stringify({admin:tok, chatId, attPath:a?a.path:null}));
-              await p.$disconnect(); process.exit(0);
-            })().catch(e=>{console.error(e.message);process.exit(1)});
-          '
-          REMOTE
-      - name: Install Playwright
+          sshpass -p "$SSHPASS" ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$SSH_USER@$SSH_HOST"             "cd /home/crm/wecrm; ACTIVE=$(cat .active-pair 2>/dev/null || echo blue); if [ "$ACTIVE" = green ]; then BE=wecrm-green-backend-1; else BE=wecrm-backend-1; fi; ADMIN_ID=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc \"SELECT u.id FROM \\\"users\\\" u JOIN \\\"roles\\\" r ON u.\\\"roleId\\\" = r.id WHERE r.name='admin' ORDER BY u.\\\"createdAt\\\" LIMIT 1\"); docker exec -e ADMIN_ID=\"$ADMIN_ID\" \"$BE\" node -e 'console.log(require("jsonwebtoken").sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:"15m"}))'" > /tmp/tok.txt
+      - name: Run check
         run: |
           pip install --quiet playwright
-          python -m playwright install --with-deps chromium
-      - name: Exact Lottie checks
-        run: |
           python3 - <<'PY'
-          import json
           from playwright.sync_api import sync_playwright
-
-          info = json.loads([l for l in open('/tmp/tokens.json').read().splitlines() if l.strip().startswith('{')][-1])
+          tok = open('/tmp/tok.txt').read().strip()
           with sync_playwright() as p:
-              browser = p.chromium.launch()
-
-              # 1. Picker Lottie static check
-              ctx = browser.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, is_mobile=True, has_touch=True)
-              ctx.add_init_script(f"localStorage.setItem('token', '{info['admin']}');")
+              b = p.chromium.launch()
+              ctx = b.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
+              ctx.add_init_script("localStorage.setItem('token', '" + tok + "');")
               page = ctx.new_page()
               page.goto('https://welans.cc/chat', wait_until='domcontentloaded')
               page.wait_for_timeout(4500)
-              page.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]').nth(2).click()
-              page.wait_for_selector('button[title="Эмодзи и стикеры"]', timeout=20000)
-              page.click('button[title="Эмодзи и стикеры"]')
-              page.get_by_role('button', name='Стикеры', exact=True).first.click()
-              page.wait_for_timeout(1000)
-              # slowly scroll entire feed so every PackFeedSection mounts
-              for y in range(0, 90000, 350):
-                  pos = page.evaluate("(y) => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (!sc) return -1; sc.scrollTop = y; return sc.scrollHeight; }", y)
-                  page.wait_for_timeout(25)
-                  if pos > 0 and y > pos: break
-              # wait until Lottie containers with svg appear
-              try:
-                  page.wait_for_function("() => document.querySelectorAll(`div[style*='pointer-events: none'][style*='width: 68px'] svg`).length >= 10", timeout=20000)
-              except Exception as e:
-                  print('warn wait lottie svg:', e)
-              page.wait_for_timeout(1500)
-              info1 = page.evaluate("""() => {
-                const svgs = Array.from(document.querySelectorAll('div[style*="pointer-events: none"][style*="width: 68px"] svg'));
-                window.__trackSvgs = svgs;
-                window.__trackHtml = svgs.map(s => s.outerHTML);
-                return svgs.length;
-              }""")
-              page.wait_for_timeout(2000)
-              changed = page.evaluate("() => window.__trackSvgs.map((el, i) => !el.isConnected || el.outerHTML !== window.__trackHtml[i]).filter(Boolean).length")
-              totalContainers = page.evaluate("() => document.querySelectorAll(`div[style*='pointer-events: none'][style*='width: 68px']`).length")
-              print(f'PICKER EXACT: containers={totalContainers}, svgsTracked={info1}, changedOrUnmounted={changed}')
-              ctx.close()
-
-              # 2. Chat Lottie animation check in chat where we saw statue sticker
-              ctx2 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
-              ctx2.add_init_script(f"localStorage.setItem('token', '{info['admin']}');")
-              page2 = ctx2.new_page()
-              page2.goto('https://welans.cc/chat', wait_until='domcontentloaded')
-              page2.wait_for_timeout(4500)
-              # open chat via chatId of tgs message: find row index by matching chat title via API
-              label = page2.evaluate("""async (cid) => {
-                const tok = localStorage.getItem('token');
-                const res = await fetch('/api/chat/chats', {headers: {'X-Auth-Token': tok}});
-                const chats = await res.json();
-                const c = chats.find(x => x.id === cid);
-                return c ? (c.title || (c.type === 'direct' ? (c.members.find(m => m.user && m.user.id !== 'cmtch49ux00012exqiluormt8') || {}).user : null)?.name : null) : null;
-              }""", info.get('chatId'))
-              print('target chat label:', label)
-              if label:
-                  loc = page2.locator('aside').get_by_text(label, exact=True).first
-                  loc.click()
-                  page2.wait_for_timeout(3500)
-              sel_lottie = 'div[style*="pointer-events: none"][style*="width: 200px"][style*="height: 200px"]'
-              cnt = page2.locator(sel_lottie).count()
-              print('chat Lottie 200x200 containers:', cnt)
-              if cnt > 0:
-                  # check each visible container via full outerHTML diff
-                  res = page2.evaluate("""(sel) => {
-                    window.__chatLotties = Array.from(document.querySelectorAll(sel));
-                    window.__chatHtml = window.__chatLotties.map(el => el.innerHTML);
-                    return window.__chatLotties.length;
-                  }""", sel_lottie)
-                  page2.wait_for_timeout(1200)
-                  states = page2.evaluate("""() => window.__chatLotties.map((el, i) => ({connected: el.isConnected, changed: el.innerHTML !== window.__chatHtml[i]}))""")
-                  print('chat Lottie states after 1.2s:', states)
-              ctx2.close()
-              browser.close()
-          print('EXACT CHECKS DONE')
+              sel = "div[style*='pointer-events: none'][style*='width: 200px'][style*='height: 200px']"
+              rlist = page.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]')
+              for idx in range(min(8, rlist.count())):
+                  rlist.nth(idx).click()
+                  page.wait_for_timeout(2500)
+                  cnt = page.locator(sel).count()
+                  print('row', idx, 'lottie200 count:', cnt)
+                  if cnt > 0:
+                      # track all lottie 200 bubbles
+                      n = page.evaluate("""(s) => {
+                        const els = Array.from(document.querySelectorAll(s));
+                        window.__cl = els;
+                        window.__ch = els.map(e => e.innerHTML);
+                        return els.length;
+                      }""", sel)
+                      page.wait_for_timeout(1200)
+                      states = page.evaluate("() => window.__cl.map((e,i) => ({c: e.isConnected, changed: e.innerHTML !== window.__ch[i]}))")
+                      print('in-chat lottie states after 1.2s:', states)
+                      page.screenshot(path='chat-lottie.png')
+                      break
+              b.close()
           PY
-      - name: Upload screenshots
+      - name: Upload screenshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: final-perf-shots
-          path: final-*.png
+          name: chat-lottie-shot
+          path: chat-lottie.png
