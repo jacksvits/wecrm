@@ -38,98 +38,73 @@ jobs:
         run: |
           pip install --quiet playwright
           python -m playwright install --with-deps chromium
-      - name: Verify static lazy feed and animated chat
+      - name: Check picker static and chat pixel animation
         run: |
           python3 - <<'PY'
-          import json, time
+          import json
           from playwright.sync_api import sync_playwright
 
           info = json.loads([l for l in open('/tmp/tokens.json').read().splitlines() if l.strip().startswith('{')][-1])
-          print('chatId for tgs:', info.get('chatId'))
-
           with sync_playwright() as p:
               browser = p.chromium.launch()
 
-              # Mobile full scroll & lazy mount test
+              # 1. Picker static check after scrolling to mount multiple packs
               ctx = browser.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, is_mobile=True, has_touch=True)
               ctx.add_init_script(f"localStorage.setItem('token', '{info['admin']}');")
               page = ctx.new_page()
               page.goto('https://welans.cc/chat', wait_until='domcontentloaded')
               page.wait_for_timeout(4500)
-              rows = page.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]')
-              page.get_by_text('ВыЖИТЬ', exact=True).first.click() if page.get_by_text('ВыЖИТЬ', exact=True).count() else rows.nth(2).click()
+              page.get_by_text('ВыЖИТЬ', exact=True).first.click()
               page.wait_for_selector('button[title="Эмодзи и стикеры"]', timeout=20000)
               page.click('button[title="Эмодзи и стикеры"]')
               page.get_by_role('button', name='Стикеры', exact=True).first.click()
+              page.wait_for_timeout(1000)
+              for y in range(0, 4000, 400):
+                  page.evaluate("(y) => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (sc) sc.scrollTop = y; }", y)
+                  page.wait_for_timeout(60)
+              page.evaluate("() => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (sc) sc.scrollTop = 1200; }")
+              page.wait_for_timeout(2000)
+              get_svgs = "() => Array.from(document.querySelectorAll('button.emoji-cell svg')).map(s => s.outerHTML)"
+              s1 = page.evaluate(get_svgs)
               page.wait_for_timeout(1200)
-
-              # Bounded Python-driven scroll steps (no unbounded JS promises)
-              t_scroll = time.time()
-              for pos in range(0, 60000, 450):
-                  page.evaluate("""(y) => {
-                    const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                    if (!tab) return;
-                    let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                    const sc = Array.from(el.querySelectorAll('div')).find(d => d.style.overflowY === 'auto');
-                    if (!sc) return;
-                    if (y > sc.scrollHeight - sc.clientHeight) sc.scrollTop = 0; else sc.scrollTop = y;
-                  }""", pos)
-                  page.wait_for_timeout(35)
-              print('Scroll pass wall ms:', round((time.time() - t_scroll) * 1000))
-              cells = page.evaluate("""() => {
-                const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                return {cells: el.querySelectorAll('button.emoji-cell').length, svgs: el.querySelectorAll('button.emoji-cell svg').length, imgs: el.querySelectorAll('button.emoji-cell img').length};
-              }""")
-              print('After full scroll mounted cells:', json.dumps(cells))
-              page.evaluate("""() => {
-                const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh'));
-                if (sc) sc.scrollTop = 0;
-              }""")
-              page.wait_for_timeout(800)
-              page.screenshot(path='final-mobile-feed.png')
+              s2 = page.evaluate(get_svgs)
+              print('PICKER SVG count:', len(s1), 'all static (identical outerHTML):', s1 == s2 and len(s1) > 0)
+              assert len(s1) > 0 and s1 == s2
               ctx.close()
 
-              # Desktop chat .tgs animation check
-              if info.get('chatId'):
-                  ctx2 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
-                  ctx2.add_init_script(f"localStorage.setItem('token', '{info['admin']}');")
-                  page2 = ctx2.new_page()
-                  page2.goto('https://welans.cc/chat', wait_until='domcontentloaded')
-                  page2.wait_for_timeout(4500)
-                  # Fetch chats via API in browser to find label & click row
-                  label = page2.evaluate("""async (cid) => {
-                    const tok = localStorage.getItem('token');
-                    const res = await fetch('/api/chat/chats', {headers: {'X-Auth-Token': tok}});
-                    const chats = await res.json();
-                    const c = chats.find(x => x.id === cid);
-                    if (!c) return null;
-                    return c.title || (c.members && c.members.find(m => m.user && m.user.name) ? c.members[0].user.name : null);
-                  }""", info['chatId'])
-                  print('Chat label:', label)
-                  # find via API which index in visibleChats
-                  clicked_idx = page2.evaluate("""async (cid) => {
-                    const tok = localStorage.getItem('token');
-                    const res = await fetch('/api/chat/chats', {headers: {'X-Auth-Token': tok}});
-                    const chats = await res.json();
-                    return chats.findIndex(x => x.id === cid);
-                  }""", info['chatId'])
-                  print('chat index in list:', clicked_idx)
-                  if clicked_idx >= 0:
-                      rlist = page2.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]')
-                      rlist.nth(clicked_idx).click()
-                      page2.wait_for_timeout(3500)
-                      cnt = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg')).length""")
-                      print('Visible Lottie bubbles in chat:', cnt)
-                      if cnt > 0:
-                          h1 = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg'))[0].outerHTML""")
-                          page2.wait_for_timeout(1200)
-                          h2 = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg'))[0].outerHTML""")
-                          print('CHAT TGS ANIMATED:', h1 != h2)
-                          page2.screenshot(path='final-chat-tgs.png')
-                  ctx2.close()
+              # 2. Chat animation pixel check in Общий чат
+              ctx2 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
+              ctx2.add_init_script(f"localStorage.setItem('token', '{info['admin']}');")
+              page2 = ctx2.new_page()
+              page2.goto('https://welans.cc/chat', wait_until='domcontentloaded')
+              page2.wait_for_timeout(4500)
+              page2.get_by_text('Общий чат', exact=True).first.click()
+              page2.wait_for_timeout(3500)
+              boxes = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg')).map(d => { const r = d.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; })""")
+              print('Общий чат Lottie bubbles boxes:', boxes)
+              # pick one fully inside viewport
+              vis = [b for b in boxes if b['y'] > 60 and b['y'] + b['h'] < 860]
+              if vis:
+                  b0 = vis[-1]
+                  clip = {'x': b0['x'], 'y': b0['y'], 'width': b0['w'], 'height': b0['h']}
+                  pg1 = page2.screenshot(clip=clip)
+                  page2.wait_for_timeout(1000)
+                  pg2 = page2.screenshot(clip=clip)
+                  print('CHAT PIXEL ANIMATED (bytes differ):', pg1 != pg2)
+                  # scroll inner chat container far so bubble leaves viewport -> should pause
+                  page2.mouse.move(800, 400)
+                  for _ in range(10):
+                      page2.mouse.wheel(0, -1200)
+                      page2.wait_for_timeout(80)
+                  page2.wait_for_timeout(1500)
+                  boxes_after = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg')).map(d => { const r = d.getBoundingClientRect(); return {y: r.y}; })""")
+                  print('After scroll up boxes y:', boxes_after)
+                  page2.screenshot(path='chat-scrolled-away.png')
+              else:
+                  page2.screenshot(path='chat-scrolled-away.png')
+              ctx2.close()
               browser.close()
-          print('FINAL PERF VERIFY COMPLETED')
+          print('ALL CHECKS DONE')
           PY
       - name: Upload screenshots
         if: always()
