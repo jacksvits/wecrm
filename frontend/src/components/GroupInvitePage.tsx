@@ -326,14 +326,14 @@ function GuestChatBody({ chat, info, isExternal, userName, onExit, exiting }: {
   exiting: boolean;
 }) {
   const { requestJoinOrStart, info: confToast, phase } = useConference();
-  const [confActive, setConfActive] = useState<{ myStatus: string | null } | null>(null);
+  const [confActive, setConfActive] = useState<{ myStatus: string | null; participantCount: number } | null>(null);
 
   // Проверяем идущую конференцию в группе, чтобы показать баннер подключения
   useEffect(() => {
     let alive = true;
     const tick = () => {
       api.calls.conference.activeForChat(chat.id)
-        .then(r => { if (alive) setConfActive(r ? { myStatus: r.myStatus } : null); })
+        .then(r => { if (alive) setConfActive(r ? { myStatus: r.myStatus, participantCount: (r.conference.participants || []).filter((p: any) => p.status === 'joined').length } : null); })
         .catch(() => {});
     };
     tick();
@@ -408,7 +408,7 @@ function GuestChatBody({ chat, info, isExternal, userName, onExit, exiting }: {
           padding: '8px 12px', background: 'rgba(46,125,107,0.1)', borderBottom: '1px solid var(--border-color)', flexShrink: 0,
         }}>
           <div style={{ fontSize: 12, color: 'var(--text-primary)', fontWeight: 600 }}>
-            ● В группе идёт видеоконференция
+            ● В группе идёт видеоконференция{confActive.participantCount > 0 ? ` · в звонке: ${confActive.participantCount}` : ''}
           </div>
           <button type='button' onClick={() => requestJoinOrStart({ id: chat.id, title: chat.title || info.title })}
             style={{

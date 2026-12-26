@@ -193,7 +193,17 @@ export function Chat() {
   }, []);
   // Звонки: 1-на-1 — из карточки пользователя; конференция — из шапки группы
   const { startCall } = useCall();
-  const { startConference } = useConference();
+  const { startConference, joinActiveConference, phase: confPhase } = useConference();
+  // Карта идущих видеоконференций по групповым чатам пользователя: chatId -> { conferenceId, participantCount }
+  const [activeGroupConfs, setActiveGroupConfs] = useState<Record<string, { conferenceId: string; participantCount: number }>>({});
+  const loadActiveGroupConfs = useCallback(async () => {
+    try {
+      const list = await api.calls.conference.activeGroups();
+      const map: Record<string, { conferenceId: string; participantCount: number }> = {};
+      for (const x of (list || [])) map[x.chatId] = { conferenceId: x.conferenceId, participantCount: x.participantCount };
+      setActiveGroupConfs(map);
+    } catch { /* тихо */ }
+  }, []);
 
   const userRole = typeof user?.role === 'string' ? null : user?.role;
   const canAccessChat = userRole?.canAccessChat !== false;
@@ -211,6 +221,24 @@ export function Chat() {
     if (!canAccessChat) return;
     loadChats();
   }, [canAccessChat, loadChats]);
+
+  // Индикация идущих конференций: опрос раз в 20 с + мгновенные обновления по SSE (conference_state)
+  useEffect(() => {
+    if (!canAccessChat) return;
+    loadActiveGroupConfs();
+    const t = setInterval(loadActiveGroupConfs, 20000);
+    const onFocus = () => loadActiveGroupConfs();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [canAccessChat, loadActiveGroupConfs]);
+
+  // Обновляем баннер/значки сразу после входа или выхода из конференции с этого устройства
+  useEffect(() => { loadActiveGroupConfs(); }, [confPhase, loadActiveGroupConfs]);
 
   // Онлайн-статусы: раз в 30 секунд (heartbeat фронта обновляет lastActiveAt на бэке)
   useEffect(() => {
@@ -255,6 +283,7 @@ export function Chat() {
 
   // Обновление списка при изменениях в чатах
   const handleListSse = useCallback((event: any) => {
+    if (event.action === 'conference_state') loadActiveGroupConfs();
     if (['chats_changed', 'new_message', 'edit_message', 'chat_pinned', 'delete_message'].includes(event.action)) {
       loadChats();
     }
@@ -281,7 +310,7 @@ export function Chat() {
         return next;
       });
     }
-  }, [loadChats, user?.id]);
+  }, [loadChats, user?.id, loadActiveGroupConfs]);
   useRealtime(['chat'], handleListSse);
 
   const openNew = async (mode: 'direct' | 'group') => {
@@ -568,6 +597,13 @@ export function Chat() {
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                       }}>
                         {name}
+                        {chat.type === 'group' && activeGroupConfs[chat.id] && (
+                          <span title='В группе идёт видеоконференция' style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 6, color: '#34c759', verticalAlign: 'middle' }}>
+                            <svg width='16' height='16' viewBox='0 0 24 24' fill='currentColor'>
+                              <path d='M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z' />
+                            </svg>
+                          </span>
+                        )}
                         {chat.myMutedUntil && new Date(chat.myMutedUntil) > new Date() && (
                           <span title='Уведомления выключены' style={{ marginLeft: 4, fontSize: 11 }}>🔕</span>
                         )}
@@ -734,12 +770,16 @@ export function Chat() {
                 </div>
                 {selected.type === 'group' && (
                   <button
-                    onClick={() => startConference({ id: selected.id, title: chatDisplayName(selected, user?.id, canSeeAllSupport) })}
-                    title='Видеоконференция'
+                    onClick={() => activeGroupConfs[selected.id]
+                      ? joinActiveConference({ id: selected.id, title: chatDisplayName(selected, user?.id, canSeeAllSupport) })
+                      : startConference({ id: selected.id, title: chatDisplayName(selected, user?.id, canSeeAllSupport) })}
+                    title={activeGroupConfs[selected.id] ? 'Вступить в идущую конференцию' : 'Видеоконференция'}
                     style={{
                       marginLeft: 'auto', flexShrink: 0, display: 'flex', alignItems: 'center',
-                      background: 'none', border: 'none', cursor: 'pointer', padding: 4,
-                      color: 'var(--accent-color)',
+                      borderRadius: 8, cursor: 'pointer', padding: 4,
+                      background: activeGroupConfs[selected.id] ? 'rgba(52,199,89,0.15)' : 'none',
+                      border: 'none',
+                      color: activeGroupConfs[selected.id] ? '#34c759' : 'var(--accent-color)',
                     }}>
                     <svg width='22' height='22' viewBox='0 0 24 24' fill='currentColor'>
                       <path d='M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z' />
@@ -765,6 +805,25 @@ export function Chat() {
                   );
                 })()}
               </div>
+              )}
+              {selected.type === 'group' && (!isMobile || mobileView === 'chat') && activeGroupConfs[selected.id] && confPhase === 'idle' && (
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap',
+                  padding: '8px 14px', background: 'rgba(52,199,89,0.12)', borderBottom: '1px solid var(--border-color)', flexShrink: 0,
+                }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#34c759', display: 'inline-block', flexShrink: 0 }} />
+                    <span>В группе идёт видеоконференция{activeGroupConfs[selected.id].participantCount > 0 ? ` · в звонке: ${activeGroupConfs[selected.id].participantCount}` : ''}</span>
+                  </div>
+                  <button type='button'
+                    onClick={() => joinActiveConference({ id: selected.id, title: chatDisplayName(selected, user?.id, canSeeAllSupport) })}
+                    style={{
+                      background: 'var(--accent-color)', color: '#fff', border: 'none', borderRadius: 8,
+                      padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
+                    }}>
+                    Вступить в конференцию
+                  </button>
+                </div>
               )}
               {tgChatOpen ? (
                 <TelegramClient onClose={() => setTgChatOpen(false)} onUnread={setTgUnread} onActiveDialog={(id) => { tgActiveDialogRef.current = id; }} />

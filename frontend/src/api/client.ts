@@ -690,6 +690,10 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       history: (): Promise<CallConference[]> => fetchApi('/api/calls/conference/history'),
       activeForChat: (chatId: string): Promise<{ conference: CallConference; myStatus: string | null; isCreator: boolean } | null> =>
         fetchApi(`/api/calls/conference/chat/${chatId}/active`),
+      activeGroups: (): Promise<Array<{ chatId: string; conferenceId: string; status: string; participantCount: number; joinedUserIds: string[] }>> =>
+        fetchApi('/api/calls/conference/active-groups'),
+      joinActive: (id: string): Promise<CallConference> =>
+        fetchApi(`/api/calls/conference/${id}/join-active`, { method: 'POST' }),
       requestJoin: (id: string): Promise<{ ok: boolean }> =>
         fetchApi(`/api/calls/conference/${id}/request-join`, { method: 'POST' }),
       pendingRequests: (): Promise<Array<{ conferenceId: string; chatName: string; user: { id: string; name: string; avatar?: string | null } }>> =>

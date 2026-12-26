@@ -54,6 +54,7 @@ interface ConfContextValue {
   setTheme: (t: ConfTheme) => void;
   startConference: (chat: { id: string; title?: string | null }) => Promise<void>;
   requestJoinOrStart: (chat: { id: string; title?: string | null }) => Promise<void>;
+  joinActiveConference: (chat: { id: string; title?: string | null }) => Promise<void>;
   joinRequests: Array<{ conferenceId: string; chatName: string; user: { id: string; name: string; avatar?: string | null } }>;
   respondJoinRequest: (conferenceId: string, userId: string, allow: boolean) => Promise<void>;
   joinRequestState: { status: 'waiting' | 'rejected'; conferenceId: string; chatName?: string } | null;
@@ -674,6 +675,39 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     [callPhase, startConference, joinConference]
   );
 
+  // Вступление в идущую конференцию группы (для участников CRM — сразу; если конференции нет — начинает её)
+  const joinActiveConference = useCallback(
+    async (chat: { id: string; title?: string | null }) => {
+      if (phaseRef.current !== 'idle') { showInfo('Вы уже участвуете в конференции'); return; }
+      if (callPhase !== 'idle') { showInfo('Сначала завершите текущий звонок'); return; }
+      try {
+        const active = await api.calls.conference.activeForChat(chat.id);
+        if (!active) {
+          await startConference(chat);
+          return;
+        }
+        try {
+          await api.calls.conference.joinActive(active.conference.id);
+        } catch (e: any) {
+          // Внешний гость без прямого вступления — переходим на согласованный запрос разрешения создателя
+          if (e?.status === 403) {
+            await requestJoinOrStart(chat);
+            return;
+          }
+          throw e;
+        }
+        const confToJoin = active.conference;
+        confRef.current = confToJoin;
+        setConference(confToJoin);
+        setIsHost(confToJoin.host?.id === meIdRef.current);
+        await joinConference();
+      } catch (err: any) {
+        showInfo(err.message || 'Не удалось войти в конференцию');
+      }
+    },
+    [callPhase, startConference, joinConference, requestJoinOrStart]
+  );
+
   const cancelJoinWait = useCallback(() => {
     const w = joinWaitRef.current;
     joinWaitRef.current = null;
@@ -714,7 +748,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     phase, conference, peers, localStream, muted, videoOff, duration, info, isHost,
     theme, setTheme,
     startConference, accept, decline, leave, toggleMute, toggleVideo,
-    requestJoinOrStart, joinRequests, respondJoinRequest, joinRequestState, cancelJoinWait,
+    requestJoinOrStart, joinActiveConference, joinRequests, respondJoinRequest, joinRequestState, cancelJoinWait,
   };
 
   return <ConfContext.Provider value={value}>{children}</ConfContext.Provider>;

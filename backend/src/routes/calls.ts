@@ -321,8 +321,17 @@ function toConfClient(conf: any) {
   };
 }
 
+// SSE-уведомление участникам группового чата о смене состояния видеоконференции (индикация в списке чатов и баннер)
+async function notifyGroupConfState(chatId: string) {
+  try {
+    const ms = await prisma.chatMember.findMany({ where: { chatId }, select: { userId: true } });
+    broadcastToUsers('chat', ms.map(m => m.userId), { action: 'conference_state', chatId });
+  } catch { /* уведомление не должно ломать звонок */ }
+}
+
 // Завершение конференции: статус, очистка комнаты, уведомление всех связанных
 async function finishConference(confId: string, status: 'ended' | 'cancelled') {
+  const before = await prisma.callConference.findUnique({ where: { id: confId }, select: { chatId: true } });
   await prisma.callConference.update({
     where: { id: confId },
     data: { status, endedAt: new Date() },
@@ -340,6 +349,7 @@ async function finishConference(confId: string, status: 'ended' | 'cancelled') {
   for (const p of parts) {
     sendCallEvent(p.userId, { type: 'conference_ended', conferenceId: confId });
   }
+  if (before?.chatId) await notifyGroupConfState(before.chatId);
 }
 
 // Начать видеоконференцию группового чата: все участники чата (кроме хоста)
@@ -392,6 +402,7 @@ router.post('/conference', async (req: AuthRequest, res) => {
       include: confInclude,
     });
     openConfRoom(conference.id, userId);
+    await notifyGroupConfState(chatId);
 
     const chatName = chat.title || 'Групповой чат';
     const from = { id: userId, name: req.user!.name, avatar: (req.user as any).avatar || null };
@@ -425,6 +436,31 @@ router.post('/conference', async (req: AuthRequest, res) => {
 });
 
 // Активная конференция конкретного группового чата — для кнопки «Видеозвонок» и баннера идущего звонка
+// Активные конференции во всех групповых чатах текущего пользователя — для индикации в списке чатов
+router.get('/conference/active-groups', async (req: AuthRequest, res) => {
+  try {
+    const userId = req.user!.id;
+    const confs = await prisma.callConference.findMany({
+      where: { status: { in: ['ringing', 'ongoing'] }, chat: { type: 'group', members: { some: { userId } } } },
+      select: {
+        id: true,
+        chatId: true,
+        status: true,
+        participants: { where: { status: 'joined' }, select: { userId: true } },
+      },
+    });
+    res.json(confs.map(c => ({
+      chatId: c.chatId,
+      conferenceId: c.id,
+      status: c.status,
+      participantCount: c.participants.length,
+      joinedUserIds: c.participants.map(p => p.userId),
+    })));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 router.get('/conference/chat/:chatId/active', async (req: AuthRequest, res) => {
   try {
     const chatId = String(req.params.chatId || '');
@@ -562,6 +598,68 @@ router.post('/conference/:id/cancel-join-request', async (req: AuthRequest, res)
 // Вступить в конференцию (принять приглашение) или переподключиться после
 // перезагрузки страницы. Возвращает список уже вступивших — новичок сам
 // создаёт WebRTC-офферы к каждому из них.
+// Прямое вступление участника CRM в уже идущую конференцию группового чата по кнопке «Вступить в конференцию»
+router.post('/conference/:id/join-active', async (req: AuthRequest, res) => {
+  try {
+    const userId = req.user!.id;
+    const conf = await prisma.callConference.findUnique({
+      where: { id: req.params.id },
+      include: { chat: { include: { members: true } }, participants: true },
+    });
+    if (!conf) return res.status(404).json({ error: 'Конференция не найдена' });
+    if (!['ringing', 'ongoing'].includes(conf.status)) {
+      return res.status(409).json({ error: 'Видеоконференция уже завершена' });
+    }
+    if (!conf.chat || !conf.chat.members.some(m => m.userId === userId)) {
+      return res.status(403).json({ error: 'Вы не участник этой группы' });
+    }
+    const me = conf.participants.find(p => p.userId === userId);
+    // Внешний гость может вступать напрямую только если он приглашён; иначе — через запрос разрешения создателя
+    if (req.user!.isExternalGuest && me?.status !== 'invited' && me?.status !== 'joined') {
+      return res.status(403).json({ error: 'Для вступления в идущую конференцию требуется разрешение создателя группы' });
+    }
+    if (await findActiveCall(userId)) {
+      return res.status(409).json({ error: 'Вы заняты другим звонком' });
+    }
+    const room = getConfRoom(conf.id);
+    if (!room?.participants.has(userId) && isUserInConference(userId)) {
+      return res.status(409).json({ error: 'Вы уже участвуете в другой конференции' });
+    }
+
+    // Если in-memory комнаты нет (например, после перезапуска backend) — восстанавливаем из БД
+    if (!getConfRoom(conf.id)) {
+      openConfRoom(conf.id, conf.hostId);
+      for (const p of conf.participants) {
+        if (p.status === 'joined') joinConfRoom(conf.id, p.userId);
+      }
+    }
+    await prisma.callConferenceParticipant.upsert({
+      where: { conferenceId_userId: { conferenceId: conf.id, userId } },
+      update: { status: 'joined', leftAt: null, ...(me?.status !== 'joined' ? { joinedAt: new Date() } : {}) },
+      create: { conferenceId: conf.id, userId, status: 'joined', joinedAt: new Date() },
+    });
+    const updated = await prisma.callConference.update({
+      where: { id: conf.id },
+      data: { status: 'ongoing', startedAt: conf.startedAt || new Date() },
+      include: confInclude,
+    });
+    joinConfRoom(conf.id, userId);
+
+    const meBrief = { id: userId, name: req.user!.name, avatar: (req.user as any).avatar || null };
+    if (me?.status !== 'joined') {
+      for (const p of updated.participants) {
+        if (p.userId !== userId && p.status === 'joined') {
+          sendCallEvent(p.userId, { type: 'conference_participant_joined', conferenceId: conf.id, user: meBrief });
+        }
+      }
+    }
+    await notifyGroupConfState(conf.chatId);
+    res.json(toConfClient(updated));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 router.post('/conference/:id/accept', async (req: AuthRequest, res) => {
   try {
     const conf = await prisma.callConference.findUnique({
@@ -611,6 +709,7 @@ router.post('/conference/:id/accept', async (req: AuthRequest, res) => {
       include: confInclude,
     });
     joinConfRoom(conf.id, req.user!.id);
+    await notifyGroupConfState(conf.chatId);
 
     // Оповещаем вступивших: к новичку полетят их офферы
     const meBrief = { id: req.user!.id, name: req.user!.name, avatar: (req.user as any).avatar || null };
@@ -699,6 +798,7 @@ router.post('/conference/:id/leave', async (req: AuthRequest, res) => {
         });
       }
     }
+    await notifyGroupConfState(conf.chatId);
     res.json({ success: true });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
