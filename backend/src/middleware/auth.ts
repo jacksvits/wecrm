@@ -119,7 +119,8 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
       (p === '/api/users/heartbeat' && req.method === 'POST') ||
       (p === '/api/stickers' && req.method === 'GET') ||
       (p === '/api/uploads' && req.method === 'POST') ||
-      p.startsWith('/api/chat/');
+      p.startsWith('/api/chat/') ||
+      p.startsWith('/api/calls/conference');
     if (!allowed) return res.status(403).json({ error: 'Гостевой доступ ограничен этим чатом' });
   }
   next();

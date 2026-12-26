@@ -4,7 +4,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ChatRoom } from './ChatRoom';
+import { ConferenceWindow } from './ConferenceWindow';
+import { ConferenceJoinModals } from './ConferenceJoinModals';
 import { useAuth } from '../hooks/useAuth';
+import { CallProvider } from '../context/CallContext';
+import { ConferenceProvider, useConference } from '../context/ConferenceContext';
+import { api } from '../api/client';
 import type { ChatSummary } from '../types';
 
 interface InviteInfo {
@@ -195,54 +200,21 @@ export function GroupInvitePage() {
   const isExternal = !!user?.isExternalGuest || (user?.email || '').endsWith('@group-invite.local');
   const memberCountLabel = info ? `${info.memberCount} ${pluralParticipants(info.memberCount)}` : '';
 
-  // Экран самого группового чата
+  // Экран самого группового чата (с провайдерами конференций и окном видеосозвона)
   if (chat && info) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100dvh', minHeight: 0, background: 'var(--bg-primary, #f5f8f6)' }}>
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px',
-          background: 'var(--bg-card)', borderBottom: '1px solid var(--border-color)', flexShrink: 0,
-        }}>
-          {chat.avatar ? (
-            <img src={chat.avatar} alt='' style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-          ) : (
-            <div style={{
-              width: 40, height: 40, borderRadius: '50%', color: '#fff', flexShrink: 0,
-              background: 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19,
-            }}>👥</div>
-          )}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {chat.title || info.title}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {isExternal ? `Гостевой вход · вы: ${user?.name || ''}` : 'Групповой чат WeLANS'}
-            </div>
-          </div>
-          {isExternal ? (
-            <button onClick={handleExitGuest} disabled={exiting} title='Покинуть группу и выйти'
-              style={{
-                background: 'none', border: '1px solid var(--border-color)', borderRadius: 10, padding: '7px 11px',
-                fontSize: 12, color: 'var(--text-muted)', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
-                opacity: exiting ? 0.6 : 1,
-              }}>
-              {exiting ? 'Выход…' : 'Выйти'}
-            </button>
-          ) : (
-            <button onClick={() => { window.location.href = '/chat'; }}
-              style={{
-                background: 'var(--accent-color)', border: 'none', borderRadius: 10, padding: '7px 12px',
-                fontSize: 12, color: '#fff', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
-              }}>
-              Открыть в CRM
-            </button>
-          )}
-        </div>
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          <ChatRoom key={chat.id} chat={chat} wallpaper isStaff={false} />
-        </div>
-      </div>
+      <CallProvider>
+        <ConferenceProvider>
+          <GuestChatBody
+            chat={chat}
+            info={info}
+            isExternal={isExternal}
+            userName={user?.name || ''}
+            onExit={handleExitGuest}
+            exiting={exiting}
+          />
+        </ConferenceProvider>
+      </CallProvider>
     );
   }
 
@@ -341,6 +313,118 @@ export function GroupInvitePage() {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function GuestChatBody({ chat, info, isExternal, userName, onExit, exiting }: {
+  chat: ChatSummary;
+  info: InviteInfo;
+  isExternal: boolean;
+  userName: string;
+  onExit: () => void;
+  exiting: boolean;
+}) {
+  const { requestJoinOrStart, info: confToast, phase } = useConference();
+  const [confActive, setConfActive] = useState<{ myStatus: string | null } | null>(null);
+
+  // Проверяем идущую конференцию в группе, чтобы показать баннер подключения
+  useEffect(() => {
+    let alive = true;
+    const tick = () => {
+      api.calls.conference.activeForChat(chat.id)
+        .then(r => { if (alive) setConfActive(r ? { myStatus: r.myStatus } : null); })
+        .catch(() => {});
+    };
+    tick();
+    const t = setInterval(tick, 8000);
+    return () => { alive = false; clearInterval(t); };
+  }, [chat.id, phase]);
+
+  const showConfBanner = !!confActive && phase === 'idle';
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100dvh', minHeight: 0, background: 'var(--bg-primary, #f5f8f6)' }}>
+      {confToast && (
+        <div style={{
+          position: 'fixed', top: 'calc(12px + env(safe-area-inset-top, 0px))', left: '50%', transform: 'translateX(-50%)', zIndex: 2600,
+          background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-color)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.2)', borderRadius: 12, padding: '9px 16px', fontSize: 13,
+        }}>{confToast}</div>
+      )}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px',
+        background: 'var(--bg-card)', borderBottom: '1px solid var(--border-color)', flexShrink: 0,
+      }}>
+        {chat.avatar ? (
+          <img src={chat.avatar} alt='' style={{ width: 38, height: 38, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+        ) : (
+          <div style={{
+            width: 38, height: 38, borderRadius: '50%', color: '#fff', flexShrink: 0,
+            background: 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18,
+          }}>👥</div>
+        )}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {chat.title || info.title}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            {isExternal ? `Гостевой вход · вы: ${userName}` : 'Групповой чат WeLANS'}
+          </div>
+        </div>
+        <button type='button' title='Видеосозвон с участниками группы' onClick={() => requestJoinOrStart({ id: chat.id, title: chat.title || info.title })}
+          style={{
+            width: 38, height: 38, borderRadius: '50%', background: 'rgba(76,217,100,0.16)', border: 'none', cursor: 'pointer',
+            color: 'var(--accent-color, #2e7d6b)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+          }}>
+          <svg width='21' height='21' viewBox='0 0 24 24' fill='currentColor'>
+            <path d='M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z' />
+          </svg>
+        </button>
+        {isExternal ? (
+          <button onClick={onExit} disabled={exiting} title='Покинуть группу и выйти'
+            style={{
+              background: 'none', border: '1px solid var(--border-color)', borderRadius: 10, padding: '7px 10px',
+              fontSize: 12, color: 'var(--text-muted)', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
+              opacity: exiting ? 0.6 : 1,
+            }}>
+            {exiting ? 'Выход…' : 'Выйти'}
+          </button>
+        ) : (
+          <button onClick={() => { window.location.href = '/chat'; }}
+            style={{
+              background: 'var(--accent-color)', border: 'none', borderRadius: 10, padding: '7px 10px',
+              fontSize: 12, color: '#fff', cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
+            }}>
+            В CRM
+          </button>
+        )}
+      </div>
+
+      {showConfBanner && (
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+          padding: '8px 12px', background: 'rgba(46,125,107,0.1)', borderBottom: '1px solid var(--border-color)', flexShrink: 0,
+        }}>
+          <div style={{ fontSize: 12, color: 'var(--text-primary)', fontWeight: 600 }}>
+            ● В группе идёт видеоконференция
+          </div>
+          <button type='button' onClick={() => requestJoinOrStart({ id: chat.id, title: chat.title || info.title })}
+            style={{
+              background: 'var(--accent-color, #2e7d6b)', border: 'none', color: '#fff', borderRadius: 8,
+              padding: '6px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
+            }}>
+            {confActive?.myStatus === 'invited' || confActive?.myStatus === 'joined' ? 'Присоединиться' : 'Запросить подключение'}
+          </button>
+        </div>
+      )}
+
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <ChatRoom key={chat.id} chat={chat} wallpaper isStaff={false} />
+      </div>
+      <ConferenceWindow />
+      <ConferenceJoinModals />
     </div>
   );
 }

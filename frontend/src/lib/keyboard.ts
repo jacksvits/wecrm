@@ -8,3 +8,10 @@ export function isMobileKeyboard(): boolean {
   }
   return navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
+
+// Отправлять ли сообщение по Enter в зависимости от настроек профиля и типа клавиатуры.
+// По умолчанию сохраняется прежнее поведение: мобильная — только кнопкой, десктоп — по Enter.
+export function shouldSendOnEnter(user?: { chatEnterSendMobile?: boolean; chatEnterSendDesktop?: boolean } | null): boolean {
+  if (isMobileKeyboard()) return user?.chatEnterSendMobile ?? false;
+  return user?.chatEnterSendDesktop ?? true;
+}

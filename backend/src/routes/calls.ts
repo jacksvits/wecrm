@@ -424,6 +424,141 @@ router.post('/conference', async (req: AuthRequest, res) => {
   }
 });
 
+// Активная конференция конкретного группового чата — для кнопки «Видеозвонок» и баннера идущего звонка
+router.get('/conference/chat/:chatId/active', async (req: AuthRequest, res) => {
+  try {
+    const chatId = String(req.params.chatId || '');
+    const userId = req.user!.id;
+    const member = await prisma.chatMember.findUnique({ where: { chatId_userId: { chatId, userId } } });
+    if (!member) return res.status(403).json({ error: 'Вы не участник этого чата' });
+    const conf = await prisma.callConference.findFirst({
+      where: { chatId, status: { in: ['ringing', 'ongoing'] } },
+      include: confInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!conf) return res.json(null);
+    const me = conf.participants.find((p: any) => p.userId === userId);
+    res.json({ conference: toConfClient(conf), myStatus: me?.status || null, isCreator: conf.chatId ? (await prisma.chat.findUnique({ where: { id: chatId }, select: { createdById: true } }))?.createdById === userId : false });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Запрос гостя на подключение к уже идущей видеоконференции — разрешение даёт создатель группы
+router.post('/conference/:id/request-join', async (req: AuthRequest, res) => {
+  try {
+    const userId = req.user!.id;
+    const conf = await prisma.callConference.findUnique({
+      where: { id: req.params.id },
+      include: { chat: { include: { members: true } }, participants: true },
+    });
+    if (!conf || !['ringing', 'ongoing'].includes(conf.status)) {
+      return res.status(409).json({ error: 'Видеоконференция уже завершена' });
+    }
+    if (!conf.chat || !conf.chat.members.some(m => m.userId === userId)) {
+      return res.status(403).json({ error: 'Вы не участник этой группы' });
+    }
+    const me = conf.participants.find(p => p.userId === userId);
+    if (me?.status === 'joined') return res.json({ ok: true, alreadyJoined: true });
+
+    const avatar = (await prisma.user.findUnique({ where: { id: userId }, select: { avatar: true } }))?.avatar || null;
+    await prisma.callConferenceParticipant.upsert({
+      where: { conferenceId_userId: { conferenceId: conf.id, userId } },
+      update: { status: 'requested', leftAt: null },
+      create: { conferenceId: conf.id, userId, status: 'requested' },
+    });
+    const creatorId = conf.chat.createdById;
+    if (creatorId && creatorId !== userId) {
+      sendCallEvent(creatorId, {
+        type: 'conference_join_request',
+        conferenceId: conf.id,
+        chatName: conf.chat.title || 'Групповой чат',
+        user: { id: userId, name: req.user!.name, avatar },
+      });
+    }
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Неотвеченные запросы на подключение для создателя группы (дополнение к WS — если создатель не был онлайн в момент запроса)
+router.get('/conference/pending-requests', async (req: AuthRequest, res) => {
+  try {
+    const userId = req.user!.id;
+    const confs = await prisma.callConference.findMany({
+      where: { status: { in: ['ringing', 'ongoing'] }, chat: { createdById: userId } },
+      include: { chat: { select: { title: true } }, participants: { include: { user: userBrief } } },
+      take: 20,
+    });
+    const out: any[] = [];
+    for (const c of confs) {
+      for (const p of c.participants as any[]) {
+        if (p.status === 'requested' && p.userId !== userId) {
+          out.push({
+            conferenceId: c.id,
+            chatName: c.chat?.title || 'Групповой чат',
+            user: { id: p.userId, name: p.user?.name || 'Гость', avatar: p.user?.avatar || null },
+          });
+        }
+      }
+    }
+    res.json(out);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Решение создателя группы по запросу на подключение: разрешить / отклонить
+router.post('/conference/:id/respond-join', async (req: AuthRequest, res) => {
+  try {
+    const { userId: targetUserId, allow } = z.object({ userId: z.string().min(1), allow: z.boolean() }).parse(req.body);
+    const conf = await prisma.callConference.findUnique({
+      where: { id: req.params.id },
+      include: { chat: { select: { createdById: true } } },
+    });
+    if (!conf) return res.status(404).json({ error: 'Конференция не найдена' });
+    if (conf.chat?.createdById !== req.user!.id) {
+      return res.status(403).json({ error: 'Разрешить подключение может только создатель группы' });
+    }
+    if (!['ringing', 'ongoing'].includes(conf.status)) {
+      return res.status(409).json({ error: 'Видеоконференция уже завершена' });
+    }
+    await prisma.callConferenceParticipant.updateMany({
+      where: { conferenceId: conf.id, userId: targetUserId },
+      data: { status: allow ? 'invited' : 'rejected' },
+    });
+    sendCallEvent(targetUserId, {
+      type: allow ? 'conference_join_approved' : 'conference_join_rejected',
+      conferenceId: conf.id,
+    });
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Гость отменяет свой запрос на подключение до ответа создателя
+router.post('/conference/:id/cancel-join-request', async (req: AuthRequest, res) => {
+  try {
+    const userId = req.user!.id;
+    const conf = await prisma.callConference.findUnique({
+      where: { id: req.params.id },
+      include: { chat: { select: { createdById: true } } },
+    });
+    if (!conf) return res.status(404).json({ error: 'Конференция не найдена' });
+    await prisma.callConferenceParticipant.deleteMany({
+      where: { conferenceId: conf.id, userId, status: 'requested' },
+    });
+    if (conf.chat?.createdById && conf.chat.createdById !== userId) {
+      sendCallEvent(conf.chat.createdById, { type: 'conference_join_cancelled', conferenceId: conf.id, userId });
+    }
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // Вступить в конференцию (принять приглашение) или переподключиться после
 // перезагрузки страницы. Возвращает список уже вступивших — новичок сам
 // создаёт WebRTC-офферы к каждому из них.

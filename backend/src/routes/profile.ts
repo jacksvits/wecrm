@@ -30,6 +30,8 @@ const updateSchema = z.object({
   notifyDeal: z.boolean().optional(),
   notifyNews: z.boolean().optional(),
   soundEnabled: z.boolean().optional(),
+  chatEnterSendMobile: z.boolean().optional(),
+  chatEnterSendDesktop: z.boolean().optional(),
   mobileNav: z.array(z.string()).optional(),
   timezone: z.string().nullable().optional(),
   // Телефон (только один). Указывается один раз: при совпадении с телефоном
@@ -77,6 +79,8 @@ router.get('/', async (req: any, res) => {
     notifyDeal: user.notifyDeal,
     notifyNews: user.notifyNews,
     soundEnabled: user.soundEnabled,
+    chatEnterSendMobile: user.chatEnterSendMobile ?? false,
+    chatEnterSendDesktop: user.chatEnterSendDesktop ?? true,
     createdAt: user.createdAt,
     lastActiveAt: user.lastActiveAt,
   });
@@ -157,6 +161,8 @@ router.patch('/', async (req: any, res) => {
       notifyDeal: user.notifyDeal,
       notifyNews: user.notifyNews,
       soundEnabled: user.soundEnabled,
+      chatEnterSendMobile: user.chatEnterSendMobile ?? false,
+      chatEnterSendDesktop: user.chatEnterSendDesktop ?? true,
       lastActiveAt: user.lastActiveAt,
     });
   } catch (err: any) {

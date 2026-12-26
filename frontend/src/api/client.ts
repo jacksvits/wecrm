@@ -688,6 +688,16 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       active: (): Promise<{ conference: CallConference; role: 'host' | 'invitee'; myStatus: 'invited' | 'joined' } | null> =>
         fetchApi('/api/calls/conference/active'),
       history: (): Promise<CallConference[]> => fetchApi('/api/calls/conference/history'),
+      activeForChat: (chatId: string): Promise<{ conference: CallConference; myStatus: string | null; isCreator: boolean } | null> =>
+        fetchApi(`/api/calls/conference/chat/${chatId}/active`),
+      requestJoin: (id: string): Promise<{ ok: boolean }> =>
+        fetchApi(`/api/calls/conference/${id}/request-join`, { method: 'POST' }),
+      pendingRequests: (): Promise<Array<{ conferenceId: string; chatName: string; user: { id: string; name: string; avatar?: string | null } }>> =>
+        fetchApi('/api/calls/conference/pending-requests'),
+      respondJoin: (id: string, userId: string, allow: boolean): Promise<{ ok: boolean }> =>
+        fetchApi(`/api/calls/conference/${id}/respond-join`, { method: 'POST', body: JSON.stringify({ userId, allow }) }),
+      cancelJoinRequest: (id: string): Promise<{ ok: boolean }> =>
+        fetchApi(`/api/calls/conference/${id}/cancel-join-request`, { method: 'POST' }),
     },
   },
   // === Мультитенантность платформы (организации) ===

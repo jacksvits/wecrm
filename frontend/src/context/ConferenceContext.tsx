@@ -53,6 +53,11 @@ interface ConfContextValue {
   theme: ConfTheme;
   setTheme: (t: ConfTheme) => void;
   startConference: (chat: { id: string; title?: string | null }) => Promise<void>;
+  requestJoinOrStart: (chat: { id: string; title?: string | null }) => Promise<void>;
+  joinRequests: Array<{ conferenceId: string; chatName: string; user: { id: string; name: string; avatar?: string | null } }>;
+  respondJoinRequest: (conferenceId: string, userId: string, allow: boolean) => Promise<void>;
+  joinRequestState: { status: 'waiting' | 'rejected'; conferenceId: string; chatName?: string } | null;
+  cancelJoinWait: () => void;
   accept: () => Promise<void>;
   decline: () => void;
   leave: () => void;
@@ -85,6 +90,9 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const [info, setInfo] = useState<string | null>(null);
   const [isHost, setIsHost] = useState(false);
   const [theme, setThemeState] = useState<ConfTheme>(loadTheme);
+  const [joinRequests, setJoinRequests] = useState<Array<{ conferenceId: string; chatName: string; user: { id: string; name: string; avatar?: string | null } }>>([]);
+  const [joinRequestState, setJoinRequestState] = useState<{ status: 'waiting' | 'rejected'; conferenceId: string; chatName?: string } | null>(null);
+  const joinWaitRef = useRef<{ conferenceId: string } | null>(null);
 
   const setTheme = useCallback((t: ConfTheme) => {
     try { localStorage.setItem(CONF_THEME_KEY, t); } catch { /* приватный режим */ }
@@ -444,7 +452,44 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
           );
           break;
         }
+        case 'conference_join_request': {
+          if (!msg.conferenceId || !msg.user) break;
+          setJoinRequests(prev => prev.some(x => x.conferenceId === msg.conferenceId && x.user.id === msg.user.id)
+            ? prev
+            : [...prev, { conferenceId: msg.conferenceId, chatName: msg.chatName || 'Групповой чат', user: msg.user }]);
+          break;
+        }
+        case 'conference_join_cancelled': {
+          if (msg.conferenceId && msg.userId) {
+            setJoinRequests(prev => prev.filter(x => !(x.conferenceId === msg.conferenceId && x.user.id === msg.userId)));
+          }
+          break;
+        }
+        case 'conference_join_approved': {
+          if (joinWaitRef.current?.conferenceId === msg.conferenceId) {
+            joinWaitRef.current = null;
+            setJoinRequestState(null);
+            const stub = { id: msg.conferenceId, type: 'video', status: 'ongoing', participants: [] } as unknown as CallConference;
+            confRef.current = stub;
+            setConference(stub);
+            joinConference();
+          }
+          break;
+        }
+        case 'conference_join_rejected': {
+          if (joinWaitRef.current?.conferenceId === msg.conferenceId) {
+            joinWaitRef.current = null;
+            setJoinRequestState({ status: 'rejected', conferenceId: msg.conferenceId });
+            showInfo('Создатель группы отклонил запрос на подключение');
+          }
+          break;
+        }
         case 'conference_ended': {
+          if (joinWaitRef.current?.conferenceId === msg.conferenceId) {
+            joinWaitRef.current = null;
+            setJoinRequestState(null);
+          }
+          setJoinRequests(prev => prev.filter(x => x.conferenceId !== msg.conferenceId));
           if (!conf || conf.id !== msg.conferenceId) return;
           const wasIncoming = phaseRef.current === 'incoming';
           resetToIdle();
@@ -465,7 +510,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     ws.onerror = () => {
       ws.close();
     };
-  }, [handleConfSignal, removePeer, resetToIdle, callPhase]);
+  }, [handleConfSignal, removePeer, resetToIdle, callPhase, joinConference]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -600,10 +645,76 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     setVideoOff(next);
   }, [videoOff]);
 
+  const requestJoinOrStart = useCallback(
+    async (chat: { id: string; title?: string | null }) => {
+      if (phaseRef.current !== 'idle') { showInfo('Вы уже участвуете в конференции'); return; }
+      if (callPhase !== 'idle') { showInfo('Сначала завершите текущий звонок'); return; }
+      try {
+        const active = await api.calls.conference.activeForChat(chat.id);
+        if (!active) {
+          await startConference(chat);
+          return;
+        }
+        const myStatus = active.myStatus;
+        if (myStatus === 'invited' || myStatus === 'joined') {
+          setConference(active.conference);
+          confRef.current = active.conference;
+          setIsHost(false);
+          await joinConference();
+          return;
+        }
+        // Внешний гость и конференция уже идёт — запрашиваем разрешение у создателя группы
+        await api.calls.conference.requestJoin(active.conference.id);
+        joinWaitRef.current = { conferenceId: active.conference.id };
+        setJoinRequestState({ status: 'waiting', conferenceId: active.conference.id, chatName: active.conference.chatName || chat.title || undefined });
+      } catch (err: any) {
+        showInfo(err.message || 'Не удалось подключиться к видеоконференции');
+      }
+    },
+    [callPhase, startConference, joinConference]
+  );
+
+  const cancelJoinWait = useCallback(() => {
+    const w = joinWaitRef.current;
+    joinWaitRef.current = null;
+    setJoinRequestState(null);
+    if (w) api.calls.conference.cancelJoinRequest(w.conferenceId).catch(() => {});
+  }, []);
+
+  const respondJoinRequest = useCallback(async (conferenceId: string, userId: string, allow: boolean) => {
+    try {
+      await api.calls.conference.respondJoin(conferenceId, userId, allow);
+    } catch (err: any) {
+      showInfo(err.message || 'Не удалось ответить на запрос');
+    } finally {
+      setJoinRequests(prev => prev.filter(x => !(x.conferenceId === conferenceId && x.user.id === userId)));
+    }
+  }, []);
+
+  // Дополнительно опрашиваем неотвеченные запросы для групп создателя (если WS пропустил запрос)
+  useEffect(() => {
+    const tick = () => {
+      api.calls.conference.pendingRequests().then(list => {
+        if (!list?.length) return;
+        setJoinRequests(prev => {
+          const next = [...prev];
+          for (const r of list) {
+            if (!next.some(x => x.conferenceId === r.conferenceId && x.user.id === r.user.id)) next.push(r);
+          }
+          return next;
+        });
+      }).catch(() => {});
+    };
+    tick();
+    const t = setInterval(tick, 20000);
+    return () => clearInterval(t);
+  }, []);
+
   const value: ConfContextValue = {
     phase, conference, peers, localStream, muted, videoOff, duration, info, isHost,
     theme, setTheme,
     startConference, accept, decline, leave, toggleMute, toggleVideo,
+    requestJoinOrStart, joinRequests, respondJoinRequest, joinRequestState, cancelJoinWait,
   };
 
   return <ConfContext.Provider value={value}>{children}</ConfContext.Provider>;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../api/client';
 import { playMessageSound } from '../lib/sound';
-import { isMobileKeyboard } from '../lib/keyboard';
+import { shouldSendOnEnter } from '../lib/keyboard';
 import { loadSoundSettings, getSoundSettings } from '../lib/soundSettings';
 import { startGlobalChatSession, isViewingChatRoom } from '../lib/notificationSuppress';
 import { ChatMessage, FileAttachment, User } from '../types';
@@ -311,8 +311,8 @@ export function GlobalChat({ wallpaper }: { wallpaper?: boolean }) {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // На телефоне Enter переносит строку, отправка только кнопкой
-    if (e.key === 'Enter' && !e.shiftKey && !isMobileKeyboard()) {
+    // Отправка по Enter или только кнопкой — настройка пользователя в профиле
+    if (e.key === 'Enter' && !e.shiftKey && shouldSendOnEnter(user)) {
       e.preventDefault();
       send();
     }

@@ -12,7 +12,7 @@ import { VideoNoteRecorder } from './VideoNoteRecorder';
 import { VideoNotePlayer } from './GlobalChat';
 import { useRealtime } from '../hooks/useRealtime';
 import { startViewingChatRoom } from '../lib/notificationSuppress';
-import { isMobileKeyboard } from '../lib/keyboard';
+import { isMobileKeyboard, shouldSendOnEnter } from '../lib/keyboard';
 import type { ChatMessage, ChatSummary, ChatRead, FileAttachment, Task } from '../types';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -984,14 +984,14 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
             value={text}
             onChange={e => handleTextChange(e.target.value)}
             onKeyDown={(e: React.KeyboardEvent) => {
-              // На телефоне Enter переносит строку, отправка только кнопкой
-              if (e.key === 'Enter' && !e.shiftKey && !isMobileKeyboard()) {
+              // Отправка по Enter или только кнопкой — настройка пользователя для мобильной/десктопной версии
+              if (e.key === 'Enter' && !e.shiftKey && shouldSendOnEnter(user)) {
                 e.preventDefault();
                 if (editing) handleEditSave(); else doSend();
               }
               if (e.key === 'Escape' && editing) { setEditing(null); setText(''); }
             }}
-            enterKeyHint="enter"
+            enterKeyHint={shouldSendOnEnter(user) ? "send" : "enter"}
             placeholder={editing ? 'Отредактируйте сообщение…' : 'Написать сообщение…'}
             rows={Math.min(4, Math.max(1, text.split('\n').length))}
             style={{

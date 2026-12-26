@@ -96,6 +96,9 @@ model User {
   notifyDeal        Boolean @default(true) @map("notify_deal")
   notifyNews        Boolean @default(true) @map("notify_news")
   soundEnabled      Boolean @default(true) @map("sound_enabled")
+  // Отправка сообщения в чате по Enter (отдельно для мобильной и десктопной версии)
+  chatEnterSendMobile  Boolean @default(false) @map("chat_enter_send_mobile")
+  chatEnterSendDesktop Boolean @default(true) @map("chat_enter_send_desktop")
 
   // Novofon extension (internal number)
   novofonExtension String? @map("novofon_extension")

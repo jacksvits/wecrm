@@ -54,6 +54,7 @@ import { CallProvider, useCall } from './context/CallContext' ;
 import { ConferenceProvider, useConference } from './context/ConferenceContext' ;
 import { CallWindow } from './components/CallWindow' ;
 import { ConferenceWindow } from './components/ConferenceWindow' ;
+import { ConferenceJoinModals } from './components/ConferenceJoinModals' ;
 import { WebPhoneWidget } from './components/WebPhoneWidget' ;
 import { FloatingGlobalChat } from './components/FloatingGlobalChat' ;
 import { AppErrorBoundary } from './components/AppErrorBoundary' ;
@@ -70,6 +71,7 @@ function CallOverlay() {
     {toast && <div style={{ position: 'fixed', top: 'calc(16px + env(safe-area-inset-top, 0px))', left: '50%', transform: 'translateX(-50%)', zIndex: 2000, background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow)', borderRadius: 12, padding: '10px 18px', fontSize: 14 }}>{toast}</div>}
     <CallWindow />
     <ConferenceWindow />
+    <ConferenceJoinModals />
     <WebPhoneWidget />
   </>) ;
 }
