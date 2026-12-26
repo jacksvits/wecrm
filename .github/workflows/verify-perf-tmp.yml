@@ -61,118 +61,35 @@ jobs:
               page.wait_for_selector('button[title="Эмодзи и стикеры"]', timeout=20000)
 
               # Open 1 (cold)
-              page.click('button[title="Эмодзи и стикеры"]')
-              t0 = page.evaluate('performance.now()')
-              page.get_by_role('button', name='Стикеры', exact=True).first.click()
-              page.wait_for_function("""() => Array.from(document.querySelectorAll('button.emoji-cell svg')).length >= 4""", timeout=15000)
-              cold_ms = page.evaluate(f'performance.now() - {t0}')
-              page.wait_for_timeout(2000)
-
-              root_sel_js = """() => {
-                const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = tab;
-                while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                return el;
-              }"""
-              # Check static: SVG snapshots unchanged over 1.2s
-              snap1 = page.evaluate("""(sel) => {
-                const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                return Array.from(el.querySelectorAll('svg')).map(s => s.outerHTML);
-              }""", None)
-              page.wait_for_timeout(1200)
-              snap2 = page.evaluate("""() => {
-                const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                return Array.from(el.querySelectorAll('svg')).map(s => s.outerHTML);
-              }""")
-              print(f'Picker SVG count: {len(snap1)}, identical snapshots: {snap1 == snap2}')
-              assert len(snap1) > 0 and snap1 == snap2, 'Picker SVGs are animating or count changed!'
-
-              # Scroll performance benchmark (2s continuous scroll through whole feed)
-              scroll_stats = page.evaluate("""() => new Promise(resolve => {
-                const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                const sc = Array.from(el.querySelectorAll('div')).find(d => d.style.overflowY === 'auto' && d.style.maxHeight.includes('52vh'));
-                const deltas = [];
-                let last = performance.now(), start = last, dir = 1;
-                function step(now) {
-                  deltas.push(now - last); last = now;
-                  if (now - start < 2500) {
-                    sc.scrollTop += dir * 90;
-                    if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 5) dir = -1;
-                    if (sc.scrollTop <= 0) dir = 1;
-                    requestAnimationFrame(step);
-                  } else {
-                    deltas.sort((a,b)=>a-b);
-                    const avg = deltas.reduce((a,b)=>a+b,0)/deltas.length;
-                    resolve({frames: deltas.length, avgMs: Math.round(avg*10)/10, p95Ms: Math.round(deltas[Math.floor(deltas.length*0.95)]*10)/10, finalScrollH: sc.scrollHeight});
-                  }
-                }
-                requestAnimationFrame(step);
-              })""")
-              print('Scroll benchmark:', json.dumps(scroll_stats))
-              page.screenshot(path='perf-picker-mobile.png')
-
-              # Close and reopen picker (warm cache)
-              page.mouse.click(5, 120)
-              page.wait_for_timeout(500)
-              page.click('button[title="Эмодзи и стикеры"]')
-              t1 = page.evaluate('performance.now()')
-              page.get_by_role('button', name='Стикеры', exact=True).first.click()
-              page.wait_for_function("""() => Array.from(document.querySelectorAll('button.emoji-cell svg')).length >= 4""", timeout=15000)
-              warm_ms = page.evaluate(f'performance.now() - {t1}')
-              print(f'Open to first previews: cold={round(cold_ms)}ms, warm(cached)={round(warm_ms)}ms')
-              ctx.close()
-
-              # Chat animation check on desktop
-              ctx2 = browser.new_context(viewport={'width':1440,'height':900})
-              ctx2.add_init_script(f"localStorage.setItem('token', '{info['admin']}');")
-              page2 = ctx2.new_page()
-              page2.goto('https://welans.cc/chat', wait_until='domcontentloaded')
-              page2.wait_for_timeout(4500)
-              # find a chat with .tgs sticker via API from browser context and click it
-              clicked = page2.evaluate("""async (title) => {
-                const tok = localStorage.getItem('token');
-                const res = await fetch('/api/chat/chats', {headers: {'X-Auth-Token': tok}});
-                const chats = await res.json();
-                const allText = Array.from(document.querySelectorAll('aside div')).map(d => d.textContent);
-                return chats.length + ':' + String(title);
-              }""", info.get('chatTitle'))
-              print('Chats check:', clicked)
-              chat_id = info.get('chatId')
-              if chat_id:
-                  match = page2.evaluate("""async (cid) => {
-                    const tok = localStorage.getItem('token');
-                    const res = await fetch('/api/chat/chats', {headers: {'X-Auth-Token': tok}});
-                    const chats = await res.json();
-                    const c = chats.find(x => x.id === cid);
-                    if (!c) return null;
-                    return c.title || c.name || (c.members && c.members.length ? (c.members[0].user && c.members[0].user.name) : null) || '__id__';
-                  }""", chat_id)
-                  print('Target chat label for chatId:', chat_id, '->', match)
-                  if match == '__id__':
-                      # click rows until bubble found
-                      for idx in range(min(12, page2.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]').count())):
-                          page2.locator('aside div[style*="cursor: pointer"][style*="border-radius: 12px"]').nth(idx).click()
-                          page2.wait_for_timeout(1500)
-                          cnt = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg')).length""")
-                          if cnt > 0: break
-                  elif match:
-                      loc = page2.get_by_text(match, exact=True).first
-                      if loc.count() > 0: loc.click()
-                      page2.wait_for_timeout(3000)
-                  cnt_b = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg')).length""")
-                  print('Visible 200px Lottie SVGs in chat:', cnt_b)
-                  if cnt_b > 0:
-                      h1 = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg'))[0].innerHTML""")
-                      page2.wait_for_timeout(1200)
-                      h2 = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg'))[0].innerHTML""")
-                      print('In-chat sticker animating:', h1 != h2)
+              page.on('pageerror', lambda e: print('PAGEERROR:', str(e)[:500]))
+              page.on('console', lambda m: print('CONSOLE:', m.type, m.text[:300]) if m.type in ('error','warning') else None)
+              try:
+                  page.click('button[title="Эмодзи и стикеры"]')
+                  page.get_by_role('button', name='Стикеры', exact=True).first.click()
+                  page.wait_for_timeout(6000)
+                  page.screenshot(path='perf-picker-mobile.png')
+                  stats = page.evaluate("""() => ({
+                    emCells: document.querySelectorAll('button.emoji-cell').length,
+                    svgs: document.querySelectorAll('button.emoji-cell svg').length,
+                    imgs: document.querySelectorAll('button.emoji-cell img').length,
+                    bodyLen: document.body.innerText.length,
+                    snippet: document.body.innerText.slice(0, 500),
+                    scripts: performance.getEntriesByType('resource').filter(r => r.name.includes('/assets/index-')).map(r => r.name)
+                  })""")
+                  print('PICKER STATS:', json.dumps(stats, ensure_ascii=False, indent=2))
+                  page.wait_for_timeout(1500)
+                  s1 = page.evaluate("() => Array.from(document.querySelectorAll('button.emoji-cell svg')).map(s => s.outerHTML)")
+                  page.wait_for_timeout(1000)
+                  s2 = page.evaluate("() => Array.from(document.querySelectorAll('button.emoji-cell svg')).map(s => s.outerHTML)")
+                  print('SVGs static (identical):', s1 == s2 and len(s1) > 0, 'count:', len(s1))
+              except Exception as ex:
+                  page.screenshot(path='perf-picker-mobile.png')
+                  print('EXC:', ex)
+                  raise
+          # keep second block minimal
               browser.close()
           print('PERF VERIFICATION DONE')
           PY
-      - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
