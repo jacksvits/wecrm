@@ -12,5 +12,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Beget getData read A records
-      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"${SSH_USER}@${SSH_HOST}\" 'bash -s' <<'REMOTE'\nset -e\npython3 - <<'PY'\nimport re, json, urllib.request, urllib.parse\nacct = open('/home/crm/.acme.sh/account.conf').read()\nuser = re.search(r\"SAVED_Beget_Username='([^']+)'\", acct).group(1)\npwd = re.search(r\"SAVED_Beget_Password='([^']+)'\", acct).group(1)\nfor fqdn in ['turn.welans.cc', 'welans.cc']:\n    q = {'login': user, 'passwd': pwd, 'input_format': 'json', 'output_format': 'json', 'input_data': json.dumps({'fqdn': fqdn})}\n    url = 'https://api.beget.com/api/dns/getData?' + urllib.parse.urlencode(q)\n    raw = urllib.request.urlopen(url, timeout=20).read().decode()\n    resp = json.loads(raw)\n    print('fqdn', fqdn, 'status:', resp.get('status'))\n    if resp.get('status') == 'success':\n        res = resp['answer']['result']\n        print('top keys:', list(res.keys()))\n        print('A:', json.dumps(res.get('A'), ensure_ascii=False)[:1200])\n        if fqdn == 'welans.cc':\n            for k in res:\n                if isinstance(res[k], list) and len(res[k]) < 6:\n                    print(k, json.dumps(res[k], ensure_ascii=False)[:600])\n    else:\n        print('err snippet:', raw[:300])\nPY\nREMOTE\n"
+    - name: Dump haproxy cfg b64 and cert SAN
+      run: 'set -euo pipefail
+
+        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
+
+        SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+
+        sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" ''bash -s'' <<''REMOTE''
+
+        set +e
+
+        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
+
+        SUDO() { printf ''%s\n'' "$SSHPASS" | sudo -S "$@" 2>/dev/null; }
+
+        echo "=== haproxy cfg b64 ==="
+
+        base64 -w0 /home/crm/wecrm/haproxy/haproxy.cfg; echo
+
+        echo "=== www.welans.ru cert SAN ==="
+
+        SUDO openssl x509 -in /etc/letsencrypt/live/www.welans.ru/fullchain.pem -noout -subject -ext subjectAltName -enddate
+
+        echo "=== other beget creds search (names/files only) ==="
+
+        SUDO grep -rlE "api\.beget\.com|Beget_Password|BEGET_" /home/crm --include=''*.py'' --include=''*.sh'' --include=''*.js'' --include=''*.json'' --include=''*.env'' --include=''*.conf'' 2>/dev/null | grep -vE ''acme.sh/(dnsapi|deploy)'' | head -10
+
+        REMOTE
+
+        '
