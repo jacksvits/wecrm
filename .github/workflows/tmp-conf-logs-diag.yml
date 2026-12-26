@@ -1,0 +1,36 @@
+name: tmp-conf-logs-diag
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+env:
+  SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+  SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+  SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Fetch call conference logs
+      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"${SSH_USER}@${SSH_HOST}\" 'bash -s' <<'REMOTE'\ncd /home/crm/wecrm\ndate -u\necho \"active pair: $(cat .active-pair)\"\nfor C in wecrm-backend-1 wecrm-green-backend-1; do\n  if docker ps --format '{{.Names}}' | grep -qx \"$C\"; then\n    echo \"=== LOGS from $C last 90m ===\"\n    docker logs \"$C\" --since 90m 2>&1 | grep -iE \"CallsWS|conf_signal|conference|\\[Conf\\]|conference_join|ws.*error|signal\" | tail -200\n  fi\ndone\ndocker exec wecrm-db-1 psql -U crm -d wecrm -c \"\\d call_conferences\"\ndocker exec wecrm-db-1 psql -U crm -d wecrm -c \"\\d call_conference_participants\"\nREMOTE\n"
+    - name: Fetch conference DB rows and push logs
+      run: 'set -euo pipefail
+
+        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
+
+        SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+
+        sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" ''bash -s'' <<''REMOTE''
+
+        cd /home/crm/wecrm
+
+        docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT * FROM call_conferences ORDER BY created_at DESC LIMIT 8" || docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT * FROM call_conferences ORDER BY \"createdAt\" DESC LIMIT 8"
+
+        docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT * FROM call_conference_participants ORDER BY created_at DESC LIMIT 25" || docker exec wecrm-db-1 psql -U crm -d wecrm -c "SELECT * FROM call_conference_participants ORDER BY \"createdAt\" DESC LIMIT 25"
+
+        docker logs wecrm-email-worker-1 --since 60m 2>&1 | grep -iE ''push|conference'' | tail -30
+
+        REMOTE
+
+        '
