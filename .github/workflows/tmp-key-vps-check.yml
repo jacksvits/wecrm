@@ -1,0 +1,16 @@
+name: tmp-key-vps-check
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+env:
+  SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+  SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+  SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Test key ssh to VPS
+      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"${SSH_USER}@${SSH_HOST}\" 'bash -s' <<'REMOTE'\nset +e\necho \"EXT IP split:\"\ncurl -s4 --max-time 8 ifconfig.me | sed 's/\\./ . /g'; echo\nfor target in root@217.177.73.225 root@89.23.5.137 crm@217.177.73.225 ubuntu@217.177.73.225; do\n  echo \"Testing key ssh to $target:\"\n  ssh -o BatchMode=yes -o ConnectTimeout=6 -o StrictHostKeyChecking=accept-new -i ~/.ssh/id_ed25519 \"$target\" 'echo SSH_OK $(hostname) $(whoami)' 2>&1 | tail -2\ndone\nREMOTE\n"
