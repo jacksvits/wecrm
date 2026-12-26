@@ -4,7 +4,18 @@ name: tmp-turn-only-pair-video
 permissions:
   contents: read
 jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      WECRM_SSH_PASSWORD: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+    - name: Apply coturn external-ip mapping and allowed-peer-ip
+      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)\nfor i in 1 2 3 4 5 6; do\n  if sshpass -e ssh \"${SSH_OPTS[@]}\" \"$SSH_USER@$SSH_HOST\" 'bash -s' <<'REMOTE'\nset -u\npython3 - <<'PY'\np = '/home/crm/coturn/turnserver.conf'\ns = open(p).read()\n# remove previous external-ip lines and add public/private mapping\nlines = [l for l in s.splitlines() if not l.startswith('external-ip=') and not l.startswith('allowed-peer-ip=') and l != 'allow-loopback-peers']\nlines.append('external-ip=89.23.5.137/192.168.8.145')\nlines.append('allowed-peer-ip=89.23.5.137')\nlines.append('allow-loopback-peers')\nopen(p, 'w').write('\\n'.join(lines) + '\\n')\nPY\nchmod 644 /home/crm/coturn/turnserver.conf\ncat /home/crm/coturn/turnserver.conf\ndocker rm -f coturn\ndocker run -d --name coturn --restart unless-stopped --net=host \\\n  -v /home/crm/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro \\\n  -v /home/crm/coturn/tls:/etc/coturn/tls:ro \\\n  --entrypoint turnserver \\\n  coturn/coturn:latest \\\n  -c /etc/coturn/turnserver.conf\nsleep 5\ndocker logs coturn --tail 10 2>&1\nREMOTE\n  then exit 0; fi\n  sleep 8\ndone\nexit 1\n"
   pair:
+    needs: fix
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -12,7 +23,7 @@ jobs:
       SSH_USER: ${{ secrets.WECRM_SSH_USER }}
       SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
     steps:
-    - name: TURN-only video local pair via coturn
+    - name: TURN-only video test after fix
       run: 'set -euo pipefail
 
         sudo apt-get update -qq >/dev/null
