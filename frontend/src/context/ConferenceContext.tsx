@@ -68,10 +68,12 @@ interface ConfContextValue {
 
 const ConfContext = createContext<ConfContextValue | null>(null);
 
+// Несколько независимых STUN-серверов (Cloudflare + Google): если один закрыт провайдером,
+// srflx-кандидаты всё равно собираются с остальных. Недоступный внешний TURN из списка убран —
+// он не давал relay-кандидатов и только увеличивал время установки соединения.
 const ICE_SERVERS: RTCIceServer[] = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  // TURN добавим при необходимости (coturn) — пока STUN + host candidates,
-  // как в одиночных звонках CallContext
+  { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
+  { urls: ['stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
 ];
 
 export function ConferenceProvider({ children }: { children: React.ReactNode }) {
@@ -105,6 +107,12 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const wsRef = useRef<WebSocket | null>(null);
   const pcsRef = useRef<Record<string, RTCPeerConnection>>({});
   const pendingSignalsRef = useRef<Record<string, ConfSignalData[]>>({});
+  // Последовательная очередь сигналов на каждого пира (защита от параллельной обработки SDP/ICE)
+  const signalQueueRef = useRef<Record<string, Promise<void>>>({});
+  // ICE-кандидаты, пришедшие до установки remoteDescription
+  const iceQueueRef = useRef<Record<string, RTCIceCandidateInit[]>>({});
+  // Данные пользователей для плиток (на случай, если поток придёт раньше списка участников)
+  const peerUsersRef = useRef<Record<string, { id: string; name: string; avatar?: string | null }>>({});
   const streamRef = useRef<MediaStream | null>(null);
   const confRef = useRef<CallConference | null>(null);
   const meIdRef = useRef<string>('');
@@ -135,8 +143,14 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const patchPeer = useCallback((userId: string, patch: Partial<ConfPeer>) => {
     setPeers((prev) => {
       const cur = prev[userId];
-      if (!cur) return prev;
-      return { ...prev, [userId]: { ...cur, ...patch } };
+      const baseUser = cur?.user || peerUsersRef.current[userId] || { id: userId, name: 'Участник' };
+      const nextPeer: ConfPeer = {
+        user: baseUser,
+        stream: cur ? cur.stream : null,
+        connecting: cur ? cur.connecting : true,
+        ...patch,
+      };
+      return { ...prev, [userId]: nextPeer };
     });
   }, []);
 
@@ -166,6 +180,8 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     });
     pcsRef.current = {};
     pendingSignalsRef.current = {};
+    signalQueueRef.current = {};
+    iceQueueRef.current = {};
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -211,12 +227,8 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
         if (!mountedRef.current) return;
         if (pc.connectionState === 'connected') {
           patchPeer(userId, { connecting: false });
-        } else if (
-          pc.connectionState === 'failed' ||
-          pc.connectionState === 'closed' ||
-          pc.connectionState === 'disconnected'
-        ) {
-          // Участник пропал (закрыл вкладку) — убираем его плитку
+        } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          // Только failed/closed разрывают пир — disconnected бывает временным при смене сети Wi-Fi/LTE
           removePeer(userId);
         }
       };
@@ -231,7 +243,14 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const ensurePeer = useCallback(
     (userId: string): RTCPeerConnection | null => {
       const existing = pcsRef.current[userId];
-      if (existing) return existing;
+      if (existing) {
+        if (existing.signalingState === 'closed' || existing.connectionState === 'closed') {
+          try { existing.close(); } catch { /* уже закрыт */ }
+          delete pcsRef.current[userId];
+        } else {
+          return existing;
+        }
+      }
       const stream = streamRef.current;
       if (!stream) return null;
       const pc = createPeerConnection(userId);
@@ -245,7 +264,8 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     async (userId: string) => {
       const pc = ensurePeer(userId);
       if (!pc) return;
-      await pc.setLocalDescription(await pc.createOffer());
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
       if (pcsRef.current[userId] === pc && pc.localDescription) {
         sendConfSignal(userId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
       }
@@ -253,35 +273,64 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     [ensurePeer, sendConfSignal]
   );
 
-  const handleConfSignal = useCallback(
+  const flushIceQueue = useCallback(async (fromUserId: string, pc: RTCPeerConnection) => {
+    const list = iceQueueRef.current[fromUserId] || [];
+    if (!list.length || !pc.remoteDescription) return;
+    iceQueueRef.current[fromUserId] = [];
+    for (const c of list) {
+      try { await pc.addIceCandidate(c); } catch (err) { console.warn('[Conf] addIceCandidate (queued):', err); }
+    }
+  }, []);
+
+  const processConfSignal = useCallback(
     async (fromUserId: string, data: ConfSignalData) => {
       let pc: RTCPeerConnection | null = pcsRef.current[fromUserId] || null;
-      // Оффер от вступающего пришёл раньше, чем мы успели создать pc — создаём
-      // сразу (роль отвечающего); без медиа пока не ответить — в очередь
       if (!pc && data.kind === 'sdp' && data.sdp?.type === 'offer') {
         pc = ensurePeer(fromUserId);
       }
       if (!pc) {
-        (pendingSignalsRef.current[fromUserId] ||= []).push(data);
+        if (data.kind === 'ice' && data.candidate) {
+          (iceQueueRef.current[fromUserId] ||= []).push(data.candidate);
+        } else {
+          (pendingSignalsRef.current[fromUserId] ||= []).push(data);
+        }
         return;
       }
-      try {
-        if (data.kind === 'sdp' && data.sdp) {
-          await pc.setRemoteDescription(data.sdp);
-          if (data.sdp.type === 'offer') {
-            await pc.setLocalDescription(await pc.createAnswer());
-            if (pcsRef.current[fromUserId] === pc && pc.localDescription) {
-              sendConfSignal(fromUserId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
-            }
+      if (data.kind === 'sdp' && data.sdp) {
+        await pc.setRemoteDescription(data.sdp);
+        // Сначала ставим SDP, затем докладываем все накопленные ICE-кандидаты
+        await flushIceQueue(fromUserId, pc);
+        if (data.sdp.type === 'offer') {
+          await pc.setLocalDescription(await pc.createAnswer());
+          if (pcsRef.current[fromUserId] === pc && pc.localDescription) {
+            sendConfSignal(fromUserId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
           }
-        } else if (data.kind === 'ice' && data.candidate) {
-          await pc.addIceCandidate(data.candidate);
         }
-      } catch (err) {
-        console.error('[Conf] Signal handling error:', err);
+      } else if (data.kind === 'ice' && data.candidate) {
+        if (!pc.remoteDescription) {
+          (iceQueueRef.current[fromUserId] ||= []).push(data.candidate);
+        } else {
+          try {
+            await pc.addIceCandidate(data.candidate);
+          } catch (err) {
+            console.warn('[Conf] addIceCandidate:', err);
+          }
+        }
       }
     },
-    [ensurePeer, sendConfSignal]
+    [ensurePeer, flushIceQueue, sendConfSignal]
+  );
+
+  // Сигналы одному пиру обрабатываются строго по очереди: offer -> setRemoteDescription -> ICE
+  const handleConfSignal = useCallback(
+    (fromUserId: string, data: ConfSignalData) => {
+      const prev = signalQueueRef.current[fromUserId] || Promise.resolve();
+      signalQueueRef.current[fromUserId] = prev
+        .catch(() => {})
+        .then(() => processConfSignal(fromUserId, data))
+        .catch((err) => console.error('[Conf] Signal handling error:', err));
+    },
+    [processConfSignal]
   );
 
   const flushPendingSignals = useCallback(() => {
@@ -348,6 +397,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
       // Офферы к каждому, кто уже в звонке (мы — вступающий, офферим мы)
       const meId = meIdRef.current;
       for (const p of updated.participants) {
+        if (p.user) peerUsersRef.current[p.userId] = p.user;
         if (p.userId !== meId && p.status === 'joined' && p.user) {
           const peerUser = p.user;
           setPeers((prev) => ({
@@ -405,21 +455,24 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
         }
         case 'conference_participant_joined': {
           if (!conf || conf.id !== msg.conferenceId || !msg.user) return;
-          setConference((cur) =>
-            cur
-              ? {
-                  ...cur,
-                  participants: cur.participants.map((p) =>
+          peerUsersRef.current[msg.user.id] = msg.user;
+          setConference((cur) => {
+            if (!cur) return cur;
+            const exists = cur.participants.some((p) => p.userId === msg.user.id);
+            return {
+              ...cur,
+              participants: exists
+                ? cur.participants.map((p) =>
                     p.userId === msg.user.id ? { ...p, status: 'joined' as const, joinedAt: new Date().toISOString() } : p
-                  ),
-                }
-              : cur
-          );
-          // Вступивший сам пришлёт нам оффер — ждём, плитку показываем сразу
-          if (msg.user.id !== meIdRef.current && !pcsRef.current[msg.user.id]) {
+                  )
+                : [...cur.participants, { userId: msg.user.id, status: 'joined' as const, joinedAt: new Date().toISOString(), user: msg.user }],
+            };
+          });
+          // Вступивший сам пришлёт нам оффер — плитку показываем сразу, существующий поток не затираем
+          if (msg.user.id !== meIdRef.current) {
             setPeers((prev) =>
               prev[msg.user.id]
-                ? prev
+                ? { ...prev, [msg.user.id]: { ...prev[msg.user.id], user: msg.user } }
                 : { ...prev, [msg.user.id]: { user: msg.user, stream: null, connecting: true } }
             );
           }
@@ -594,11 +647,13 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
         }
         setPhase('active');
         startDurationTimer();
+        // Офферы, пришедшие пока пользователь выдавал доступ к камере — обрабатываем сразу
+        flushPendingSignals();
       } catch (err: any) {
         showInfo(err.message || 'Не удалось начать конференцию');
       }
     },
-    [setupMedia, resetToIdle, callPhase, startDurationTimer]
+    [setupMedia, resetToIdle, callPhase, startDurationTimer, flushPendingSignals]
   );
 
   const accept = useCallback(async () => {

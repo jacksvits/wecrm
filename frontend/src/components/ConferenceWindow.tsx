@@ -99,6 +99,12 @@ export function ConferenceWindow() {
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const [showThemePicker, setShowThemePicker] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640);
+  useEffect(() => {
+    const onResize = () => setIsNarrow(window.innerWidth < 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // === Спикер-режим: доминантный говорящий по уровню микрофона ===
   const [dominantId, setDomininantId] = useState<string | null>(null);
@@ -219,6 +225,7 @@ export function ConferenceWindow() {
     </div>
   );
 
+  // Своя камера — всегда внизу справа над кнопками управления, чтобы не перекрывать шапку
   const localPip = localStream && (
     <video
       ref={localVideoRef}
@@ -227,10 +234,10 @@ export function ConferenceWindow() {
       muted
       style={{
         position: 'absolute',
-        right: 16,
-        bottom: theme === 'speaker' ? 'auto' : 'calc(104px + env(safe-area-inset-bottom, 0px))',
-        top: theme === 'speaker' ? 64 : 'auto',
-        width: 104, height: 140, objectFit: 'cover', borderRadius: 12,
+        right: 12,
+        bottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
+        top: 'auto',
+        width: isNarrow ? 88 : 112, height: isNarrow ? 118 : 150, objectFit: 'cover', borderRadius: 12,
         zIndex: 3, background: '#000',
         boxShadow: '0 2px 10px rgba(0,0,0,0.5)',
         opacity: videoOff ? 0.4 : 1,
@@ -302,14 +309,17 @@ export function ConferenceWindow() {
         display: 'flex', flexDirection: 'column', color: colors.text,
       }}>
         <div style={{
-          padding: 'calc(12px + env(safe-area-inset-top, 0px)) 16px 8px', flexShrink: 0,
-          display: 'flex', alignItems: 'center', gap: 10, color: colors.text,
+          padding: 'calc(12px + env(safe-area-inset-top, 0px)) 14px 8px', flexShrink: 0,
+          display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: isNarrow ? '3px 8px' : '4px 12px', color: colors.text,
         }}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>«{conference.chatName || 'Конференция'}»</div>
-          <div style={{ fontSize: 13, color: colors.textMuted }}>
+          <div style={{
+            fontSize: 15, fontWeight: 600, minWidth: 0, flex: '1 1 180px',
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          }}>«{conference.chatName || 'Конференция'}»</div>
+          <div style={{ fontSize: 12, color: colors.textMuted, flexShrink: 0 }}>
             {speakerName ? `${speakerName} говорит` : 'Слушаем…'}
           </div>
-          <div style={{ fontSize: 13, color: colors.textMuted, marginLeft: 'auto' }}>{formatDuration(duration)}</div>
+          <div style={{ fontSize: 13, color: colors.textMuted, marginLeft: 'auto', flexShrink: 0 }}>{formatDuration(duration)}</div>
         </div>
         <div style={{ flex: 1, minHeight: 0, padding: '0 12px', display: 'flex', flexDirection: 'column' }}>
           {main ? (
@@ -343,7 +353,7 @@ export function ConferenceWindow() {
 
   // === Тема: светлая с панелью участников ===
   if (theme === 'light-panel') {
-    const panelW = 280;
+    const panelW = isNarrow ? 0 : 280;
     return (
       <div style={{
         position: 'fixed', inset: 0, zIndex: 1001, background: colors.bg,
@@ -358,7 +368,7 @@ export function ConferenceWindow() {
           }}>
             {peerList.length === 0 ? emptyState : peerList.map((p) => <PeerTile key={p.user.id} peer={p} colors={colors} />)}
           </div>
-          <div style={{
+          {!isNarrow && <div style={{
             width: panelW, flexShrink: 0, borderRadius: 14, padding: '12px 10px',
             background: theme === 'light-panel' ? '#fff' : '#1c1f26',
             border: '1px solid rgba(128,128,128,0.25)',
@@ -394,7 +404,7 @@ export function ConferenceWindow() {
                 ))}
               </>
             )}
-          </div>
+          </div>}
         </div>
         {localPip}
         {controls}
