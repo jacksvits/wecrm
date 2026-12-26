@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Read full haproxy cfg and version
+    - name: Check coturn TLS logs
       run: 'set -euo pipefail
 
         export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
@@ -21,32 +21,14 @@ jobs:
 
         sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" ''bash -s'' <<''REMOTE''
 
-        set +e
+        docker logs coturn --tail 40 2>&1
 
-        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
+        openssl x509 -in /home/crm/coturn/tls/cert.pem -noout -text 2>/dev/null | grep -E "Public Key Algorithm|Signature Algorithm" | head -4
 
-        SUDO() { printf ''%s\n'' "$SSHPASS" | sudo -S "$@"; }
+        cat /home/crm/coturn/turnserver.conf | grep -v password
 
-        docker exec wecrm-haproxy-1 haproxy -v
-
-        SUDO base64 /home/crm/wecrm/haproxy/haproxy.cfg > /tmp/hp.b64
-
-        echo "B64START"
-
-        cat /tmp/hp.b64
-
-        echo "B64END"
+        docker inspect coturn --format ''Cmd={{json .Config.Cmd}} Entry={{json .Config.Entrypoint}}''
 
         REMOTE
-
-        python3 - <<''PY''
-
-        import subprocess
-
-        r = subprocess.run([''curl'', ''-skI'', ''--max-time'', ''8'', ''https://www.welans.ru/''], capture_output=True, text=True)
-
-        print(''www.welans.ru HEAD:'', r.stdout[:400])
-
-        PY
 
         '
