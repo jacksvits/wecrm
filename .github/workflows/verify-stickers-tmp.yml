@@ -1,0 +1,167 @@
+name: Verify Stickers UI (temporary)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Server-side API checks and JWT mint
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' > /tmp/tokens.json <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+          ACTIVE=$(cat .active-pair 2>/dev/null || echo blue)
+          if [ "$ACTIVE" = green ]; then BE=wecrm-green-backend-1; PORT=4002; else BE=wecrm-backend-1; PORT=4000; fi
+          echo "Active pair=$ACTIVE backend=$BE" >&2
+          grep -c "stickers" /app/src/index.ts >/dev/null 2>&1 || true
+          docker exec "$BE" grep -c "десктопной версии" /app/src/routes/stickers.ts
+          FE=$(docker ps --format '{{.Names}}' | grep -E 'frontend' | grep -v staging | head -1)
+          echo "Frontend container: $FE" >&2
+          docker exec "$FE" sh -c 'grep -rl "52vh" /usr/share/nginx/html/assets/ | head -5'
+          ADMIN_ID=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM \"users\" u JOIN \"roles\" r ON u.\"roleId\" = r.id WHERE r.name='admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          USER_ID=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT u.id FROM \"users\" u LEFT JOIN \"roles\" r ON u.\"roleId\" = r.id WHERE COALESCE(r.name,'user') <> 'admin' ORDER BY u.\"createdAt\" LIMIT 1")
+          TOKENS=$(docker exec -e ADMIN_ID="$ADMIN_ID" -e USER_ID="$USER_ID" "$BE" node -e "const j=require('jsonwebtoken');console.log(JSON.stringify({admin:j.sign({id:process.env.ADMIN_ID},process.env.JWT_SECRET,{expiresIn:'20m'}),user:j.sign({id:process.env.USER_ID},process.env.JWT_SECRET,{expiresIn:'20m'})}))")
+          ADMIN_TOK=$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['admin'])" "$TOKENS")
+          USER_TOK=$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['user'])" "$TOKENS")
+          BASE="http://127.0.0.1:$PORT"
+          echo "=== GET /api/stickers ===" >&2
+          curl -s -o /tmp/st.json -w "%{http_code}" -H "X-Auth-Token: $ADMIN_TOK" "$BASE/api/stickers" | grep -qx 200
+          python3 -c "import json; d=json.load(open('/tmp/st.json')); print('Packs:', len(d), [p['title'] for p in d])" >&2
+          echo "=== POST mobile UA (expect 403) ===" >&2
+          CODE=$(curl -s -o /tmp/r1.json -w "%{http_code}" -X POST -A "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148" -H "X-Auth-Token: $ADMIN_TOK" "$BASE/api/stickers")
+          echo "$CODE $(cat /tmp/r1.json)" >&2
+          [ "$CODE" = "403" ] && grep -q "десктопной версии" /tmp/r1.json
+          echo "=== DELETE mobile UA (expect 403) ===" >&2
+          CODE=$(curl -s -o /tmp/r2.json -w "%{http_code}" -X DELETE -A "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36" -H "X-Auth-Token: $ADMIN_TOK" "$BASE/api/stickers/nonexistent_pack_check")
+          echo "$CODE $(cat /tmp/r2.json)" >&2
+          [ "$CODE" = "403" ] && grep -q "десктопной версии" /tmp/r2.json
+          echo "=== POST desktop UA non-admin (expect 403) ===" >&2
+          CODE=$(curl -s -o /tmp/r3.json -w "%{http_code}" -X POST -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36" -H "X-Auth-Token: $USER_TOK" "$BASE/api/stickers")
+          echo "$CODE $(cat /tmp/r3.json)" >&2
+          [ "$CODE" = "403" ] && grep -q "Только для администратора" /tmp/r3.json
+          echo "=== ALL API CHECKS PASSED ===" >&2
+          echo "$TOKENS"
+          REMOTE
+      - name: Install Playwright
+        run: |
+          pip install --quiet playwright
+          python -m playwright install --with-deps chromium
+      - name: Browser verification (mobile feed + desktop admin)
+        run: |
+          python3 - <<'PY'
+          import json, time
+          from playwright.sync_api import sync_playwright
+
+          toks = json.load(open('/tmp/tokens.json'))
+          results = {}
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+
+              def open_stickers(ctx, tag):
+                  ctx.add_init_script(f"localStorage.setItem('token', '{tag}');")
+                  page = ctx.new_page()
+                  page.goto('https://welans.cc/chat', wait_until='domcontentloaded', timeout=60000)
+                  page.wait_for_timeout(3500)
+                  # open room ВыЖИТЬ if visible
+                  loc = page.get_by_text('ВыЖИТЬ', exact=True).first
+                  if loc.count() > 0:
+                      try:
+                          loc.click(timeout=5000)
+                      except Exception as e:
+                          print('room click warn:', e)
+                  page.wait_for_selector('button[title="Эмодзи и стикеры"]', timeout=20000)
+                  page.click('button[title="Эмодзи и стикеры"]')
+                  page.get_by_role('button', name='Стикеры', exact=True).first.click()
+                  page.wait_for_timeout(1500)
+                  return page
+
+              # 1. Mobile admin
+              ctx = browser.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+                  user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1')
+              page = open_stickers(ctx, toks['admin'])
+              info = page.evaluate("""() => {
+                const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
+                let el = btn;
+                while (el && !(el.style.position === 'fixed' || (el.style.position === 'absolute' && el.style.zIndex === '1300'))) el = el.parentElement;
+                if (!el) return {error: 'picker root not found'};
+                const r = el.getBoundingClientRect();
+                const inputs = el.querySelectorAll('input[type="file"]').length;
+                const uploadBtns = Array.from(el.querySelectorAll('button')).filter(b => b.textContent.trim() === 'Загрузить').length;
+                const scrollers = Array.from(el.querySelectorAll('div')).filter(d => d.scrollHeight > d.clientHeight + 20 && d.style.overflowY === 'auto');
+                const sc = scrollers[scrollers.length-1];
+                const tabsRow = el.querySelector('.no-scrollbar div, div.no-scrollbar');
+                return {
+                  rect: {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height},
+                  innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+                  position: el.style.position, fileInputs: inputs, uploadBtns,
+                  hasScroller: !!sc, scrollHeight: sc ? sc.scrollHeight : 0, clientHeight: sc ? sc.clientHeight : 0,
+                  stickyHeaders: el.querySelectorAll('div[style*="sticky"]').length,
+                  textSample: el.innerText.slice(0, 300)
+                };
+              }""")
+              print('MOBILE ADMIN INFO:', json.dumps(info, ensure_ascii=False, indent=2))
+              assert 'error' not in info, info
+              assert info['rect']['left'] >= 0 and info['rect']['right'] <= info['innerWidth'] + 1, info['rect']
+              assert info['fileInputs'] == 0 and info['uploadBtns'] == 0, info
+              assert info['hasScroller'] and info['stickyHeaders'] >= 1, info
+              page.screenshot(path='mobile-stickers-top.png')
+              # scroll feed down
+              page.evaluate("""() => {
+                const sc = Array.from(document.querySelectorAll('div')).filter(d => d.scrollHeight > d.clientHeight + 20 && d.style.overflowY === 'auto' && d.style.maxHeight.includes('52vh'))[0];
+                if (sc) sc.scrollTop = sc.scrollHeight * 0.45;
+              }""")
+              page.wait_for_timeout(600)
+              page.screenshot(path='mobile-stickers-scrolled.png')
+              results['mobile'] = info
+              ctx.close()
+
+              # 2. Desktop admin
+              ctx2 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
+              page2 = open_stickers(ctx2, toks['admin'])
+              info2 = page2.evaluate("""() => {
+                const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
+                let el = btn;
+                while (el && el.style.position !== 'absolute') el = el.parentElement;
+                const r = el.getBoundingClientRect();
+                const hasUpload = !!el.querySelector('input[type="file"]');
+                const tabs = Array.from(el.querySelectorAll('div.no-scrollbar button')).map(b => b.textContent.trim());
+                return {rect: {left:r.left, right:r.right, top:r.top, bottom:r.bottom, width:r.width}, hasUpload, tabs, uploadText: el.innerText.includes('Загрузить')};
+              }""")
+              print('DESKTOP ADMIN INFO:', json.dumps(info2, ensure_ascii=False, indent=2))
+              assert info2['hasUpload'] and info2['uploadText'], info2
+              assert len(info2['tabs']) >= 1, info2
+              page2.screenshot(path='desktop-stickers-admin.png')
+              ctx2.close()
+
+              # 3. Desktop non-admin: no upload
+              ctx3 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
+              page3 = open_stickers(ctx3, toks['user'])
+              has_up3 = page3.evaluate("""() => {
+                const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
+                let el = btn;
+                while (el && el.style.position !== 'absolute') el = el.parentElement;
+                return !!el.querySelector('input[type="file"]');
+              }""")
+              print('DESKTOP NON-ADMIN hasUpload:', has_up3)
+              assert not has_up3
+              ctx3.close()
+              browser.close()
+          print('ALL BROWSER CHECKS PASSED')
+          PY
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: sticker-verify-shots
+          path: |
+            mobile-stickers-top.png
+            mobile-stickers-scrolled.png
+            desktop-stickers-admin.png
