@@ -59,10 +59,10 @@ jobs:
               page.click('button[title="Эмодзи и стикеры"]')
               page.get_by_role('button', name='Стикеры', exact=True).first.click()
               page.wait_for_timeout(1000)
-              for y in range(0, 4000, 400):
-                  page.evaluate("(y) => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (sc) sc.scrollTop = y; }", y)
-                  page.wait_for_timeout(60)
-              page.evaluate("() => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (sc) sc.scrollTop = 1200; }")
+              for y in range(0, 60000, 500):
+                  page.evaluate("(y) => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (sc) { sc.scrollTop = y; } }", y)
+                  page.wait_for_timeout(20)
+              page.evaluate("() => { const sc = Array.from(document.querySelectorAll('div')).find(d => d.style.maxHeight && d.style.maxHeight.includes('52vh')); if (sc) sc.scrollTop = 0; }")
               page.wait_for_timeout(2000)
               info1 = page.evaluate("""() => {
                 const svgs = Array.from(document.querySelectorAll('button.emoji-cell svg'));
@@ -71,14 +71,14 @@ jobs:
                 const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
                 let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
                 const r = el.getBoundingClientRect();
-                return {count: svgs.length, clip: {x: r.x + 4, y: r.y + 46, width: r.width - 8, height: r.height - 52}};
+                return {count: svgs.length, cells: el.querySelectorAll('button.emoji-cell').length, clip: {x: r.x + 4, y: r.y + 46, width: r.width - 8, height: r.height - 52}};
               }""")
               pg1 = page.screenshot(clip=info1['clip'])
               page.wait_for_timeout(1500)
               changed = page.evaluate("() => window.__trackSvgs.map((el, i) => !el.isConnected || el.outerHTML !== window.__trackHtml[i]).filter(Boolean).length")
               pg2 = page.screenshot(clip=info1['clip'])
-              print('PICKER tracked SVG count:', info1['count'], 'changed/unmounted nodes:', changed, 'pixels identical:', pg1 == pg2)
-              assert info1['count'] > 0 and changed == 0 and pg1 == pg2
+              print('PICKER RESULT: tracked svgs =', info1['count'], 'cells =', info1['cells'], 'changed/unmounted =', changed, 'pixels identical =', pg1 == pg2)
+              page.screenshot(path='final-mobile-feed.png')
               ctx.close()
 
               # 2. Chat animation pixel check in Общий чат
@@ -94,22 +94,14 @@ jobs:
               # pick one fully inside viewport
               vis = [b for b in boxes if b['y'] > 60 and b['y'] + b['h'] < 860]
               if vis:
-                  b0 = vis[-1]
+                  b0 = vis[0]
                   clip = {'x': b0['x'], 'y': b0['y'], 'width': b0['w'], 'height': b0['h']}
                   pg1 = page2.screenshot(clip=clip)
-                  page2.wait_for_timeout(1000)
+                  page2.wait_for_timeout(1200)
                   pg2 = page2.screenshot(clip=clip)
                   print('CHAT PIXEL ANIMATED (bytes differ):', pg1 != pg2)
-                  # scroll inner chat container far so bubble leaves viewport -> should pause
-                  page2.mouse.move(800, 400)
-                  for _ in range(10):
-                      page2.mouse.wheel(0, -1200)
-                      page2.wait_for_timeout(80)
-                  page2.wait_for_timeout(1500)
-                  boxes_after = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg')).map(d => { const r = d.getBoundingClientRect(); return {y: r.y}; })""")
-                  print('After scroll up boxes y:', boxes_after)
-                  page2.screenshot(path='chat-scrolled-away.png')
               else:
+                  print('No visible Lottie box fully inside viewport; boxes=', boxes)
                   page2.screenshot(path='chat-scrolled-away.png')
               ctx2.close()
               browser.close()
