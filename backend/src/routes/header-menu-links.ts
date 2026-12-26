@@ -10,7 +10,7 @@ export const HEADER_MENU_DEFAULTS = [
   { key: 'tariffs', title: 'Тарифы', url: 'https://welans.cc/tariffs' },
   { key: 'news', title: 'Новости', url: 'https://welans.ru/news' },
   { key: 'catalog', title: 'Каталог', url: 'https://welans.cc/shop' },
-  { key: 'files', title: 'Файлы', url: 'https://welans.click' },
+  { key: 'files', title: 'Файлы', url: 'https://welans.click/file' },
 ] as const;
 
 const KEY_RE = /^[a-z0-9][a-z0-9-_]{0,49}$/;

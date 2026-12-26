@@ -11,7 +11,7 @@ const DEFAULT_ITEMS: NavItem[] = [
   { key: "tariffs", title: "Тарифы", url: "https://welans.cc/tariffs", isActive: true, sortOrder: 0 },
   { key: "news", title: "Новости", url: "https://welans.ru/news", isActive: true, sortOrder: 0 },
   { key: "catalog", title: "Каталог", url: "https://welans.cc/shop", isActive: true, sortOrder: 1 },
-  { key: "files", title: "Файлы", url: "https://welans.click/", isActive: true, sortOrder: 2 },
+  { key: "files", title: "Файлы", url: "https://welans.click/file", isActive: true, sortOrder: 2 },
 ];
 
 // Текущий пункт: для внешних ссылок совпадение хоста и начала пути, для относительных — префикс пути

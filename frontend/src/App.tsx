@@ -139,7 +139,8 @@ if (location.pathname === '/register') { return ( <Suspense fallback={null}><Ins
     }
     // Публичная страница тарифов доступна и на welans.click (регистрация ведёт на welans.cc)
     if (location.pathname === '/tariffs') { return ( <Suspense fallback={null}><InstallAppBanner /><TariffsPage /></Suspense> ) ; }
-    if (location.pathname !== '/shop' && location.pathname !== '/vitrine') { return ( <Suspense fallback={null}><PublicFiles /></Suspense> ) ; }
+    // Файловый менеджер живёт по адресу /file; корень welans.click обслуживает портал утилит (nginx)
+    if (location.pathname === '/file' || location.pathname === '/file/') { return ( <Suspense fallback={null}><PublicFiles /></Suspense> ) ; }
   }
   // Публичные новости на welans.ru: лента /news, детальная /news/:id и старые ссылки /<slug>/
   if (WELANS_RU_HOSTS.includes(window.location.hostname)) {
