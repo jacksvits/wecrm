@@ -1,0 +1,243 @@
+name: Verify Group Features (temporary)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+      SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+      SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+    steps:
+      - name: Server-side API permission and invite tests
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+          ACTIVE=$(cat .active-pair 2>/dev/null || echo blue)
+          if [ "$ACTIVE" = green ]; then BE=wecrm-green-backend-1; else BE=wecrm-backend-1; fi
+          PORT=$(docker port "$BE" 4000/tcp | head -1 | cut -d: -f2)
+          B="$BE"
+          BASE="http://127.0.0.1:$PORT"
+          echo "Active=$ACTIVE BE=$BE PORT=$PORT"
+          IDS=$(docker exec -i "$BE" node -e '
+            const {PrismaClient}=require("@prisma/client"); const j=require("jsonwebtoken"); const p=new PrismaClient();
+            (async()=>{
+              const admins=await p.user.findMany({where:{role:{name:"admin"},NOT:{email:{endsWith:"@group-invite.local"}}},orderBy:{createdAt:"asc"},take:1});
+              const admin=admins[0];
+              const others=await p.user.findMany({where:{NOT:{email:{endsWith:"@group-invite.local"}} ,id:{not:admin.id},role:{name:{not:"admin"}}},take:2});
+              if(others.length<2) throw new Error("need 2 non-admin users");
+              const sig=id=>j.sign({id},process.env.JWT_SECRET,{expiresIn:"30m"});
+              console.log(JSON.stringify({adminId:admin.id,adminTok:sig(admin.id),bId:others[0].id,bTok:sig(others[0].id),cId:others[1].id,cTok:sig(others[1].id)}));
+              await p.$disconnect(); process.exit(0);
+            })().catch(e=>{console.error(e.message);process.exit(1)});
+          ')
+          echo "$IDS" > /tmp/ids.json
+          ADMIN_TOK=$(python3 -c "import json;print(json.load(open('/tmp/ids.json'))['adminTok'])")
+          B_ID=$(python3 -c "import json;print(json.load(open('/tmp/ids.json'))['bId'])")
+          B_TOK=$(python3 -c "import json;print(json.load(open('/tmp/ids.json'))['bTok'])")
+          C_ID=$(python3 -c "import json;print(json.load(open('/tmp/ids.json'))['cId'])")
+          C_TOK=$(python3 -c "import json;print(json.load(open('/tmp/ids.json'))['cTok'])")
+          code() { python3 -c "import sys,json; print(json.loads(sys.argv[1]).get(sys.argv[2],''))" "$1" "$2"; }
+
+          # 1. Admin creates group G with B member
+          G_JSON=$(curl -s -X POST -H "X-Auth-Token: $ADMIN_TOK" -H 'Content-Type: application/json' -d "{\"type\":\"group\",\"title\":\"Тест прав группы (временная)\",\"memberIds\":[\"$B_ID\"]}" "$BASE/api/chat/chats")
+          G_ID=$(code "$G_JSON" id)
+          echo "Created group G=$G_ID creator=$(code "$G_JSON" createdById)"
+          [ -n "$G_ID" ]
+
+          # 2. Non-creator B cannot add/remove/avatar/invite-link
+          R=$(curl -s -o /tmp/r.json -w "%{http_code}" -X PATCH -H "X-Auth-Token: $B_TOK" -H 'Content-Type: application/json' -d "{\"addMemberIds\":[\"$C_ID\"]}" "$BASE/api/chat/chats/$G_ID"); echo "B add member -> $R $(cat /tmp/r.json)"; [ "$R" = "403" ]
+          R=$(curl -s -o /tmp/r.json -w "%{http_code}" -X PATCH -H "X-Auth-Token: $B_TOK" -H 'Content-Type: application/json' -d '{"avatar":"/uploads/b-test.png"}' "$BASE/api/chat/chats/$G_ID"); echo "B avatar -> $R"; [ "$R" = "403" ]
+          R=$(curl -s -o /tmp/r.json -w "%{http_code}" -H "X-Auth-Token: $B_TOK" "$BASE/api/chat/chats/$G_ID/invite-link"); echo "B invite-link -> $R"; [ "$R" = "403" ]
+
+          # 3. Creator admin CAN add C and set avatar
+          R=$(curl -s -o /tmp/r.json -w "%{http_code}" -X PATCH -H "X-Auth-Token: $ADMIN_TOK" -H 'Content-Type: application/json' -d "{\"addMemberIds\":[\"$C_ID\"]}" "$BASE/api/chat/chats/$G_ID"); echo "Creator add C -> $R"; [ "$R" = "200" ]
+          R=$(curl -s -o /tmp/r.json -w "%{http_code}" -X PATCH -H "X-Auth-Token: $ADMIN_TOK" -H 'Content-Type: application/json' -d '{"avatar":"/uploads/creator-avatar-test.png"}' "$BASE/api/chat/chats/$G_ID"); echo "Creator avatar -> $R avatar=$(code "$(cat /tmp/r.json)" avatar)"; [ "$R" = "200" ]
+
+          # 4. Group G2 created by B: admin (non-creator) CANNOT change avatar or add members
+          G2_JSON=$(curl -s -X POST -H "X-Auth-Token: $B_TOK" -H 'Content-Type: application/json' -d "{\"type\":\"group\",\"title\":\"Тест права B (временная)\",\"memberIds\":[\"$C_ID\"]}" "$BASE/api/chat/chats")
+          G2_ID=$(code "$G2_JSON" id)
+          R=$(curl -s -o /tmp/r.json -w "%{http_code}" -X PATCH -H "X-Auth-Token: $ADMIN_TOK" -H 'Content-Type: application/json' -d '{"avatar":"/uploads/admin-not-creator.png"}' "$BASE/api/chat/chats/$G2_ID"); echo "Admin non-creator avatar on B group -> $R"; [ "$R" = "403" ]
+          R=$(curl -s -o /tmp/r.json -w "%{http_code}" -X PATCH -H "X-Auth-Token: $ADMIN_TOK" -H 'Content-Type: application/json' -d "{\"addMemberIds\":[\"$B_ID\"]}" "$BASE/api/chat/chats/$G2_ID"); echo "Admin non-creator add on B group -> $R"; [ "$R" = "403" ]
+          R=$(curl -s -o /tmp/r.json -w "%{http_code}" -H "X-Auth-Token: $ADMIN_TOK" "$BASE/api/chat/chats/$G2_ID/invite-link"); echo "Admin non-creator invite-link -> $R"; [ "$R" = "403" ]
+
+          # 5. Creator invite-link and public join over public HTTPS domain
+          IL=$(curl -s -H "X-Auth-Token: $ADMIN_TOK" "$BASE/api/chat/chats/$G_ID/invite-link")
+          IPATH=$(code "$IL" path)
+          echo "Invite path: $IPATH"
+          echo "$IPATH" > /tmp/invite_path.txt
+          PUB=$(curl -s "https://welans.cc/api/public/chat-invite/${IPATH#/join/}")
+          echo "Public card: $PUB"
+          echo "$PUB" | grep -q "Тест прав группы"
+          JOIN=$(curl -s -X POST -H 'Content-Type: application/json' -d '{"name":"Тест Гость"}' "https://welans.cc/api/public/chat-invite/${IPATH#/join/}/join")
+          echo "Public join response keys: $(echo "$JOIN" | python3 -c 'import sys,json; print(list(json.load(sys.stdin).keys()))')"
+          GUEST_TOK=$(code "$JOIN" token)
+          GUEST_UID=$(code "$JOIN" userId)
+          [ -n "$GUEST_TOK" ]
+          echo "$GUEST_UID" > /tmp/guest_uid.txt
+
+          # 6. Guest token restrictions
+          GL=$(curl -s -H "X-Auth-Token: $GUEST_TOK" "$BASE/api/chat/chats")
+          echo "Guest chats count: $(python3 -c 'import sys,json; d=json.loads(sys.argv[1]); print(len(d), d[0][\"type\"], d[0][\"id\"])' "$GL")"
+          python3 -c "import sys,json; d=json.loads(sys.argv[1]); assert len(d)==1 and d[0]['id']==sys.argv[2] and d[0]['type']=='group'" "$GL" "$G_ID"
+          for P in /api/users /api/tasks /api/contacts /api/stickers; do
+            if [ "$P" = "/api/stickers" ]; then
+              R=$(curl -s -o /dev/null -w "%{http_code}" -H "X-Auth-Token: $GUEST_TOK" "$BASE$P"); echo "Guest GET $P -> $R"; [ "$R" = "200" ]
+            else
+              R=$(curl -s -o /dev/null -w "%{http_code}" -H "X-Auth-Token: $GUEST_TOK" "$BASE$P"); echo "Guest GET $P -> $R"; [ "$R" = "403" ]
+            fi
+          done
+          R=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "X-Auth-Token: $GUEST_TOK" -H 'Content-Type: application/json' -d "{\"type\":\"direct\",\"memberIds\":[\"$B_ID\"]}" "$BASE/api/chat/chats"); echo "Guest create chat -> $R"; [ "$R" = "403" ]
+          GLOBAL_ID=$(docker exec wecrm-db-1 psql -U crm -d wecrm -tAc "SELECT id FROM chats WHERE type='global' LIMIT 1")
+          R=$(curl -s -o /dev/null -w "%{http_code}" -H "X-Auth-Token: $GUEST_TOK" "$BASE/api/chat/chats/$GLOBAL_ID/messages"); echo "Guest read global chat -> $R"; [ "$R" = "403" ]
+          R=$(curl -s -o /tmp/msg.json -w "%{http_code}" -X POST -H "X-Auth-Token: $GUEST_TOK" -H 'Content-Type: application/json' -d '{"content":"Проверка сообщения от гостя по ссылке"}' "$BASE/api/chat/chats/$G_ID/messages"); echo "Guest send message -> $R"; [ "$R" = "201" ]
+          R=$(curl -s -o /dev/null -w "%{http_code}" -X POST -F "file=@/etc/hostname;filename=test.txt" -F "entityType=task" -F "entityId=abc" -H "X-Auth-Token: $GUEST_TOK" "$BASE/api/uploads"); echo "Guest upload task file -> $R"; [ "$R" = "403" ]
+          ME=$(curl -s -H "X-Auth-Token: $GUEST_TOK" "$BASE/api/auth/me")
+          python3 -c "import sys,json; d=json.loads(sys.argv[1]); assert d.get('isExternalGuest') is True and d.get('name')=='Тест Гость'" "$ME"
+          echo "=== ALL SERVER API CHECKS PASSED ==="
+          REMOTE
+      - name: Install Playwright
+        run: |
+          pip install --quiet playwright
+          python -m playwright install --with-deps chromium
+      - name: Browser UI tests (guest link flow, creator vs non-creator UI)
+        run: |
+          set -euo pipefail
+          sshpass -p "$SSHPASS" scp -O -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST:/tmp/invite_path.txt" /tmp/invite_path.txt
+          IPATH=$(cat /tmp/invite_path.txt)
+          echo "$IPATH" > /tmp/invite_path_local.txt
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' > /tmp/ui_tokens.json <<'REMOTE'
+          set -euo pipefail
+          cd /home/crm/wecrm
+          ACTIVE=$(cat .active-pair 2>/dev/null || echo blue)
+          if [ "$ACTIVE" = green ]; then BE=wecrm-green-backend-1; else BE=wecrm-backend-1; fi
+          IDS=$(docker exec -i "$BE" node -e '
+            const {PrismaClient}=require("@prisma/client"); const j=require("jsonwebtoken"); const p=new PrismaClient();
+            (async()=>{
+              const admin=await p.user.findFirst({where:{role:{name:"admin"},NOT:{email:{endsWith:"@group-invite.local"}}},orderBy:{createdAt:"asc"}});
+              const b=await p.user.findFirst({where:{role:{name:{not:"admin"}},NOT:{email:{endsWith:"@group-invite.local"}}},orderBy:{createdAt:"asc"},skip:0});
+              // pick the same B as earlier (first non-admin createdAt desc? use membership of test group)
+              const g=await p.chat.findFirst({where:{title:"Тест прав группы (временная)"},include:{members:true}});
+              const nonCreatorMemberId=g.members.map(m=>m.userId).find(id=>id!==admin.id);
+              const sig=id=>j.sign({id},process.env.JWT_SECRET,{expiresIn:"20m"});
+              console.log(JSON.stringify({adminTok:sig(admin.id), bTok:sig(nonCreatorMemberId)}));
+              await p.$disconnect(); process.exit(0);
+            })().catch(e=>{console.error(e.message);process.exit(1)});
+          ')
+          echo "$IDS"
+          REMOTE
+          python3 - "$IPATH" <<'PY'
+          import json, sys
+          from playwright.sync_api import sync_playwright
+          ipath = sys.argv[1]
+          toks = json.loads([l for l in open('/tmp/ui_tokens.json').read().splitlines() if l.strip().startswith('{')][-1])
+          GROUP_TITLE = 'Тест прав группы (временная)'
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+
+              # 1. Fresh guest without token -> name form -> enter -> reload stays in chat
+              ctx = browser.new_context(viewport={'width':390,'height':844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+              page = ctx.new_page()
+              page.goto('https://welans.cc' + ipath, wait_until='domcontentloaded', timeout=60000)
+              page.wait_for_selector('input[placeholder="Как вас подписать в чате"]', timeout=20000)
+              page.screenshot(path='invite-name-screen.png')
+              page.fill('input[placeholder="Как вас подписать в чате"]', 'Гость Браузер')
+              page.get_by_role('button', name='Войти в групповой чат').click()
+              page.wait_for_selector('textarea', timeout=20000)
+              page.wait_for_timeout(2500)
+              assert page.get_by_text('Гостевой вход', exact=False).count() >= 1
+              # message from earlier API test visible
+              msg_visible = page.get_by_text('Проверка сообщения от гостя по ссылке', exact=True).count() >= 1
+              print('API guest message visible in UI:', msg_visible)
+              page.screenshot(path='guest-in-chat-mobile.png')
+              page.reload(wait_until='domcontentloaded')
+              page.wait_for_selector('textarea', timeout=20000)
+              page.wait_for_timeout(1500)
+              name_form_after_reload = page.locator('input[placeholder="Как вас подписать в чате"]').count()
+              print('Name form shown on return visit (expect 0):', name_form_after_reload)
+              assert name_form_after_reload == 0
+              ctx.close()
+
+              # 2. Creator desktop: camera button + invite link block present
+              ctx2 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
+              ctx2.add_init_script(f"localStorage.setItem('token', '{toks['adminTok']}');")
+              p2 = ctx2.new_page()
+              p2.goto('https://welans.cc/chat', wait_until='domcontentloaded')
+              p2.wait_for_timeout(4500)
+              p2.get_by_text(GROUP_TITLE, exact=True).first.click()
+              p2.wait_for_timeout(1500)
+              p2.locator('div[title="Информация о группе"]').first.click()
+              p2.wait_for_selector('label[title="Сменить аватар группы"]', timeout=10000)
+              p2.wait_for_timeout(1200)
+              cam_admin = p2.locator('label[title="Сменить аватар группы"]').count()
+              link_admin = p2.get_by_text('Ссылка-приглашение в группу', exact=True).count()
+              add_btn_admin = p2.get_by_role('button', name='+ Добавить участника').count()
+              print(f'CREATOR UI: camera={cam_admin}, inviteBlock={link_admin}, addBtn={add_btn_admin}')
+              assert cam_admin >= 1 and link_admin >= 1 and add_btn_admin >= 1
+              p2.screenshot(path='creator-group-info.png')
+              ctx2.close()
+
+              # 3. Non-creator member: no camera, no invite block, no add button
+              ctx3 = browser.new_context(viewport={'width':1440,'height':900}, device_scale_factor=1.5)
+              ctx3.add_init_script(f"localStorage.setItem('token', '{toks['bTok']}');")
+              p3 = ctx3.new_page()
+              p3.goto('https://welans.cc/chat', wait_until='domcontentloaded')
+              p3.wait_for_timeout(4500)
+              p3.get_by_text(GROUP_TITLE, exact=True).first.click()
+              p3.wait_for_timeout(1500)
+              p3.locator('div[title="Информация о группе"]').first.click()
+              p3.wait_for_timeout(1500)
+              cam_u = p3.locator('label[title="Сменить аватар группы"]').count()
+              link_u = p3.get_by_text('Ссылка-приглашение в группу', exact=True).count()
+              add_btn_u = p3.get_by_role('button', name='+ Добавить участника').count()
+              print(f'NON-CREATOR UI: camera={cam_u}, inviteBlock={link_u}, addBtn={add_btn_u}')
+              assert cam_u == 0 and link_u == 0 and add_btn_u == 0
+              p3.screenshot(path='noncreator-group-info.png')
+              ctx3.close()
+              browser.close()
+          print('=== ALL BROWSER CHECKS PASSED ===')
+          PY
+      - name: Cleanup test groups and test guests
+        if: always()
+        run: |
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+          sshpass -e ssh "${SSH_OPTS[@]}" "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE' || true
+          cd /home/crm/wecrm
+          ACTIVE=$(cat .active-pair 2>/dev/null || echo blue)
+          if [ "$ACTIVE" = green ]; then BE=wecrm-green-backend-1; else BE=wecrm-backend-1; fi
+          docker exec -i "$BE" node -e '
+            const {PrismaClient}=require("@prisma/client"); const p=new PrismaClient();
+            (async()=>{
+              const chats=await p.chat.findMany({where:{title:{in:["Тест прав группы (временная)","Тест права B (временная)"]}},select:{id:true}});
+              const ids=chats.map(c=>c.id);
+              if(ids.length){
+                const msgs=await p.chatMessage.findMany({where:{chatId:{in:ids}},select:{id:true}});
+                const mids=msgs.map(m=>m.id);
+                await p.fileAttachment.deleteMany({where:{entityId:{in:mids}}});
+                await p.chatMessage.deleteMany({where:{id:{in:mids}}});
+                await p.chatMember.deleteMany({where:{chatId:{in:ids}}});
+                await p.chat.deleteMany({where:{id:{in:ids}}});
+              }
+              const delUsers=await p.user.deleteMany({where:{email:{endsWith:"@group-invite.local"},name:{in:["Тест Гость","Гость Браузер"]}}});
+              console.log("Cleanup done: chats deleted", ids.length, "guest users deleted", delUsers.count);
+              await p.$disconnect(); process.exit(0);
+            })().catch(async e=>{console.error("cleanup err", e.message); await p.$disconnect(); process.exit(0)});
+          '
+          REMOTE
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: group-feature-shots
+          path: |
+            invite-name-screen.png
+            guest-in-chat-mobile.png
+            creator-group-info.png
+            noncreator-group-info.png
