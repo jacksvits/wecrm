@@ -592,22 +592,24 @@ export function Chat() {
                   )}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-                      <span style={{
-                        fontSize: 15, fontWeight: 600, color: 'var(--text-primary)',
-                        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                      }}>
-                        {name}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                        <span style={{
+                          fontSize: 15, fontWeight: 600, color: 'var(--text-primary)',
+                          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                        }}>
+                          {name}
+                        </span>
                         {chat.type === 'group' && activeGroupConfs[chat.id] && (
-                          <span title='В группе идёт видеоконференция' style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 6, color: '#34c759', verticalAlign: 'middle' }}>
+                          <span title='В группе идёт видеоконференция' style={{ display: 'inline-flex', alignItems: 'center', color: '#34c759', flexShrink: 0 }}>
                             <svg width='16' height='16' viewBox='0 0 24 24' fill='currentColor'>
                               <path d='M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z' />
                             </svg>
                           </span>
                         )}
                         {chat.myMutedUntil && new Date(chat.myMutedUntil) > new Date() && (
-                          <span title='Уведомления выключены' style={{ marginLeft: 4, fontSize: 11 }}>🔕</span>
+                          <span title='Уведомления выключены' style={{ fontSize: 11, flexShrink: 0 }}>🔕</span>
                         )}
-                      </span>
+                      </div>
                       {chat.lastMessage && (
                         <span style={{ fontSize: 12, color: 'var(--text-muted)', flexShrink: 0 }}>
                           {formatPreviewTime(chat.lastMessage.createdAt)}
@@ -806,7 +808,7 @@ export function Chat() {
                 })()}
               </div>
               )}
-              {selected.type === 'group' && (!isMobile || mobileView === 'chat') && activeGroupConfs[selected.id] && confPhase === 'idle' && (
+              {selected.type === 'group' && activeGroupConfs[selected.id] && confPhase !== 'active' && (
                 <div style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap',
                   padding: '8px 14px', background: 'rgba(52,199,89,0.12)', borderBottom: '1px solid var(--border-color)', flexShrink: 0,
