@@ -61,7 +61,7 @@ jobs:
           import json, time
           from playwright.sync_api import sync_playwright
 
-          toks = json.load(open('/tmp/tokens.json'))
+          toks = json.loads([l for l in open('/tmp/tokens.json').read().splitlines() if l.strip().startswith('{')][-1])
           results = {}
           with sync_playwright() as p:
               browser = p.chromium.launch()
