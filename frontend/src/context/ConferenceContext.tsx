@@ -113,6 +113,13 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const iceQueueRef = useRef<Record<string, RTCIceCandidateInit[]>>({});
   // Данные пользователей для плиток (на случай, если поток придёт раньше списка участников)
   const peerUsersRef = useRef<Record<string, { id: string; name: string; avatar?: string | null }>>({});
+  // Perfect Negotiation (MDN) per peer — исключает коллизии офферов (glare) и wrong state: stable
+  const makingOfferRef = useRef<Record<string, boolean>>({});
+  const ignoreOfferRef = useRef<Record<string, boolean>>({});
+  const isSettingRemoteAnswerPendingRef = useRef<Record<string, boolean>>({});
+  // Исходящие сигналы, если WebSocket ещё не успел открыться
+  const outboxRef = useRef<Array<{ toUserId: string; data: ConfSignalData }>>([]);
+  const joinInFlightRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
   const confRef = useRef<CallConference | null>(null);
   const meIdRef = useRef<string>('');
@@ -161,6 +168,9 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
       delete pcsRef.current[userId];
     }
     delete pendingSignalsRef.current[userId];
+    delete makingOfferRef.current[userId];
+    delete ignoreOfferRef.current[userId];
+    delete isSettingRemoteAnswerPendingRef.current[userId];
     setPeers((prev) => {
       if (!prev[userId]) return prev;
       const next = { ...prev };
@@ -182,6 +192,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     pendingSignalsRef.current = {};
     signalQueueRef.current = {};
     iceQueueRef.current = {};
+    outboxRef.current = [];
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -205,14 +216,39 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
   const sendConfSignal = useCallback((toUserId: string, data: ConfSignalData) => {
     const ws = wsRef.current;
     const conf = confRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN && conf) {
+    if (!conf) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'conf_signal', conferenceId: conf.id, toUserId, data }));
+    } else {
+      // Не теряем офферы/ответы, пока WebSocket в состоянии CONNECTING
+      outboxRef.current.push({ toUserId, data });
     }
+  }, []);
+
+  const isPolitePeer = useCallback((myId: string, otherId: string): boolean => {
+    return (myId || '') < (otherId || '');
   }, []);
 
   const createPeerConnection = useCallback(
     (userId: string): RTCPeerConnection => {
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+
+      // Perfect Negotiation: офферы создаются автоматически по событию negotiationneeded
+      pc.onnegotiationneeded = async () => {
+        if (pcsRef.current[userId] !== pc) return;
+        try {
+          makingOfferRef.current[userId] = true;
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          if (pcsRef.current[userId] === pc && pc.localDescription) {
+            sendConfSignal(userId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
+          }
+        } catch (err) {
+          console.error('[Conf] negotiationneeded error:', err);
+        } finally {
+          makingOfferRef.current[userId] = false;
+        }
+      };
 
       pc.onicecandidate = (e) => {
         if (e.candidate) sendConfSignal(userId, { kind: 'ice', candidate: e.candidate.toJSON() });
@@ -227,8 +263,15 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
         if (!mountedRef.current) return;
         if (pc.connectionState === 'connected') {
           patchPeer(userId, { connecting: false });
-        } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-          // Только failed/closed разрывают пир — disconnected бывает временным при смене сети Wi-Fi/LTE
+        } else if (pc.connectionState === 'failed') {
+          // Пробуем ICE restart при смене сети (Wi-Fi/LTE)
+          if (pc.signalingState === 'stable') {
+            try { pc.restartIce(); } catch { removePeer(userId); }
+            patchPeer(userId, { connecting: true });
+          } else {
+            removePeer(userId);
+          }
+        } else if (pc.connectionState === 'closed') {
           removePeer(userId);
         }
       };
@@ -239,7 +282,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     [sendConfSignal, patchPeer, removePeer]
   );
 
-  // Peer-connections нужны локальные треки — подключаем медиа до создания офферов
+  // Создаёт pc для пира и подключает локальные медиатреки (это инициирует negotiationneeded)
   const ensurePeer = useCallback(
     (userId: string): RTCPeerConnection | null => {
       const existing = pcsRef.current[userId];
@@ -248,6 +291,11 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
           try { existing.close(); } catch { /* уже закрыт */ }
           delete pcsRef.current[userId];
         } else {
+          // Если локальные треки ещё не добавлены (медиа готово позже) — добавим
+          const stream = streamRef.current;
+          if (stream && existing.getSenders().length === 0) {
+            stream.getTracks().forEach((t) => existing.addTrack(t, stream));
+          }
           return existing;
         }
       }
@@ -260,68 +308,72 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     [createPeerConnection]
   );
 
-  const makeOffer = useCallback(
-    async (userId: string) => {
-      const pc = ensurePeer(userId);
-      if (!pc) return;
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      if (pcsRef.current[userId] === pc && pc.localDescription) {
-        sendConfSignal(userId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
-      }
-    },
-    [ensurePeer, sendConfSignal]
-  );
-
   const flushIceQueue = useCallback(async (fromUserId: string, pc: RTCPeerConnection) => {
     const list = iceQueueRef.current[fromUserId] || [];
     if (!list.length || !pc.remoteDescription) return;
     iceQueueRef.current[fromUserId] = [];
     for (const c of list) {
-      try { await pc.addIceCandidate(c); } catch (err) { console.warn('[Conf] addIceCandidate (queued):', err); }
+      try {
+        await pc.addIceCandidate(c);
+      } catch (err) {
+        if (!ignoreOfferRef.current[fromUserId]) console.warn('[Conf] addIceCandidate (queued):', err);
+      }
     }
   }, []);
 
+  // Perfect Negotiation обработка одного сигнала (вызывается строго последовательно на пира)
   const processConfSignal = useCallback(
     async (fromUserId: string, data: ConfSignalData) => {
       let pc: RTCPeerConnection | null = pcsRef.current[fromUserId] || null;
-      if (!pc && data.kind === 'sdp' && data.sdp?.type === 'offer') {
-        pc = ensurePeer(fromUserId);
-      }
-      if (!pc) {
-        if (data.kind === 'ice' && data.candidate) {
-          (iceQueueRef.current[fromUserId] ||= []).push(data.candidate);
-        } else {
-          (pendingSignalsRef.current[fromUserId] ||= []).push(data);
-        }
-        return;
-      }
       if (data.kind === 'sdp' && data.sdp) {
-        await pc.setRemoteDescription(data.sdp);
-        // Сначала ставим SDP, затем докладываем все накопленные ICE-кандидаты
-        await flushIceQueue(fromUserId, pc);
-        if (data.sdp.type === 'offer') {
-          await pc.setLocalDescription(await pc.createAnswer());
-          if (pcsRef.current[fromUserId] === pc && pc.localDescription) {
-            sendConfSignal(fromUserId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
+        if (!pc && data.sdp.type === 'offer') {
+          pc = ensurePeer(fromUserId);
+        }
+        if (!pc) {
+          (pendingSignalsRef.current[fromUserId] ||= []).push(data);
+          return;
+        }
+        const readyForOffer =
+          !makingOfferRef.current[fromUserId] &&
+          (pc.signalingState === 'stable' || isSettingRemoteAnswerPendingRef.current[fromUserId]);
+        const offerCollision = data.sdp.type === 'offer' && !readyForOffer;
+        const polite = isPolitePeer(meIdRef.current, fromUserId);
+
+        ignoreOfferRef.current[fromUserId] = offerCollision && !polite;
+        if (ignoreOfferRef.current[fromUserId]) return;
+
+        try {
+          isSettingRemoteAnswerPendingRef.current[fromUserId] = (data.sdp.type === 'answer');
+          await pc.setRemoteDescription(data.sdp);
+          isSettingRemoteAnswerPendingRef.current[fromUserId] = false;
+          await flushIceQueue(fromUserId, pc);
+          if (data.sdp.type === 'offer') {
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            if (pcsRef.current[fromUserId] === pc && pc.localDescription) {
+              sendConfSignal(fromUserId, { kind: 'sdp', sdp: pc.localDescription.toJSON() });
+            }
           }
+        } catch (err) {
+          isSettingRemoteAnswerPendingRef.current[fromUserId] = false;
+          if (!ignoreOfferRef.current[fromUserId]) throw err;
         }
       } else if (data.kind === 'ice' && data.candidate) {
-        if (!pc.remoteDescription) {
+        if (!pc || !pc.remoteDescription) {
           (iceQueueRef.current[fromUserId] ||= []).push(data.candidate);
         } else {
           try {
             await pc.addIceCandidate(data.candidate);
           } catch (err) {
-            console.warn('[Conf] addIceCandidate:', err);
+            if (!ignoreOfferRef.current[fromUserId]) console.warn('[Conf] addIceCandidate:', err);
           }
         }
       }
     },
-    [ensurePeer, flushIceQueue, sendConfSignal]
+    [ensurePeer, flushIceQueue, isPolitePeer, sendConfSignal]
   );
 
-  // Сигналы одному пиру обрабатываются строго по очереди: offer -> setRemoteDescription -> ICE
+  // Сигналы одному пиру обрабатываются строго по очереди
   const handleConfSignal = useCallback(
     (fromUserId: string, data: ConfSignalData) => {
       const prev = signalQueueRef.current[fromUserId] || Promise.resolve();
@@ -371,20 +423,19 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
     }, 1000);
   }, []);
 
-  // Вступление в конференцию: accept на бэке + медиа + офферы всем вступившим
+  // Вступление в конференцию: accept на бэке + медиа + pc ко всем уже вступившим
   const joinConference = useCallback(async () => {
-    const conf = confRef.current;
-    if (!conf) return;
-    // meId нужен для фильтра «не офферить самому себе»: при открытии из
-    // push-уведомления auth.me() может ещё не завершиться — дожидаемся
-    if (!meIdRef.current) {
-      try { meIdRef.current = (await api.auth.me()).id; } catch { /* оставим офферы на поток */ }
-    }
+    if (joinInFlightRef.current || phaseRef.current === 'active') return;
+    joinInFlightRef.current = true;
     try {
+      const conf = confRef.current;
+      if (!conf) return;
+      if (!meIdRef.current) {
+        try { meIdRef.current = (await api.auth.me()).id; } catch { /* оставим офферы на поток */ }
+      }
       const updated = await api.calls.conference.accept(conf.id);
       if (!mountedRef.current) return;
       setConference(updated);
-      // см. startConference: ref синхронно, до setupMedia
       confRef.current = updated;
       const ok = await setupMedia();
       if (!ok) {
@@ -393,26 +444,30 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       setPhase('active');
+      phaseRef.current = 'active';
       startDurationTimer();
-      // Офферы к каждому, кто уже в звонке (мы — вступающий, офферим мы)
       const meId = meIdRef.current;
       for (const p of updated.participants) {
         if (p.user) peerUsersRef.current[p.userId] = p.user;
-        if (p.userId !== meId && p.status === 'joined' && p.user) {
-          const peerUser = p.user;
-          setPeers((prev) => ({
-            ...prev,
-            [p.userId]: { user: peerUser, stream: null, connecting: true },
-          }));
-          makeOffer(p.userId).catch(() => {});
+        if (p.userId !== meId && p.status === 'joined') {
+          const uid = p.userId;
+          setPeers((prev) =>
+            prev[uid]
+              ? { ...prev, [uid]: { ...prev[uid], user: p.user || prev[uid].user } }
+              : { ...prev, [uid]: { user: p.user || { id: uid, name: 'Участник' }, stream: null, connecting: true } }
+          );
+          // Подключаем pc — офферы создаст negotiationneeded
+          ensurePeer(uid);
         }
       }
       flushPendingSignals();
     } catch (err: any) {
       showInfo(err.message || 'Не удалось вступить в конференцию');
       resetToIdle();
+    } finally {
+      joinInFlightRef.current = false;
     }
-  }, [setupMedia, resetToIdle, makeOffer, flushPendingSignals, startDurationTimer]);
+  }, [setupMedia, resetToIdle, ensurePeer, flushPendingSignals, startDurationTimer]);
 
   // === WebSocket ===
   const connectWs = useCallback(() => {
@@ -424,6 +479,12 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
 
     ws.onopen = () => {
       reconnectDelayRef.current = 3000;
+      const pendingOut = outboxRef.current.splice(0, outboxRef.current.length);
+      for (const item of pendingOut) {
+        if (ws.readyState === WebSocket.OPEN && confRef.current) {
+          ws.send(JSON.stringify({ type: 'conf_signal', conferenceId: confRef.current.id, toUserId: item.toUserId, data: item.data }));
+        }
+      }
     };
 
     ws.onmessage = (event) => {
@@ -646,8 +707,12 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
           return;
         }
         setPhase('active');
+        phaseRef.current = 'active';
         startDurationTimer();
         // Офферы, пришедшие пока пользователь выдавал доступ к камере — обрабатываем сразу
+        for (const p of created.participants || []) {
+          if (p.user) peerUsersRef.current[p.userId] = p.user;
+        }
         flushPendingSignals();
       } catch (err: any) {
         showInfo(err.message || 'Не удалось начать конференцию');
