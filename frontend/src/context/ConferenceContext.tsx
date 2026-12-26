@@ -71,10 +71,35 @@ const ConfContext = createContext<ConfContextValue | null>(null);
 // Несколько независимых STUN-серверов (Cloudflare + Google): если один закрыт провайдером,
 // srflx-кандидаты всё равно собираются с остальных. Недоступный внешний TURN из списка убран —
 // он не давал relay-кандидатов и только увеличивал время установки соединения.
+// STUN (Cloudflare/Google) + свой TURN over TLS через порт 443 (работает за строгими NAT,
+// корпоративными файрволами и на iOS Safari без прямого UDP-доступа).
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
   { urls: ['stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
+  {
+    urls: ['turns:www.welans.ru:443?transport=tcp'],
+    username: 'turnuser',
+    credential: '15c11c77b26caf727ad684d1270531d6',
+  },
 ];
+
+// Отправка критических ошибок WebRTC в серверный журнал (дедупликация 60 с, чтобы не спамить)
+const reportedConfErrors = new Map<string, number>();
+function reportConfDiag(tag: string, err: unknown) {
+  try {
+    const text = String((err as any)?.message || err || '').slice(0, 260);
+    const key = tag + ':' + text;
+    const now = Date.now();
+    if (now - (reportedConfErrors.get(key) || 0) < 60000) return;
+    reportedConfErrors.set(key, now);
+    fetch('/api/client-error', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: `conf-webrtc:${tag}: ${text}`, stack: '', extra: String(text), url: location.pathname }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch { /* диагностика не должна мешать звонку */ }
+}
 
 export function ConferenceProvider({ children }: { children: React.ReactNode }) {
   // Персональный звук вызова: грузим настройки проекта, держим URL в ref
@@ -264,6 +289,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
         if (pc.connectionState === 'connected') {
           patchPeer(userId, { connecting: false });
         } else if (pc.connectionState === 'failed') {
+          reportConfDiag('ice_failed_restart', userId);
           // Пробуем ICE restart при смене сети (Wi-Fi/LTE)
           if (pc.signalingState === 'stable') {
             try { pc.restartIce(); } catch { removePeer(userId); }
@@ -380,7 +406,10 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
       signalQueueRef.current[fromUserId] = prev
         .catch(() => {})
         .then(() => processConfSignal(fromUserId, data))
-        .catch((err) => console.error('[Conf] Signal handling error:', err));
+        .catch((err) => {
+          console.error('[Conf] Signal handling error:', err);
+          reportConfDiag('signal', err);
+        });
     },
     [processConfSignal]
   );
@@ -410,6 +439,7 @@ export function ConferenceProvider({ children }: { children: React.ReactNode }) 
       setLocalStream(stream);
       return true;
     } catch (err: any) {
+      reportConfDiag('media', err);
       showInfo('Нет доступа к микрофону или камере');
       return false;
     }
