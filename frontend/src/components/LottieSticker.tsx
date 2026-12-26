@@ -47,18 +47,32 @@ export function LottieSticker({ path, size = 200, static: isStatic = false }: { 
       try {
         const data = await loadLottieData(path);
         if (!alive || !ref.current) return;
-        anim = lottie.loadAnimation({
-          container: ref.current,
-          renderer: 'svg',
-          loop: !isStatic,
-          autoplay: !isStatic,
-          animationData: data,
-        });
         if (isStatic) {
-          // Только статичный первый кадр — никаких бесконечных циклов анимации
-          anim.goToAndStop(0, true);
-          anim.pause();
-        } else if (typeof IntersectionObserver !== 'undefined') {
+          anim = lottie.loadAnimation({
+            container: ref.current,
+            renderer: 'svg',
+            loop: false,
+            autoplay: false,
+            animationData: data,
+          });
+          // Рисуем первый кадр строго после построения SVG (DOMLoaded) — без цикла анимации
+          const renderFirstFrame = () => {
+            if (!anim) return;
+            anim.goToAndStop(0, true);
+            anim.pause();
+          };
+          anim.addEventListener('DOMLoaded', renderFirstFrame);
+          renderFirstFrame();
+        } else {
+          anim = lottie.loadAnimation({
+            container: ref.current,
+            renderer: 'svg',
+            loop: true,
+            autoplay: true,
+            animationData: data,
+          });
+        }
+        if (!isStatic && anim && typeof IntersectionObserver !== 'undefined') {
           io = new IntersectionObserver(entries => {
             if (!anim) return;
             for (const entry of entries) {
