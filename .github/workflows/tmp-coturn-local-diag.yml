@@ -1,0 +1,18 @@
+name: tmp-coturn-local-diag
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+env:
+  SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+  SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+  SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Server local coturn + firewall diag
+      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"${SSH_USER}@${SSH_HOST}\" 'bash -s' <<'REMOTE'\nset +e\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\necho \"=== ufw status ===\"\nprintf '%s\\n' \"$SSHPASS\" | sudo -S ufw status verbose 2>&1 | head -30\necho \"=== iptables INPUT / DOCKER ===\"\nprintf '%s\\n' \"$SSHPASS\" | sudo -S iptables -L INPUT -n --line-numbers 2>&1 | head -15\necho \"=== local STUN 127.0.0.1:3478 UDP ===\"\npython3 - <<'PY'\nimport socket\nfor ip in ['127.0.0.1', '192.168.8.145']:\n    try:\n        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n        u.settimeout(4)\n        req = b'\\x00\\x01\\x00\\x00' + bytes.fromhex('2112a442') + b'123456789012'\n        u.sendto(req, (ip, 3478))\n        data, _ = u.recvfrom(2048)\n        print('LOCAL STUN OK from', ip, 'len', len(data))\n    except Exception as e:\n        print('LOCAL STUN FAIL', ip, e)\nPY\necho \"=== coturn full turnserver.conf incl comments? ===\"\ncat /home/crm/coturn/turnserver.conf\necho \"=== frpc full status for turn-tcp ===\"\ndocker logs frpc --since 30m 2>&1 | grep -E 'turn-tcp|login|StartWork' | tail -10\necho \"=== external ip split ===\"\ncurl -s4 --max-time 6 ifconfig.me | sed 's/\\./ . /g'; echo\necho \"=== router gateway ===\"\nip route | head -3\nREMOTE\n"
+    - name: Runner public STUN check
+      run: "set -euo pipefail\npython3 - <<'PY'\nimport socket\nfor host, port in [('stun.l.google.com', 19302), ('stun.cloudflare.com', 3478), ('89.23.5.137', 3478)]:\n    try:\n        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n        u.settimeout(5)\n        req = b'\\x00\\x01\\x00\\x00' + bytes.fromhex('2112a442') + b'123456789012'\n        u.sendto(req, (host, port))\n        data, _ = u.recvfrom(2048)\n        print('RUNNER UDP STUN OK', host, port, 'len', len(data))\n    except Exception as e:\n        print('RUNNER UDP STUN FAIL', host, port, type(e).__name__)\nPY\n"
