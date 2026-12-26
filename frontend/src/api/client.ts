@@ -148,6 +148,7 @@ export const api = {
     votePoll: (optionId: string): Promise<ChatMessage> => fetchApi(`/api/chat/polls/${optionId}/vote`, { method: 'POST' }),
     messageToTask: (chatId: string, messageId: string): Promise<{ taskId: string }> => fetchApi(`/api/chat/chats/${chatId}/messages/${messageId}/task`, { method: 'POST' }),
     updateChat: (chatId: string, data: { title?: string; avatar?: string | null; addMemberIds?: string[]; removeMemberIds?: string[] }): Promise<ChatSummary> => fetchApi(`/api/chat/chats/${chatId}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    inviteLink: (chatId: string): Promise<{ code: string; path: string }> => fetchApi(`/api/chat/chats/${chatId}/invite-link`),
     clearChat: (chatId: string, scope: 'me' | 'all') => fetchApi(`/api/chat/chats/${chatId}/clear`, { method: 'POST', body: JSON.stringify({ scope }) }),
     leaveChat: (chatId: string) => fetchApi(`/api/chat/chats/${chatId}/leave`, { method: 'POST' }),
     deleteChat: (chatId: string) => fetchApi(`/api/chat/chats/${chatId}`, { method: 'DELETE' }),

@@ -87,6 +87,9 @@ export function Chat() {
   const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
   // Модалка чата: вкладки «Пользователи» / «Файлы» (клик по картинке чата в шапке)
   const [chatFilesOpen, setChatFilesOpen] = useState(false);
+  const [inviteLinkUrl, setInviteLinkUrl] = useState('');
+  const [inviteLinkCopied, setInviteLinkCopied] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
   const [chatFilesTab, setChatFilesTab] = useState<'users' | 'files'>('users');
   // Личный чат «Telegram Web» (только сотрудникам): веб-версия через прокси tg.welans.cc
   const [tgChatOpen, setTgChatOpen] = useState(false);
@@ -153,6 +156,13 @@ export function Chat() {
     if (!selected) return;
     setChatFilesTab('users');
     setChatFiles(null); // файлы подгрузятся при первом переходе на вкладку «Файлы»
+    setInviteLinkUrl('');
+    setInviteLinkCopied(false);
+    if (selected.type === 'group' && selected.createdById === user?.id) {
+      api.chat.inviteLink(selected.id)
+        .then(r => setInviteLinkUrl(window.location.origin + r.path))
+        .catch(() => setInviteLinkUrl(''));
+    }
     setChatFilesOpen(true);
     // свежие должности/lastActiveAt для вкладки «Пользователи»
     api.users.list().then(us => setUsersMap(Object.fromEntries((us || []).map((u: any) => [u.id, u])))).catch(() => {});
@@ -684,7 +694,10 @@ export function Chat() {
                   )}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <div
+                    onClick={selected.type === 'group' ? openChatFiles : undefined}
+                    title={selected.type === 'group' ? 'Информация о группе' : undefined}
+                    style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', cursor: selected.type === 'group' ? 'pointer' : 'default' }}>
                     {chatDisplayName(selected, user?.id, canSeeAllSupport)}
                   </div>
                   {(() => {
@@ -847,6 +860,48 @@ export function Chat() {
       {chatFilesOpen && selected && (
         <div onClick={() => setChatFilesOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div onClick={e => e.stopPropagation()} style={{ width: 540, maxWidth: '100%', maxHeight: '80vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-card)', borderRadius: 16, border: '1px solid var(--border-color)', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', color: 'var(--text-primary)' }}>
+            {selected.type === 'group' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px 10px' }}>
+                <div style={{ position: 'relative', width: 58, height: 58, flexShrink: 0 }}>
+                  {selected.avatar ? (
+                    <img src={selected.avatar} alt='' style={{ width: 58, height: 58, borderRadius: '50%', objectFit: 'cover', display: 'block' }} />
+                  ) : (
+                    <div style={{ width: 58, height: 58, borderRadius: '50%', color: '#fff', background: 'linear-gradient(135deg, #007aff 0%, #5856d6 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 25 }}>👥</div>
+                  )}
+                  {selected.createdById === user?.id && (
+                    <label title='Сменить аватар группы' style={{
+                      position: 'absolute', right: -2, bottom: -2, width: 23, height: 23, borderRadius: '50%',
+                      background: 'var(--accent-color)', color: '#fff', display: 'flex', alignItems: 'center',
+                      justifyContent: 'center', fontSize: 12, cursor: avatarUploading ? 'default' : 'pointer',
+                      border: '2px solid var(--bg-card)', boxSizing: 'border-box', opacity: avatarUploading ? 0.6 : 1,
+                    }}>
+                      📷
+                      <input type='file' accept='image/*' style={{ display: 'none' }} onChange={async e => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file || avatarUploading) return;
+                        setAvatarUploading(true);
+                        try {
+                          const uploaded = await api.uploads.upload(file, 'chat_avatar', selected.id, 'image');
+                          await api.chat.updateChat(selected.id, { avatar: uploaded.path });
+                          await loadChats();
+                        } catch (err: any) {
+                          window.alert('Не удалось сменить аватар группы: ' + (err?.message || 'ошибка'));
+                        } finally {
+                          setAvatarUploading(false);
+                        }
+                      }} />
+                    </label>
+                  )}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chatDisplayName(selected, user?.id, canSeeAllSupport)}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    {pluralParticipants(selected.members.length)}{selected.createdById === user?.id ? ' · вы создатель' : ''}
+                  </div>
+                </div>
+              </div>
+            )}
             <div style={{ padding: '14px 16px 0', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', gap: 18 }}>
                 {(['users', 'files'] as const).map(t => (
@@ -871,7 +926,33 @@ export function Chat() {
               <button onClick={() => setChatFilesOpen(false)} title='Закрыть' style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--text-muted)', padding: 4, marginBottom: 8 }}>✕</button>
             </div>
             <div style={{ overflowY: 'auto', padding: 8, minHeight: 180 }}>
-              {chatFilesTab === 'users' && selected?.type === 'group' && (
+              {chatFilesTab === 'users' && selected?.type === 'group' && selected.createdById === user?.id && inviteLinkUrl && (
+                <div style={{ margin: '0 0 12px', padding: 10, borderRadius: 10, background: 'var(--bg-hover)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>Ссылка-приглашение в группу</div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input readOnly value={inviteLinkUrl} onFocus={e => e.currentTarget.select()}
+                      style={{ flex: 1, minWidth: 0, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 12, outline: 'none' }} />
+                    <button type='button' onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(inviteLinkUrl);
+                      } catch {
+                        const ta = document.createElement('textarea');
+                        ta.value = inviteLinkUrl; document.body.appendChild(ta); ta.select();
+                        try { document.execCommand('copy'); } catch { /* ignore */ }
+                        document.body.removeChild(ta);
+                      }
+                      setInviteLinkCopied(true);
+                      setTimeout(() => setInviteLinkCopied(false), 2000);
+                    }} style={{ background: 'var(--accent-color)', border: 'none', color: '#fff', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, padding: '7px 12px', borderRadius: 8, flexShrink: 0 }}>
+                      {inviteLinkCopied ? 'Скопировано ✓' : 'Копировать'}
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+                    По ссылке можно вступить в группу без регистрации в CRM — нужно только указать имя.
+                  </div>
+                </div>
+              )}
+              {chatFilesTab === 'users' && selected?.type === 'group' && selected.createdById === user?.id && (
                 <div style={{ margin: '0 0 6px' }}>
                   {!addMemberOpen ? (
                     <button
@@ -1045,10 +1126,20 @@ function ChatInfoModal({ chat, meId, isAdmin, isStaff, onlineIds, onClose, onCha
   onOpenDirect: (userId: string) => Promise<void>;
 }) {
   const isCreator = chat.createdById === meId;
-  const canChangeAvatar = (chat.type === 'group' && (isCreator || isAdmin)) || (chat.type === 'global' && isAdmin);
+  // Аватар группы меняет только её создатель; общий чат — админ
+  const canChangeAvatar = (chat.type === 'group' && isCreator) || (chat.type === 'global' && isAdmin);
   const [title, setTitle] = useState(chat.title || '');
   const [users, setUsers] = useState<User[]>([]);
   const [addId, setAddId] = useState('');
+  const [inviteUrl, setInviteUrl] = useState('');
+  const [inviteCopied, setInviteCopied] = useState(false);
+
+  useEffect(() => {
+    if (chat.type !== 'group' || !isCreator) return;
+    api.chat.inviteLink(chat.id)
+      .then(r => setInviteUrl(window.location.origin + r.path))
+      .catch(() => {});
+  }, [chat.id, chat.type, isCreator]);
 
   useEffect(() => {
     api.users.list().then(all => setUsers(all.filter(u => {
@@ -1126,6 +1217,30 @@ function ChatInfoModal({ chat, meId, isAdmin, isStaff, onlineIds, onClose, onCha
           </div>
         </div>
 
+        {chat.type === 'group' && isCreator && inviteUrl && (
+          <div style={{ marginBottom: 14, padding: 10, borderRadius: 10, background: 'var(--bg-hover)', border: '1px solid var(--border-color)' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>Ссылка-приглашение в группу</div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input readOnly value={inviteUrl} onFocus={e => e.currentTarget.select()}
+                style={{ ...input, marginBottom: 0, flex: 1, fontSize: 12 }} />
+              <button type='button' onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(inviteUrl);
+                } catch {
+                  const ta = document.createElement('textarea');
+                  ta.value = inviteUrl; document.body.appendChild(ta); ta.select();
+                  try { document.execCommand('copy'); } catch { /* ignore */ }
+                  document.body.removeChild(ta);
+                }
+                setInviteCopied(true);
+                setTimeout(() => setInviteCopied(false), 2000);
+              }} style={btnPrimary}>{inviteCopied ? 'Скопировано ✓' : 'Копировать'}</button>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+              По ссылке можно вступить без регистрации в CRM, указав своё имя.
+            </div>
+          </div>
+        )}
         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>УЧАСТНИКИ</div>
         <div style={{ maxHeight: 260, overflowY: 'auto', marginBottom: 10 }} className='no-scrollbar'>
           {chat.members.map(m => (

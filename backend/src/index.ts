@@ -37,6 +37,7 @@ import platformSupportRoutes, { platformSupportNotifyRouter } from './routes/pla
 import supportChatRoutes from './routes/support-chat.js';
 import uploadRoutes from './routes/uploads.js';
 import stickerRoutes from './routes/stickers.js';
+import groupInvitePublicRoutes from './routes/chat-invite.js';
 import newsRoutes from './routes/news.js';
 import telephonyRoutes from './routes/telephony.js';
 import vkAuthRoutes from './routes/vk-auth.js';
@@ -296,6 +297,7 @@ app.use('/api/platform', platformRoutes);
 app.use('/api/help', helpRoutes);
 app.use('/api/schedule', scheduleRoutes);
 app.use('/api/tenant-support', tenantSupportRoutes);
+app.use('/api/public/chat-invite', groupInvitePublicRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/contact-types', contactTypeRoutes);
 app.use('/api/contact-custom-fields', contactCustomFieldRoutes);

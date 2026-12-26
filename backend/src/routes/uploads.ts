@@ -45,6 +45,9 @@ const upload = multer({
 // Upload file
 router.post('/', authMiddleware, (req: AuthRequest, res, next) => {
   if (req.user?.isGuest) return res.status(403).json({ error: 'Гостевой доступ: загрузка файлов недоступна' });
+  if (req.user?.isExternalGuest && String(req.body?.entityType || '') !== 'chat') {
+    return res.status(403).json({ error: 'Гостю разрешена загрузка только файлов в групповой чат' });
+  }
   next();
 }, upload.single('file'), async (req: AuthRequest, res) => {
   console.log('[uploads] POST hit — req.file:', req.file?.originalname, 'body:', req.body);

@@ -319,6 +319,7 @@ router.get('/me', async (req, res) => {
       calendarTheme: user.calendarTheme || 'classic',
       showCalendarMetric: user.role?.showCalendarMetric ?? true,
       isGuest: user.email === GUEST_EMAIL,
+      isExternalGuest: user.email.endsWith('@group-invite.local'),
       stockAccess: user.email === GUEST_EMAIL ? false : (user.stockAccess || user.role?.stockAccess || false),
       canChangeTaskStatus: user.role?.canChangeTaskStatus ?? true,
       allowedTaskStatuses: user.role?.allowedTaskStatuses ?? [],

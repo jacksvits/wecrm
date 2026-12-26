@@ -49,6 +49,7 @@ const adminOnly = (req: AuthRequest, res: any, next: any) => {
 
 router.get('/', async (req, res) => {
   const users = await prisma.user.findMany({
+    where: { NOT: { email: { endsWith: '@group-invite.local' } } },
     select: { id: true, name: true, email: true, username: true, emails: true, avatar: true, roleId: true, role: true, createdAt: true, lastActiveAt: true, canBeCurator: true, defaultTaskAssignee: true, defaultTaskCurator: true, stockAccess: true, novofonExtension: true, phone: true },
     orderBy: { name: 'asc' },
   });
@@ -449,7 +450,7 @@ router.get('/online', authMiddleware, async (_req, res) => {
     // «мигают» офлайн — зелёные точки у аватарок пропадают
     const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000);
     const users = await prisma.user.findMany({
-      where: { lastActiveAt: { gte: threeMinutesAgo } },
+      where: { lastActiveAt: { gte: threeMinutesAgo }, NOT: { email: { endsWith: '@group-invite.local' } } },
       select: {
         id: true, name: true, email: true, username: true, avatar: true,
         role: { select: { name: true } }, lastActiveAt: true,

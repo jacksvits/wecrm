@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { prisma } from '../lib/prisma.js';
 import { currentTenant } from '../lib/tenant.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
+import { guestChatIdFromEmail, isGroupInviteEmail, makeInviteCode } from '../lib/group-invite.js';
 import { sendPushToAllUsers, sendPushToUser } from '../lib/push.js';
 import { broadcast, broadcastToUsers } from '../lib/events.js';
 import { invalidateMenuBadges } from './menu-badges.js';
@@ -11,6 +12,15 @@ import { notifyPlatformSupportMessage } from './platform-support.js';
 
 const router = Router();
 router.use(authMiddleware);
+// Внешний гость группы не может начинать свои чаты или писать в корневой/общий чат
+router.use((req: AuthRequest, res, next) => {
+  if (!req.user?.isExternalGuest) return next();
+  if (req.method === 'POST' && (req.path === '/' || req.path === '/chats')) {
+    return res.status(403).json({ error: 'Внешнему гостю доступна только его группа по приглашению' });
+  }
+  if (req.path === '/') return res.status(403).json({ error: 'Нет доступа' });
+  next();
+});
 
 // Размер страницы: сколько сообщений отдаём при первой загрузке и при прокрутке вверх
 const PAGE_SIZE = 10;
@@ -107,6 +117,12 @@ async function attachmentsFor(messageIds: string[]) {
 
 // Проверка доступа к чату: поддержка — по флагу canAccessSupportChat, остальные — canAccessChat + членство
 async function canAccessChat(chatId: string, req: AuthRequest): Promise<boolean> {
+  if (req.user?.isExternalGuest) {
+    const gid = guestChatIdFromEmail(req.user.email);
+    if (!gid || gid !== chatId) return false;
+    const gc = await prisma.chat.findUnique({ where: { id: chatId }, select: { type: true } });
+    return gc?.type === 'group';
+  }
   const chat = await prisma.chat.findUnique({ where: { id: chatId }, select: { type: true } });
   if (chat?.type === 'support') {
     if (req.user?.canSeeAllSupportTickets === true) return true;
@@ -270,6 +286,14 @@ function broadcastMessage(chatId: string, userIds: string[], action: string, pay
 // Мои чаты: общий и поддержка сверху, остальные по активности
 router.get('/chats', async (req: AuthRequest, res) => {
   const userId = req.user!.id;
+  // Внешний гость получает только свою группу — без автоподписки на «Общий чат» и «Поддержку»
+  if (req.user?.isExternalGuest) {
+    const gid = guestChatIdFromEmail(req.user.email);
+    if (!gid) return res.json([]);
+    const s = await chatSummary(gid, userId);
+    if (!s || !s.members.some((m: any) => m.user.id === userId)) return res.json([]);
+    return res.json([s]);
+  }
   // Раздельные флаги: общий/личные/группы — canAccessChat, поддержка — canAccessSupportChat
   const allowGeneral = req.user?.canAccessChat !== false;
   const allowSupport = req.user?.canAccessSupportChat !== false;
@@ -459,6 +483,10 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
     const chatId = req.params.chatId;
     if (!(await canAccessChat(chatId, req))) {
       return res.status(403).json({ error: 'Нет доступа к чату' });
+    }
+    if (req.user?.isExternalGuest) {
+      const gm = await prisma.chatMember.findUnique({ where: { chatId_userId: { chatId, userId: req.user!.id } } });
+      if (!gm) return res.status(403).json({ error: 'Вы не участник этой группы — войдите заново по ссылке приглашения' });
     }
     // Неучастник общего/поддержки — становимся участником для прочтений
     await prisma.chatMember.upsert({
@@ -763,9 +791,10 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
     if (!chat) return res.status(404).json({ error: 'Чат не найден' });
     const isAdmin = req.user?.role === 'admin';
     const canEdit = chat.createdById === req.user!.id || req.user?.canAccessSupportChat === true;
-    const canAvatar = chat.createdById === req.user!.id || isAdmin;
-    // Состав группы может менять любой её участник (не только создатель/поддержка)
-    const canEditMembers = chat.type === 'group' && chat.members.some((m: any) => m.userId === req.user!.id);
+    // Аватар группы — только создателю (общий чат — админу, как было)
+    const canAvatar = (chat.type === 'group' && chat.createdById === req.user!.id) || (chat.type === 'global' && isAdmin);
+    // Состав группы меняет только создатель
+    const canEditMembers = chat.type === 'group' && chat.createdById === req.user!.id;
     // Общий чат редактируется только администратором и только аватаром; поддержку нельзя редактировать
     const body0 = (req.body || {}) as any;
     const onlyAvatar = body0.avatar !== undefined && !body0.title && !(body0.addMemberIds?.length) && !(body0.removeMemberIds?.length);
@@ -781,6 +810,13 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
       removeMemberIds: z.array(z.string()).optional(),
     }).parse(req.body);
 
+    // Жёсткая проверка прав на сервере для группы
+    if (chat.type === 'group' && (addMemberIds?.length || removeMemberIds?.length) && chat.createdById !== req.user!.id) {
+      return res.status(403).json({ error: 'Добавлять и удалять участников может только создатель группы' });
+    }
+    if (avatar !== undefined && chat.type === 'group' && chat.createdById !== req.user!.id) {
+      return res.status(403).json({ error: 'Менять аватар группы может только её создатель' });
+    }
     if (chat.type === 'group' && title && canEdit) {
       await prisma.chat.update({ where: { id: chat.id }, data: { title: title.trim() } });
     }
@@ -788,8 +824,15 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
       await prisma.chat.update({ where: { id: chat.id }, data: { avatar: avatar || null } });
     }
     if (addMemberIds?.length) {
+      // Внешних гостей одной группы нельзя добавлять в другие чаты
+      const guestsToBlock = await prisma.user.findMany({
+        where: { id: { in: addMemberIds }, email: { endsWith: '@group-invite.local' } },
+        select: { id: true },
+      });
+      const blockedIds = new Set(guestsToBlock.map(g => g.id));
+      const cleanIds = addMemberIds.filter(id => !blockedIds.has(id));
       await prisma.chatMember.createMany({
-        data: addMemberIds.filter(id => !chat.members.some(m => m.userId === id)).map(id => ({ chatId: chat.id, userId: id })),
+        data: cleanIds.filter(id => !chat.members.some(m => m.userId === id)).map(id => ({ chatId: chat.id, userId: id })),
         skipDuplicates: true,
       });
     }
@@ -816,6 +859,21 @@ router.patch('/chats/:chatId', async (req: AuthRequest, res) => {
 });
 
 // Очистка чата: scope 'me' — у себя (cursor clearedAt), 'all' — для всех (мягкое удаление сообщений, создатель)
+// Пригласительная ссылка группы — только создателю группы
+router.get('/chats/:chatId/invite-link', async (req: AuthRequest, res) => {
+  try {
+    const chat = await prisma.chat.findUnique({ where: { id: req.params.chatId } });
+    if (!chat || chat.type !== 'group') return res.status(404).json({ error: 'Группа не найдена' });
+    if (chat.createdById !== req.user!.id) {
+      return res.status(403).json({ error: 'Ссылку приглашения может получить только создатель группы' });
+    }
+    const code = makeInviteCode(chat.id);
+    res.json({ code, path: `/join/${code}` });
+  } catch (e: any) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
 router.post('/chats/:chatId/clear', async (req: AuthRequest, res) => {
   try {
     const chat = await prisma.chat.findUnique({ where: { id: req.params.chatId } });
