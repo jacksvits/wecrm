@@ -78,13 +78,13 @@ jobs:
               snap1 = page.evaluate("""(sel) => {
                 const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
                 let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                return Array.from(el.querySelectorAll('svg')).map(s => s.outerHTML.length + ':' + s.innerHTML.slice(0, 80) + ':' + s.innerHTML.slice(-80));
+                return Array.from(el.querySelectorAll('svg')).map(s => s.outerHTML);
               }""", None)
               page.wait_for_timeout(1200)
               snap2 = page.evaluate("""() => {
                 const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
                 let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                return Array.from(el.querySelectorAll('svg')).map(s => s.outerHTML.length + ':' + s.innerHTML.slice(0, 80) + ':' + s.innerHTML.slice(-80));
+                return Array.from(el.querySelectorAll('svg')).map(s => s.outerHTML);
               }""")
               print(f'Picker SVG count: {len(snap1)}, identical snapshots: {snap1 == snap2}')
               assert len(snap1) > 0 and snap1 == snap2, 'Picker SVGs are animating or count changed!'
@@ -166,7 +166,7 @@ jobs:
                   print('Visible 200px Lottie SVGs in chat:', cnt_b)
                   if cnt_b > 0:
                       h1 = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg'))[0].innerHTML""")
-                      page2.wait_for_timeout(900)
+                      page2.wait_for_timeout(1200)
                       h2 = page2.evaluate("""() => Array.from(document.querySelectorAll('div')).filter(d => d.style.width === '200px' && d.querySelector('svg'))[0].innerHTML""")
                       print('In-chat sticker animating:', h1 != h2)
               browser.close()
