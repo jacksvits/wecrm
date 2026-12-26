@@ -1,6 +1,6 @@
 // Наборы стикеров чата: файлы в /app/uploads/stickers/<packId>/,
 // манифест /app/uploads/stickers/manifest.json (без миграции БД).
-// Доступ на чтение — любой авторизованный; загрузка/удаление — админ.
+// Доступ на чтение — любой авторизованный; загрузка/удаление — только админ с десктопной версии.
 import { Router } from 'express';
 import multer from 'multer';
 import fs from 'fs';
@@ -37,6 +37,8 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 200 },
 });
 
+const isMobileUserAgent = (ua: string) => /Android|iPhone|iPad|iPod|IEMobile|Mobile/i.test(ua);
+
 // Список наборов со ссылками на стикеры
 router.get('/', authMiddleware, (_req: AuthRequest, res) => {
   const packs = readManifest().map(p => ({
@@ -49,6 +51,9 @@ router.get('/', authMiddleware, (_req: AuthRequest, res) => {
 // Загрузка набора: multipart files[] + поле title
 router.post('/', authMiddleware, (req: AuthRequest, res) => {
   if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Только для администратора' });
+  if (isMobileUserAgent(String(req.headers['user-agent'] || ''))) {
+    return res.status(403).json({ error: 'Загрузка стикеров доступна только с десктопной версии' });
+  }
   upload.array('files', 200)(req, res, (err: any) => {
     if (err) return res.status(500).json({ error: err.message });
     try {
@@ -73,6 +78,9 @@ router.post('/', authMiddleware, (req: AuthRequest, res) => {
 // Удаление набора
 router.delete('/:packId', authMiddleware, (req: AuthRequest, res) => {
   if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Только для администратора' });
+  if (isMobileUserAgent(String(req.headers['user-agent'] || ''))) {
+    return res.status(403).json({ error: 'Удаление стикеров доступно только с десктопной версии' });
+  }
   const packId = String(req.params.packId || '');
   if (!safeId(packId)) return res.status(400).json({ error: 'Некорректный id набора' });
   writeManifest(readManifest().filter(p => p.id !== packId));

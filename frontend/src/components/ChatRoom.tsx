@@ -1038,7 +1038,7 @@ export function ChatRoom({ chat, wallpaper, onChatEvent, onReadsChange, onUserCl
               onEmoji={insertEmoji}
               packs={stickerPacks}
               onSticker={sendSticker}
-              canManage={user?.role === 'admin'}
+              canManage={user?.role === 'admin' && !isMobile}
               onUploadPack={uploadStickerPack}
               onDeletePack={deleteStickerPack}
             />
