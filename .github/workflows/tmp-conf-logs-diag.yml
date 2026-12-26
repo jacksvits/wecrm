@@ -10,7 +10,29 @@ env:
 jobs:
   d:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
-    - name: Retry SSH clean git and coturn tail
-      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=10)\nfor i in 1 2 3 4 5 6; do\n  if sshpass -e ssh \"${SSH_OPTS[@]}\" \"$SSH_USER@$SSH_HOST\" 'bash -s' <<'REMOTE'\ncd /home/crm/wecrm\necho '=== git status before ==='; git status --short\ngit checkout -- haproxy/haproxy.cfg\necho '=== git status after ==='; git status --short\necho '=== coturn tail raw ==='; docker logs coturn --tail 50 2>&1\nREMOTE\n  then break; fi\n  echo \"ssh attempt $i failed, sleeping 15\"; sleep 15\ndone\n"
+    - name: Check master and coturn session log file
+      run: 'set -euo pipefail
+
+        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
+
+        SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+
+        sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" ''bash -s'' <<''REMOTE''
+
+        cd /home/crm/wecrm
+
+        git log --oneline -4
+
+        grep -c is_turn_tls haproxy/haproxy.cfg || true
+
+        mv -f haproxy/haproxy.cfg.bak_turn_* /tmp/ 2>/dev/null || true
+
+        git status --short
+
+        docker exec coturn sh -c ''ls -la /var/tmp/turn_* 2>/dev/null | tail -5; tail -80 /var/tmp/turn_*.log 2>/dev/null | grep -vE "Turn server started|INFO" | tail -50''
+
+        REMOTE
+
+        '
