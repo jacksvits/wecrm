@@ -10,37 +10,7 @@ env:
 jobs:
   d:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-    - name: Clean repo cfg and read coturn session logs
-      run: 'set -euo pipefail
-
-        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
-
-        SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
-
-        sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" ''bash -s'' <<''REMOTE''
-
-        cd /home/crm/wecrm
-
-        echo "=== git status before clean ==="
-
-        git status --short
-
-        git checkout -- haproxy/haproxy.cfg
-
-        echo "=== git status after clean ==="
-
-        git status --short
-
-        echo "=== coturn logs filtered ==="
-
-        docker logs coturn --since 25m 2>&1 | grep -iE "error|forbid|denied|allocat|permission|channel|bind|fail|drop|timeout|external|relay.*addr" | tail -80
-
-        echo "=== coturn tail raw ==="
-
-        docker logs coturn --tail 40 2>&1
-
-        REMOTE
-
-        '
+    - name: Retry SSH clean git and coturn tail
+      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=10)\nfor i in 1 2 3 4 5 6; do\n  if sshpass -e ssh \"${SSH_OPTS[@]}\" \"$SSH_USER@$SSH_HOST\" 'bash -s' <<'REMOTE'\ncd /home/crm/wecrm\necho '=== git status before ==='; git status --short\ngit checkout -- haproxy/haproxy.cfg\necho '=== git status after ==='; git status --short\necho '=== coturn tail raw ==='; docker logs coturn --tail 50 2>&1\nREMOTE\n  then break; fi\n  echo \"ssh attempt $i failed, sleeping 15\"; sleep 15\ndone\n"
