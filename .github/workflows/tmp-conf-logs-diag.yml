@@ -12,5 +12,41 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Test Beget env creds and read haproxy
-      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"${SSH_USER}@${SSH_HOST}\" 'bash -s' <<'REMOTE'\nset +e\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSUDO() { printf '%s\\n' \"$SSHPASS\" | sudo -S \"$@\"; }\necho \"=== env beget keys names ===\"\ngrep -iE 'beget' /home/crm/wecrm/.env /home/crm/wecrm/backend/.env 2>/dev/null | sed -E 's/=.*/=<redacted>/'\necho \"=== haproxy b64 lines ===\"\nbase64 -w0 /home/crm/wecrm/haproxy/haproxy.cfg; echo\necho \"=== beget api test from env ===\"\npython3 - <<'PY'\nimport re, json, urllib.request, urllib.parse\nenvs = ''\nfor f in ['/home/crm/wecrm/.env', '/home/crm/wecrm/backend/.env']:\n    try: envs += open(f).read() + '\\n'\n    except Exception: pass\ncands = {}\nfor line in envs.splitlines():\n    if line.startswith('#') or '=' not in line: continue\n    k, v = line.split('=', 1)\n    if 'BEGET' in k.upper():\n        cands[k.strip()] = v.strip().strip('\"').strip(\"'\")\nprint('candidate keys:', list(cands.keys()))\nuser = next((v for k, v in cands.items() if 'LOGIN' in k.upper() or 'USER' in k.upper()), None)\npwd = next((v for k, v in cands.items() if 'PASS' in k.upper() or 'TOKEN' in k.upper()), None)\nif user and pwd:\n    q = {'login': user, 'passwd': pwd, 'input_format': 'json', 'output_format': 'json', 'input_data': json.dumps({'fqdn': 'turn.welans.cc'})}\n    url = 'https://api.beget.com/api/dns/getData?' + urllib.parse.urlencode(q)\n    raw = urllib.request.urlopen(url, timeout=20).read().decode()\n    resp = json.loads(raw)\n    print('beget test status:', resp.get('status'))\n    if resp.get('status') == 'success':\n        res = resp['answer']['result']\n        print('keys:', list(res.keys()))\n        print('A records:', json.dumps(res.get('A'), ensure_ascii=False))\n    else:\n        print('err:', resp.get('error_text') or raw[:200])\nelse:\n    print('no user/pass pair found in env')\nPY\nREMOTE\n"
+    - name: Read full haproxy cfg and version
+      run: 'set -euo pipefail
+
+        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
+
+        SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
+
+        sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" ''bash -s'' <<''REMOTE''
+
+        set +e
+
+        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
+
+        SUDO() { printf ''%s\n'' "$SSHPASS" | sudo -S "$@"; }
+
+        docker exec wecrm-haproxy-1 haproxy -v
+
+        SUDO base64 /home/crm/wecrm/haproxy/haproxy.cfg > /tmp/hp.b64
+
+        echo "B64START"
+
+        cat /tmp/hp.b64
+
+        echo "B64END"
+
+        REMOTE
+
+        python3 - <<''PY''
+
+        import subprocess
+
+        r = subprocess.run([''curl'', ''-skI'', ''--max-time'', ''8'', ''https://www.welans.ru/''], capture_output=True, text=True)
+
+        print(''www.welans.ru HEAD:'', r.stdout[:400])
+
+        PY
+
+        '
