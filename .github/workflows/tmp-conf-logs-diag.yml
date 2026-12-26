@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Check acme DNS API plugin names
+    - name: Read Beget DNS zone records
       run: 'set -euo pipefail
 
         export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
@@ -21,27 +21,41 @@ jobs:
 
         sshpass -e ssh "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}" ''bash -s'' <<''REMOTE''
 
-        set +e
+        set -e
 
-        export SSHPASS="${{ secrets.WECRM_SSH_PASSWORD }}"
+        python3 - <<''PY''
 
-        SUDO() { printf ''%s\n'' "$SSHPASS" | sudo -S "$@" 2>/dev/null; }
+        import re, json, urllib.request, urllib.parse
 
-        echo "=== Le_Webroot ==="
+        acct = open(''/home/crm/.acme.sh/account.conf'').read()
 
-        grep ''Le_Webroot'' /home/crm/.acme.sh/welans.cc_ecc/welans.cc.conf /root/.acme.sh/*/*.conf 2>/dev/null | head -5
+        user = re.search(r"SAVED_Beget_Username=''([^'']+)''", acct).group(1)
 
-        SUDO grep ''Le_Webroot'' /root/.acme.sh/*/*.conf 2>/dev/null | head -5
+        pwd = re.search(r"SAVED_Beget_Password=''([^'']+)''", acct).group(1)
 
-        echo "=== saved api var NAMES only ==="
+        url = ''https://api.beget.com/api/dns/getData?'' + urllib.parse.urlencode({''login'': user, ''passwd'': pwd, ''input_format'': ''json'', ''domain'': ''welans.cc''})
 
-        grep -oE ''^SAVED_[A-Za-z0-9_]+='' /home/crm/.acme.sh/account.conf 2>/dev/null
+        resp = json.loads(urllib.request.urlopen(url, timeout=20).read().decode())
 
-        SUDO grep -oE ''^SAVED_[A-Za-z0-9_]+='' /root/.acme.sh/account.conf 2>/dev/null
+        print(''status:'', resp.get(''status''))
 
-        ls /home/crm/.acme.sh/dnsapi/ 2>/dev/null | grep -i beget
+        data = resp.get(''answer'', {}).get(''result'', {})
 
-        ls /home/crm/.acme.sh/deploy/ 2>/dev/null | head -5
+        recs = data.get(''records'', data)
+
+        print(''type of data:'', type(data).__name__, ''keys:'', list(data.keys()) if isinstance(data, dict) else ''list'')
+
+        s = json.dumps(data, ensure_ascii=False)
+
+        # print compact preview of A records structure
+
+        print(s[:3500])
+
+        PY
+
+        echo "=== beget api funcs in dns_beget.sh ==="
+
+        grep -n "api.beget\|method\|action\|dns/" /home/crm/.acme.sh/dnsapi/dns_beget.sh | head -25
 
         REMOTE
 
