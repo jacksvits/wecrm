@@ -999,9 +999,11 @@ export function Chat() {
                   // «Без роли» — в конец. Внутри группы онлайн первыми, далее по имени
                   const groups = new Map<string, { members: typeof members; sort: number; color?: string }>();
                   for (const m of members) {
+                    // Внешние гости по ссылке отсутствуют в общем списке пользователей CRM — выводим их отдельной группой
+                    const isGuestMember = !usersMap[m.user.id] && m.user.id !== user?.id;
                     const r = usersMap[m.user.id]?.role;
-                    const roleName = r?.label || r?.name || 'Без роли';
-                    if (!groups.has(roleName)) groups.set(roleName, { members: [], sort: typeof r?.sortOrder === 'number' ? r.sortOrder : 9999, color: r?.color });
+                    const roleName = isGuestMember ? 'Гости группы' : (r?.label || r?.name || 'Без роли');
+                    if (!groups.has(roleName)) groups.set(roleName, { members: [], sort: isGuestMember ? 10000 : (typeof r?.sortOrder === 'number' ? r.sortOrder : 9999), color: r?.color });
                     groups.get(roleName)!.members.push(m);
                   }
                   return [...groups.entries()]
@@ -1023,9 +1025,9 @@ export function Chat() {
                               <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.user.name}</div>
                             </div>
                             <div style={{ fontSize: 11, color: online ? '#4cd964' : 'var(--text-muted)', flexShrink: 0 }}>
-                              {online ? 'онлайн' : formatLastSeen(u.lastActiveAt || userActivity[m.user.id])}
+                              {online ? 'онлайн' : formatLastSeen(u.lastActiveAt || m.user.lastActiveAt || userActivity[m.user.id])}
                             </div>
-                            {selected?.type === 'group' && (
+                            {selected?.type === 'group' && selected.createdById === user?.id && (
                               <button
                                 type='button'
                                 title='Удалить из группы'
