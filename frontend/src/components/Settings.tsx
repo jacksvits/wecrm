@@ -25,7 +25,6 @@ import { DgisSettings } from "./DgisSettings";
 import BegetSettings from "./BegetSettings";
 import PskovlineSettings from "./PskovlineSettings";
 import DromBazaSettings from "./DromBazaSettings";
-import ThreadsSettings from "./ThreadsSettings";
 import TochkaSettings from "./TochkaSettings";
 import TochkaAcquiringSettings from "./TochkaAcquiringSettings";
 import OneCSettings from "./OneCSettings";
@@ -71,7 +70,7 @@ class PluginErrorBoundary extends React.Component<{ children: React.ReactNode },
   }
 }
 
-type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "dromBaza" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages" | "yandexMarket" | "computer" | "wordpress" | "threadsDownload";
+type PluginKey = "email" | "telephony" | "max" | "telegram" | "vkAuth" | "vkMarket" | "vkCommunity" | "sms" | "yandex" | "yandexMetrika" | "dgis" | "beget" | "pskovline" | "dromBaza" | "tochka" | "tochkaAcquiring" | "onec" | "diadoc" | "ozon" | "wb" | "vpn" | "hikvision" | "cdek" | "tapo" | "rss" | "avito" | "avitoMessages" | "yandexMarket" | "computer" | "wordpress";
 
 // Интеграции («плагины»): карточка с группой, заголовком и статусом активности
 const PLUGINS: { key: PluginKey; label: string; group: string; description: string; helpSlug: string }[] = [
@@ -105,7 +104,6 @@ const PLUGINS: { key: PluginKey; label: string; group: string; description: stri
   { key: "avito", helpSlug: "int-avito", label: "Авито", group: "Маркетплейсы", description: "Выгрузка товаров и услуг из витрины на Авито: объявления, цены, скрытие без остатков, импорт объявлений" },
   { key: "avitoMessages", helpSlug: "int-avito-messages", label: "Авито сообщения", group: "Коммуникации", description: "Переписка с покупателями Авито: новый диалог — задача, переписка — в обсуждении; ответы из обсуждения уходят в Авито" },
   { key: "yandexMarket", helpSlug: "int-yandex-market", label: "Яндекс Маркет", group: "Маркетплейсы", description: "Синхронизация с Яндекс Маркетом через Partner API: цены и остатки товаров, импорт заказов как задач (новый заказ — задача, смена статуса — комментарий)" },
-  { key: "threadsDownload", helpSlug: "int-threads", label: "Скачивание из Threads", group: "Контент", description: "Скачивание видео и фото из постов Threads по ссылке" },
 ];
 
 function PluginIcon({ pluginKey }: { pluginKey: PluginKey }) {
@@ -136,7 +134,6 @@ function PluginIcon({ pluginKey }: { pluginKey: PluginKey }) {
     computer: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z",
     cdek: "M3 7h11v10H3zM14 10h4l3 3v4h-7zM7 21a2 2 0 100-4 2 2 0 000 4zM18 21a2 2 0 100-4 2 2 0 000 4zM1 17h2M14 17h-1",
     wordpress: "M4 5l4 14 4-10 4 10 4-14",
-    threadsDownload: "M12 3v10m0 0l-4-4m4 4l4-4M5 21h14",
     rss: "M4 19a1 1 0 100-2 1 1 0 000 2zM4 15a5 5 0 015 5M4 11a9 9 0 019 9M4 7a13 13 0 0113 13",
     avito: "M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 10.5h7M8.5 13.5h7",
     avitoMessages: "M4 5h16v11H8l-4 4V5z",
@@ -213,8 +210,6 @@ function renderPluginSettings(pluginKey: PluginKey) {
       return <CdekSettings />;
     case "wordpress":
       return <WordpressSettings />;
-    case "threadsDownload":
-      return <ThreadsSettings />;
     case "rss":
       return <RssSettings />;
     default:
@@ -266,7 +261,6 @@ export function Settings() {
     avitoMessages: false,
     yandexMarket: false,
     computer: false,
-    threadsDownload: true,
   });
   useEffect(() => {
     if (!helpSlug) return;
