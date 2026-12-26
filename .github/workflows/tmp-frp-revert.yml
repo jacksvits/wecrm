@@ -1,0 +1,16 @@
+name: tmp-frp-revert
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+env:
+  SSH_HOST: ${{ secrets.WECRM_SSH_HOST }}
+  SSH_USER: ${{ secrets.WECRM_SSH_USER }}
+  SSHPASS: ${{ secrets.WECRM_SSH_PASSWORD }}
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: Revert frpc turn-tcp
+      run: "set -euo pipefail\nexport SSHPASS=\"${{ secrets.WECRM_SSH_PASSWORD }}\"\nSSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)\nsshpass -e ssh \"${SSH_OPTS[@]}\" \"$SSH_USER@$SSH_HOST\" 'bash -s' <<'REMOTE'\nset -euo pipefail\npython3 - <<'PY'\ns = open('/home/crm/frp/frpc.toml').read()\nmarker = '\\n[[proxies]]\\nname = \"turn-tcp\"'\nif marker in s:\n    s = s[:s.index(marker)] + '\\n'\n    open('/home/crm/frp/frpc.toml', 'w').write(s)\n    print('turn-tcp removed from frpc.toml')\nPY\nrm -f /home/crm/frp/frpc.toml.orig_bak\nnohup bash -c 'sleep 1; docker restart frpc' >/dev/null 2>&1 &\nsleep 4\necho scheduled\nREMOTE\nsleep 10\nfor i in 1 2 3 4 5; do\n  if sshpass -e ssh \"${SSH_OPTS[@]}\" \"$SSH_USER@$SSH_HOST\" 'docker logs frpc --since 2m 2>&1 | tail -8' ; then break; fi\n  sleep 4\ndone\ncurl -fsSk -m 20 --resolve welans.cc:443:127.0.0.1 https://welans.cc/api/health || true\n"
