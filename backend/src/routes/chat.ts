@@ -515,7 +515,7 @@ router.post('/chats/:chatId/messages', async (req: AuthRequest, res) => {
 
     if (attachmentIds && attachmentIds.length > 0) {
       await prisma.fileAttachment.updateMany({
-        where: { id: { in: attachmentIds }, entityType: 'chat' },
+        where: { id: { in: attachmentIds }, entityType: 'chat', ...(req.user?.isExternalGuest ? { authorId: req.user!.id } : {}) },
         data: { entityId: message.id },
       });
     }

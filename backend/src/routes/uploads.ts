@@ -45,9 +45,6 @@ const upload = multer({
 // Upload file
 router.post('/', authMiddleware, (req: AuthRequest, res, next) => {
   if (req.user?.isGuest) return res.status(403).json({ error: 'Гостевой доступ: загрузка файлов недоступна' });
-  if (req.user?.isExternalGuest && String(req.body?.entityType || '') !== 'chat') {
-    return res.status(403).json({ error: 'Гостю разрешена загрузка только файлов в групповой чат' });
-  }
   next();
 }, upload.single('file'), async (req: AuthRequest, res) => {
   console.log('[uploads] POST hit — req.file:', req.file?.originalname, 'body:', req.body);
@@ -57,6 +54,11 @@ router.post('/', authMiddleware, (req: AuthRequest, res, next) => {
       return res.status(400).json({ error: 'Файл не загружен' });
     }
     const { entityType, entityId } = req.body;
+    // Проверка строго ПОСЛЕ multer: до разбора multipart req.body пустой
+    if (req.user?.isExternalGuest && String(entityType || '') !== 'chat') {
+      if (req.file.path && fs.existsSync(req.file.path)) fs.rmSync(req.file.path, { force: true });
+      return res.status(403).json({ error: 'Гостю разрешена загрузка только файлов в групповой чат' });
+    }
     const privilegedUpload = ['promo-block', 'login-slide', 'ad-block'].includes(String(entityType));
     const newsUpload = entityType === 'news';
     const productUpload = entityType === 'product';
