@@ -125,10 +125,11 @@ function extractVersions(html: string, block: 'video_versions' | 'image_versions
       else if (ch === ']') depth--;
       j++;
     } while (depth > 0 && j < html.length);
+    // raw включает крайние скобки [ ] — парсим как есть (без двойного оборачивания)
     const raw = html.slice(i + needle.length, j - 1)
       .replace(/\\\//g, '/').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
     try {
-      const arr = JSON.parse(`[${raw}]`);
+      const arr = JSON.parse(raw);
       if (Array.isArray(arr)) out.push(...arr);
     } catch { /* повреждённый блок — пропускаем */ }
     from = j;
