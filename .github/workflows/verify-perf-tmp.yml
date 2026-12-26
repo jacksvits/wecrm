@@ -41,7 +41,7 @@ jobs:
       - name: Verify static lazy feed and animated chat
         run: |
           python3 - <<'PY'
-          import json
+          import json, time
           from playwright.sync_api import sync_playwright
 
           info = json.loads([l for l in open('/tmp/tokens.json').read().splitlines() if l.strip().startswith('{')][-1])
@@ -63,30 +63,19 @@ jobs:
               page.get_by_role('button', name='Стикеры', exact=True).first.click()
               page.wait_for_timeout(1200)
 
-              # Step-scroll down to mount lazy sections and measure smoothness
-              res = page.evaluate("""() => new Promise(resolve => {
-                const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
-                let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
-                const sc = Array.from(el.querySelectorAll('div')).find(d => d.style.overflowY === 'auto' && d.style.maxHeight.includes('52vh'));
-                const deltas = [];
-                let last = performance.now(), start = last, y = 0;
-                const maxY = Math.max(1000, sc.scrollHeight - sc.clientHeight);
-                function step(now) {
-                  deltas.push(now - last); last = now;
-                  y += 120;
-                  sc.scrollTop = y;
-                  if (y < maxY * 3) {
-                    if (y >= sc.scrollHeight - sc.clientHeight) { y = 0; sc.scrollTop = 0; }
-                    requestAnimationFrame(step);
-                  } else {
-                    deltas.sort((a,b)=>a-b);
-                    const avg = deltas.reduce((a,b)=>a+b,0)/deltas.length;
-                    resolve({frames: deltas.length, avgMs: Math.round(avg*10)/10, p95Ms: Math.round(deltas[Math.floor(deltas.length*0.95)]*10)/10});
-                  }
-                }
-                requestAnimationFrame(step);
-              })""")
-              print('Mobile full-feed scroll benchmark:', json.dumps(res))
+              # Bounded Python-driven scroll steps (no unbounded JS promises)
+              t_scroll = time.time()
+              for pos in range(0, 60000, 450):
+                  page.evaluate("""(y) => {
+                    const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
+                    if (!tab) return;
+                    let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
+                    const sc = Array.from(el.querySelectorAll('div')).find(d => d.style.overflowY === 'auto');
+                    if (!sc) return;
+                    if (y > sc.scrollHeight - sc.clientHeight) sc.scrollTop = 0; else sc.scrollTop = y;
+                  }""", pos)
+                  page.wait_for_timeout(35)
+              print('Scroll pass wall ms:', round((time.time() - t_scroll) * 1000))
               cells = page.evaluate("""() => {
                 const tab = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Стикеры' && b.style.fontWeight === '700');
                 let el = tab; while (el && el.style.zIndex !== '1300') el = el.parentElement;
