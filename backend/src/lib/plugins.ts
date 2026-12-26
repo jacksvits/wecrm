@@ -31,4 +31,5 @@ export const CRM_PLUGINS: { key: string; label: string }[] = [
   { key: 'avito', label: 'Авито' },
   { key: 'wordpress', label: 'WordPress (WooCommerce)' },
   { key: 'avitoMessages', label: 'Авито сообщения' },
+  { key: 'threadsDownload', label: 'Скачивание из Threads' },
 ];

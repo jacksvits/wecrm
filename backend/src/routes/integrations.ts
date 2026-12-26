@@ -77,6 +77,8 @@ router.get('/status', async (_req, res) => {
       wordpress: wordpress?.isActive ?? false,
       rss: (rss?.isActive ?? false) && (rss?.sources?.length ?? 0) > 0,
       yandexMetrika: (yandexMetrika?.isActive ?? false) && !!yandexMetrika?.token && !!yandexMetrika?.counterId,
+      // «Скачивание из Threads» — плагин без настроек, доступен всегда
+      threadsDownload: true,
     });
   } catch (err: any) {
     console.error('[integrations] status error:', err.message);

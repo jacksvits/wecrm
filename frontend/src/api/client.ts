@@ -224,6 +224,10 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
     sync: () => fetchApi('/api/drom-baza-plugin/sync', { method: 'POST' }),
     price: (): Promise<void> => downloadBlob('/api/drom-baza-plugin/price', 'drom-baza-price.csv'),
   },
+  threadsPlugin: {
+    resolve: (url: string): Promise<any> => fetchApi('/api/threads-plugin/resolve', { method: 'POST', body: JSON.stringify({ url }) }),
+    download: (u: string, name?: string): Promise<void> => downloadBlob(`/api/threads-plugin/download?u=${encodeURIComponent(u)}`, name),
+  },
   ozonPlugin: {
     get: (): Promise<any> => fetchApi('/api/ozon-plugin'),
     save: (data: any) => fetchApi('/api/ozon-plugin', { method: 'POST', body: JSON.stringify(data) }),
