@@ -124,6 +124,50 @@ async function downloadVkAvatar(url: string): Promise<string | null> {
   }
 }
 
+// Размер приветственного бонуса за ПЕРВЫЙ вход через VK (только для вновь созданного пользователя).
+export const VK_SIGNUP_BONUS_AMOUNT = 100;
+const VK_SIGNUP_BONUS_COMMENT = 'Бонус за первый вход через VK';
+
+// Начисляет 100 баллов на кошелёк баллов (contact_wallets + wallet_transactions reason='bonus').
+// Строго идемпотентно: транзакционный advisory-lock по userId и проверка уже созданной операции
+// защищают от двойного начисления при параллельных запросах. Контакт кошелька привязывается к userId.
+export async function grantNewVkUserBonus(userId: string): Promise<number> {
+  if (!userId) return 0;
+  return prisma.$transaction(async (tx: any) => {
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', userId);
+
+    let contact = await tx.contact.findFirst({ where: { userId } });
+    if (!contact) {
+      const u = await tx.user.findUnique({ where: { id: userId } });
+      if (!u) return 0;
+      contact = await tx.contact.create({
+        data: {
+          name: u.name || u.email || 'Пользователь',
+          email: u.email || null,
+          emails: u.email ? [u.email] : [],
+          userId: u.id,
+        } as any,
+      });
+    }
+    // Повторная проверка по уже найденному контакту внутри той же транзакции
+    const alreadyForContact = await tx.walletTransaction.findFirst({
+      where: { contactId: contact.id, reason: 'bonus', comment: VK_SIGNUP_BONUS_COMMENT },
+      select: { id: true },
+    });
+    if (alreadyForContact) return 0;
+
+    await tx.contactWallet.upsert({
+      where: { contactId: contact.id },
+      create: { contactId: contact.id, balance: VK_SIGNUP_BONUS_AMOUNT },
+      update: { balance: { increment: VK_SIGNUP_BONUS_AMOUNT } },
+    });
+    await tx.walletTransaction.create({
+      data: { contactId: contact.id, amount: VK_SIGNUP_BONUS_AMOUNT, reason: 'bonus', comment: VK_SIGNUP_BONUS_COMMENT },
+    });
+    return VK_SIGNUP_BONUS_AMOUNT;
+  }, { timeout: 15000 });
+}
+
 /**
  * Обмен кода VK ID на access token + поиск/создание пользователя CRM.
  * Общая логика для POST /id-auth (legacy, verifier с клиента) и GET /callback
@@ -192,6 +236,7 @@ async function completeVkIdAuth(code: string, deviceId: string, state: string, c
 
   let user = await prisma.user.findFirst({ where: { email: vkEmail }, include: { role: { select: { name: true } } } });
 
+  const isNewUser = !user;
   if (!user) {
     const bcryptMod = await import('bcryptjs');
     const bcryptLib = (bcryptMod as any).default || bcryptMod;
@@ -227,9 +272,21 @@ async function completeVkIdAuth(code: string, deviceId: string, state: string, c
     { expiresIn: '7d' }
   );
 
+  // Бонус 100 баллов — только новому аккаунту, который создал этот самый первый вход через VK.
+  // Ошибка начисления бонуса не должна ломать сам вход пользователя.
+  let bonusAmount = 0;
+  if (isNewUser) {
+    try {
+      bonusAmount = await grantNewVkUserBonus(user.id);
+    } catch (e: any) {
+      console.error('[vk-bonus] grant error:', e?.message || e);
+    }
+  }
+
   return {
     ok: true as const,
     token,
+    bonusAmount,
     user: {
       id: user.id,
       email: user.email,
@@ -327,7 +384,7 @@ router.post('/id-auth', rejectBlockedIp, rateLimit({ prefix: 'vk-id-auth', windo
       return res.status(400).json({ error: result.message });
     }
     await recordAuthEvent(req, { login: result.user.email, userId: result.user.id, authMethod: 'vk-id' });
-    res.json({ token: result.token, user: result.user });
+    res.json({ token: result.token, user: result.user, bonusAmount: result.bonusAmount || 0 });
   } catch (err: any) {
     console.error('[VK ID Auth Error]', err);
     const isTimeout = err.name === 'AbortError' || err.name === 'ConnectTimeoutError' ||
@@ -377,7 +434,7 @@ router.get('/callback', rejectBlockedIp, rateLimit({ prefix: 'vk-callback', wind
     // а не device_id из authorize-запроса (иначе id.vk.ru: «invalid device id provided»).
     // Обмен выполняется ровно один раз: промис кладём в pendingVkCallbacks ДО await,
     // чтобы параллельный дубль получил тот же результат.
-    interface VkExecOutcome { redirect: string; token?: string; user?: unknown }
+    interface VkExecOutcome { redirect: string; token?: string; user?: unknown; bonusAmount?: number }
     // Возврат на хост, с которого начат вход (тенантский поддомен); без него — на текущий
     const origin = session.returnHost || '';
     const invTarget = session.inviteCode ? `${origin}/join/${session.inviteCode}` : null;
@@ -390,10 +447,11 @@ router.get('/callback', rejectBlockedIp, rateLimit({ prefix: 'vk-callback', wind
       // Основной путь: state в query (?vk_state=) — токен фронтенд обменяет через
       // POST /api/vk/exchange. Fragment #vk_token оставлен как фолбэк: iOS Safari
       // после OAuth-редиректа может потерять fragment, query — никогда.
+      const bonusQ = result.bonusAmount > 0 ? `&vk_bonus=${result.bonusAmount}` : '';
       if (invTarget) {
-        return { redirect: `${invTarget}?vk_state=${stateKey}#vk_token=${result.token}`, token: result.token, user: result.user };
+        return { redirect: `${invTarget}?vk_state=${stateKey}${bonusQ}#vk_token=${result.token}`, token: result.token, user: result.user, bonusAmount: result.bonusAmount };
       }
-      return { redirect: `${origin}/?vk_state=${stateKey}#vk_token=${result.token}`, token: result.token, user: result.user };
+      return { redirect: `${origin}/?vk_state=${stateKey}${bonusQ}#vk_token=${result.token}`, token: result.token, user: result.user, bonusAmount: result.bonusAmount };
     })();
     const redirectPromise = execPromise.then((o) => o.redirect);
     pendingVkCallbacks.set(stateKey, redirectPromise);
