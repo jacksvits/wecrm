@@ -219,6 +219,14 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const toggleCol = (id: string) => setHiddenCols(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [bulkCat, setBulkCat] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  // Массовое применение шаблона названия к выделенным позициям
+  const [bulkNameTemplates, setBulkNameTemplates] = useState<ProductNameTemplate[]>([]);
+  const [bulkNameTplLoaded, setBulkNameTplLoaded] = useState(false);
+  const [bulkNameTplId, setBulkNameTplId] = useState('');
+  const [renamePreview, setRenamePreview] = useState<{ tpl: ProductNameTemplate; rows: { id: string; oldName: string; newName: string; isEmpty: boolean; changed: boolean }[] } | null>(null);
+  const [renameChecked, setRenameChecked] = useState<Record<string, boolean>>({});
+  const [renameSearch, setRenameSearch] = useState('');
+  const [renameApplying, setRenameApplying] = useState(false);
   // Массовое переключение флага (витрина / ВК / OZON) у выбранных товаров
   const [bulkFlag, setBulkFlag] = useState('');
   // Массовое переключение тега у выбранных товаров
@@ -774,6 +782,82 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     }
   };
 
+  // Догружаем общие шаблоны названия организации, когда пользователь впервые выделил позиции
+  useEffect(() => {
+    if (selected.size === 0 || bulkNameTplLoaded) return;
+    let cancelled = false;
+    api.products.nameTemplates.list()
+      .then(list => { if (!cancelled) { setBulkNameTemplates(list); setBulkNameTplLoaded(true); } })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [selected.size, bulkNameTplLoaded]);
+
+  // Inline-сохранение габаритов/веса из ячейки таблицы: оптимистично обновляем список, при ошибке откатываем
+  const saveDimInline = async (id: string, field: 'width' | 'depth' | 'height' | 'weight', value: number | null): Promise<void> => {
+    const prevVal = products.find(x => x.id === id)?.[field] ?? null;
+    setProducts(prev => prev.map(x => x.id === id ? { ...x, [field]: value } : x));
+    try {
+      await api.products.update(id, { [field]: value } as Partial<Product>);
+    } catch (e) {
+      setProducts(prev => prev.map(x => x.id === id ? { ...x, [field]: prevVal } : x));
+      throw e;
+    }
+  };
+
+  const computeBulkRenameRows = (tpl: ProductNameTemplate) => {
+    return [...selected]
+      .map(id => products.find(p => p.id === id))
+      .filter((p): p is Product => !!p)
+      .map(p => {
+        const categoryName = categories.find(c => c.id === p.categoryId)?.name || p.category || '';
+        const nextName = buildNameByTemplate(tpl.pattern, {
+          brand: p.brand || '',
+          category: categoryName,
+          tags: (p.tags || []).filter(Boolean).join(', '),
+          width: p.width ?? '',
+          height: p.height ?? '',
+          depth: p.depth ?? '',
+          weight: p.weight ?? '',
+          sku: p.sku || '',
+        }).trim();
+        const isEmpty = !nextName;
+        const changed = !isEmpty && nextName !== p.name.trim();
+        return { id: p.id, oldName: p.name, newName: nextName, isEmpty, changed };
+      });
+  };
+
+  const openBulkRenamePreview = () => {
+    const tpl = bulkNameTemplates.find(t => t.id === bulkNameTplId);
+    if (!tpl || selected.size === 0) return;
+    const rows = computeBulkRenameRows(tpl);
+    setRenamePreview({ tpl, rows });
+    setRenameChecked(Object.fromEntries(rows.filter(r => r.changed).map(r => [r.id, true])));
+    setRenameSearch('');
+  };
+
+  const applyBulkRename = async () => {
+    if (!renamePreview || renameApplying) return;
+    const toApply = renamePreview.rows.filter(r => r.changed && renameChecked[r.id]);
+    if (!toApply.length) return;
+    setRenameApplying(true);
+    try {
+      let updated = 0;
+      for (let i = 0; i < toApply.length; i += 500) {
+        const res = await api.products.bulkRename(toApply.slice(i, i + 500).map(r => ({ id: r.id, name: r.newName })));
+        updated += res.updated || 0;
+      }
+      const skippedEmpty = renamePreview.rows.filter(r => r.isEmpty).length;
+      setRenamePreview(null);
+      setSelected(new Set());
+      await load();
+      alert(`Названия обновлены у ${updated} позиций` + (skippedEmpty ? `.\nПропущено из-за пустого результата шаблона: ${skippedEmpty} (у них не заполнены поля шаблона).` : ''));
+    } catch (e: any) {
+      alert(e.message || 'Ошибка применения шаблона названия');
+    } finally {
+      setRenameApplying(false);
+    }
+  };
+
   // Рекурсивный рендер узла дерева категорий (свёрнут по умолчанию)
   const countNode = (n: CategoryNode): number => n.products.length + n.children.reduce((s, c) => s + countNode(c), 0);
   const renderNode = (node: CategoryNode, depth: number): ReactNode[] => {
@@ -802,6 +886,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           p={p}
           indent={12 + (depth + 1) * 24 + 8}
           columns={visibleColumns}
+          onSaveDim={saveDimInline}
           totalStock={totalStock(p)}
           priceOf={priceOf}
           onOpen={() => setProductModal(p)}
@@ -1483,6 +1568,22 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                   <option key={t} value={t}>{t}</option>
                 ))}
               </select>
+              <select
+                value={bulkNameTplId}
+                onChange={e => setBulkNameTplId(e.target.value)}
+                disabled={bulkBusy || bulkNameTemplates.length === 0}
+                title={bulkNameTemplates.length === 0 ? 'Шаблоны названия не созданы — создайте их в карточке товара (Основное → Сборка названия по шаблону)' : 'Шаблон для массовой смены названия выбранных позиций'}
+                style={{ ...inputStyle, maxWidth: 210, opacity: bulkNameTemplates.length === 0 ? 0.6 : 1, cursor: 'pointer' }}
+              >
+                <option value="">{bulkNameTemplates.length === 0 ? '— Нет шаблонов названия —' : '— Шаблон названия —'}</option>
+                {bulkNameTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              <button
+                onClick={openBulkRenamePreview}
+                disabled={!bulkNameTplId || bulkBusy}
+                title="Применить выбранный шаблон к названиям выделенных позиций (с предпросмотром)"
+                style={{ ...btnGhost, fontWeight: 600, opacity: (!bulkNameTplId || bulkBusy) ? 0.55 : 1, whiteSpace: 'nowrap' }}
+              >Применить название</button>
               <button onClick={bulkMove} disabled={bulkBusy} style={{ ...btnPrimary, opacity: bulkBusy ? 0.6 : 1 }}>Перенести</button>
               <button onClick={bulkDelete} disabled={bulkBusy} style={{ ...btnPrimary, background: '#dc2626', opacity: bulkBusy ? 0.6 : 1 }}>Удалить</button>
               <button onClick={() => { setSelected(new Set()); setBulkCat(''); }} style={btnGhost}>Снять выбор</button>
@@ -1513,6 +1614,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                     p={p}
                     indent={12}
                     columns={visibleColumns}
+                    onSaveDim={saveDimInline}
                     totalStock={totalStock(p)}
                     priceOf={priceOf}
                     onOpen={() => setProductModal(p)}
@@ -2149,6 +2251,89 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       {dupOpen && (
         <DuplicatesModal products={products} onClose={() => setDupOpen(false)} onDone={async () => { await load(); }} />
       )}
+      {renamePreview && (
+        <div style={{ ...overlayStyle, zIndex: 1200, padding: '16px' }} onClick={() => { if (!renameApplying) setRenamePreview(null); }}>
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ background: 'var(--bg-card)', color: 'var(--text-primary)', borderRadius: 16, width: '100%', maxWidth: 920, maxHeight: '90vh', display: 'flex', flexDirection: 'column', border: '1px solid var(--border-color)', boxShadow: '0 20px 50px rgba(0,0,0,0.2)' }}
+          >
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 17, fontWeight: 600 }}>Названия по шаблону «{renamePreview.tpl.name}»</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Структура: <span style={{ fontFamily: 'monospace' }}>{renamePreview.tpl.pattern}</span></div>
+              </div>
+              <button onClick={() => { if (!renameApplying) setRenamePreview(null); }} style={{ ...btnGhost, border: 'none', fontSize: 20, lineHeight: 1, padding: '2px 8px' }} title="Закрыть">✕</button>
+            </div>
+
+            <div style={{ padding: '10px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 12 }}>
+              <span style={{ padding: '3px 10px', borderRadius: 999, background: 'rgba(22,163,74,0.12)', color: '#15803d', fontWeight: 600 }}>Изменится: {renamePreview.rows.filter(r => r.changed).length}</span>
+              <span style={{ padding: '3px 10px', borderRadius: 999, background: 'var(--bg-hover)', color: 'var(--text-muted)' }}>Без изменений: {renamePreview.rows.filter(r => !r.isEmpty && !r.changed).length}</span>
+              {renamePreview.rows.some(r => r.isEmpty) && (
+                <span style={{ padding: '3px 10px', borderRadius: 999, background: 'rgba(234,88,12,0.12)', color: '#c2410c', fontWeight: 600 }}>Пустой результат (не меняем): {renamePreview.rows.filter(r => r.isEmpty).length}</span>
+              )}
+              <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  value={renameSearch}
+                  onChange={e => setRenameSearch(e.target.value)}
+                  placeholder="Поиск в списке…"
+                  style={{ ...inputStyle, width: 190, padding: '5px 10px', fontSize: 12 }}
+                />
+                <button
+                  onClick={() => {
+                    const next = { ...renameChecked };
+                    for (const r of renamePreview.rows) if (r.changed) next[r.id] = true;
+                    setRenameChecked(next);
+                  }}
+                  style={{ ...btnGhost, padding: '4px 9px', fontSize: 12 }}
+                >Все изменения</button>
+                <button onClick={() => setRenameChecked({})} style={{ ...btnGhost, padding: '4px 9px', fontSize: 12 }}>Снять все</button>
+              </div>
+            </div>
+
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+              {(() => {
+                const q = renameSearch.trim().toLowerCase();
+                const visibleRows = renamePreview.rows.filter(r => !q || r.oldName.toLowerCase().includes(q) || r.newName.toLowerCase().includes(q));
+                if (!visibleRows.length) return <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>Позиций не найдено</div>;
+                return visibleRows.map(r => {
+                  const disabled = !r.changed || renameApplying;
+                  return (
+                    <label
+                      key={r.id}
+                      style={{ display: 'grid', gridTemplateColumns: '24px 1fr 1fr', gap: 12, alignItems: 'center', padding: '10px 20px', borderBottom: '1px solid var(--border-color)', cursor: disabled ? 'default' : 'pointer', background: renameChecked[r.id] && r.changed ? 'rgba(34,197,94,0.06)' : 'transparent', opacity: r.changed ? 1 : 0.65 }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!!renameChecked[r.id] && r.changed}
+                        disabled={disabled}
+                        onChange={e => setRenameChecked(prev => ({ ...prev, [r.id]: e.target.checked }))}
+                        style={{ width: 16, height: 16, cursor: disabled ? 'default' : 'pointer' }}
+                      />
+                      <div style={{ fontSize: 13, color: 'var(--text-muted)', wordBreak: 'break-word' }}>{r.oldName}</div>
+                      <div style={{ fontSize: 13, fontWeight: 500, color: r.isEmpty ? '#c2410c' : r.changed ? 'var(--text-primary)' : 'var(--text-muted)', wordBreak: 'break-word' }}>
+                        {r.isEmpty ? '⚠ Поля шаблона пустые — позиция пропускается' : r.changed ? r.newName : 'Без изменений (совпадает)'}
+                      </div>
+                    </label>
+                  );
+                });
+              })()}
+            </div>
+
+            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Отмечено к изменению: {renamePreview.rows.filter(r => r.changed && renameChecked[r.id]).length}</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => setRenamePreview(null)} disabled={renameApplying} style={btnGhost}>Отмена</button>
+                <button
+                  onClick={applyBulkRename}
+                  disabled={renameApplying || !renamePreview.rows.some(r => r.changed && renameChecked[r.id])}
+                  style={{ ...btnPrimary, background: 'var(--accent, #007AFF)', opacity: (renameApplying || !renamePreview.rows.some(r => r.changed && renameChecked[r.id])) ? 0.55 : 1 }}
+                >{renameApplying ? 'Применяем…' : `Применить название (${renamePreview.rows.filter(r => r.changed && renameChecked[r.id]).length})`}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {productModal && (
         <ProductModal product={productModal} categories={categories} division={stockDivision ?? 'sale'}
           onClose={() => setProductModal(null)} onSaved={() => { setProductModal(null); load(); }} />
@@ -2191,8 +2376,9 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 }
 
 /* ---------- Строка позиции в номенклатуре ---------- */
-function ProductRow({ p, indent, columns, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog, onPrint }: {
+function ProductRow({ p, indent, columns, onSaveDim, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog, onPrint }: {
   p: Product; indent: number; columns: { id: string; label: string }[];
+  onSaveDim: (id: string, field: 'width' | 'depth' | 'height' | 'weight', value: number | null) => Promise<void>;
   totalStock: number;
   priceOf: (p: Product, ptId: string) => number | undefined;
   onOpen: () => void; onDelete: () => void;
@@ -2201,6 +2387,43 @@ function ProductRow({ p, indent, columns, totalStock, priceOf, onOpen, onDelete,
   analogHighlighted: boolean; onToggleAnalog: (groupId: string) => void;
   onPrint: () => void;
 }) {
+  // Inline-редактирование числовых колонок габаритов/веса прямо в ячейке таблицы
+  const [dimEdit, setDimEdit] = useState<{ field: 'width' | 'depth' | 'height' | 'weight'; draft: string } | null>(null);
+  const [dimSaving, setDimSaving] = useState(false);
+  const dimActiveRef = useRef(false);
+  const dimBusyRef = useRef(false);
+
+  const commitDimEdit = async (field: 'width' | 'depth' | 'height' | 'weight') => {
+    if (!dimActiveRef.current || dimBusyRef.current || !dimEdit || dimEdit.field !== field) return;
+    const raw = dimEdit.draft.trim();
+    const origVal = p[field] ?? null;
+    let next: number | null = null;
+    if (raw !== '') {
+      const n = Number(raw.replace(',', '.'));
+      if (!Number.isFinite(n) || n < 0) {
+        alert('Введите число не меньше 0 (например 2,5) или оставьте поле пустым для очистки');
+        return;
+      }
+      next = n;
+    }
+    if (next === origVal) {
+      dimActiveRef.current = false;
+      setDimEdit(null);
+      return;
+    }
+    dimBusyRef.current = true;
+    setDimSaving(true);
+    try {
+      await onSaveDim(p.id, field, next);
+      dimActiveRef.current = false;
+      setDimEdit(null);
+    } catch (e: any) {
+      alert(e?.message || 'Ошибка сохранения значения');
+    } finally {
+      dimBusyRef.current = false;
+      setDimSaving(false);
+    }
+  };
   const origin = window.location.origin;
   // Товар без фото показываем с изображением по умолчанию из настроек дизайна
   const defaultProductImage = useBrandProductDefaultImage();
@@ -2336,10 +2559,43 @@ function ProductRow({ p, indent, columns, totalStock, priceOf, onOpen, onDelete,
         if (c.id === 'unit') return <td key={c.id} style={tdStyle}>{p.unit}</td>;
         if (c.id === 'stock') return <td key={c.id} style={tdStyle}>{p.kind === 'service' ? '—' : fmtMoney(totalStock)}</td>;
         if (c.id === 'width' || c.id === 'depth' || c.id === 'height' || c.id === 'weight') {
-          const val = c.id === 'width' ? p.width : c.id === 'depth' ? p.depth : c.id === 'height' ? p.height : p.weight;
-          const unitSuffix = c.id === 'weight' ? 'г' : 'мм';
+          const field = c.id as 'width' | 'depth' | 'height' | 'weight';
+          const val = p[field];
           const formatted = fmtDimValue(val);
-          return <td key={c.id} style={{ ...tdStyle, whiteSpace: 'nowrap' }} title={formatted === '—' ? colUnitTitle(c.id) : `${formatted} ${unitSuffix}`}>{formatted}</td>;
+          const isEd = dimEdit?.field === field;
+          return (
+            <td
+              key={c.id}
+              onClick={e => {
+                e.stopPropagation();
+                if (!isEd && !dimSaving && !dimEdit) {
+                  dimActiveRef.current = true;
+                  setDimEdit({ field, draft: val === null || val === undefined ? '' : String(val).replace('.', ',') });
+                }
+              }}
+              style={isEd ? { ...tdStyle, padding: '5px 6px' } : { ...tdStyle, whiteSpace: 'nowrap', cursor: 'pointer' }}
+              title={isEd ? undefined : `${colUnitTitle(field)} — нажмите, чтобы изменить прямо в таблице`}
+            >
+              {isEd ? (
+                <input
+                  autoFocus
+                  type="text"
+                  inputMode="decimal"
+                  disabled={dimSaving}
+                  value={dimEdit.draft}
+                  placeholder="—"
+                  onClick={e => e.stopPropagation()}
+                  onChange={e => setDimEdit({ field, draft: e.target.value })}
+                  onBlur={() => { void commitDimEdit(field); }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') { e.preventDefault(); void commitDimEdit(field); }
+                    if (e.key === 'Escape') { e.preventDefault(); dimActiveRef.current = false; setDimEdit(null); }
+                  }}
+                  style={{ ...inputStyle, padding: '5px 7px', fontSize: 13, width: '100%', minWidth: 68, opacity: dimSaving ? 0.6 : 1 }}
+                />
+              ) : formatted}
+            </td>
+          );
         }
         if (c.id.startsWith('price:')) {
           const v = priceOf(p, c.id.slice(6));

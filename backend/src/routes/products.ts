@@ -2219,6 +2219,46 @@ router.post('/bulk-category', async (req, res) => {
   }
 });
 
+/**
+ * POST /api/products/bulk-rename
+ * Массовое применение шаблона названия к выбранным позициям { items: [{ id, name }] }.
+ * Новые названия рассчитываются клиентом тем же buildNameByTemplate; пустые не допускаются.
+ */
+router.post('/bulk-rename', async (req, res) => {
+  try {
+    const { items } = req.body || {};
+    if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: 'items обязателен и не должен быть пустым' });
+    if (items.length > 5000) return res.status(400).json({ error: 'За один раз можно обновить не более 5000 позиций' });
+    const cleanMap = new Map<string, string>();
+    for (const it of items) {
+      const id = String(it?.id || '').trim();
+      const name = typeof it?.name === 'string' ? it.name.trim() : '';
+      if (!id || !name) return res.status(400).json({ error: 'Для каждой позиции нужны id и непустое название' });
+      if (name.length > 500) return res.status(400).json({ error: 'Название позиции не должно превышать 500 символов' });
+      cleanMap.set(id, name);
+    }
+    const ids = [...cleanMap.keys()];
+    const existing = await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+    const curName = new Map(existing.map(p => [p.id, p.name]));
+    const toUpdate = [...cleanMap.entries()]
+      .filter(([id, name]) => curName.has(id) && curName.get(id) !== name)
+      .map(([id, name]) => ({ id, name }));
+
+    let updated = 0;
+    for (let i = 0; i < toUpdate.length; i += 200) {
+      const chunk = toUpdate.slice(i, i + 200);
+      await prisma.$transaction(
+        chunk.map(u => prisma.product.update({ where: { id: u.id }, data: { name: u.name } })),
+      );
+      updated += chunk.length;
+    }
+    res.json({ success: true, updated, totalMatched: existing.length, skipped: existing.length - updated });
+  } catch (err: any) {
+    console.error('[products:bulk-rename]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 /* ============ Изображения ============ */
 
 // Корень uploads текущего tenant'а (с префиксом /t-<slug>, см. lib/tenant.ts)

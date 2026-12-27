@@ -610,6 +610,8 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       save: (templates: { id?: string; name: string; pattern: string }[]): Promise<{ id: string; name: string; pattern: string; sortOrder: number }[]> =>
         fetchApi('/api/products/meta/name-templates', { method: 'PUT', body: JSON.stringify({ templates }) }),
     },
+    bulkRename: (items: { id: string; name: string }[]): Promise<{ success: boolean; updated: number; totalMatched: number; skipped: number }> =>
+      fetchApi('/api/products/bulk-rename', { method: 'POST', body: JSON.stringify({ items }) }),
     get: (id: string): Promise<Product> => fetchApi(`/api/products/${id}`),
     create: (data: Partial<Product>) => fetchApi('/api/products', { method: 'POST', body: JSON.stringify(data) }),
     // Названия доп. расходов разборки (справочник для выбора в модалке)
