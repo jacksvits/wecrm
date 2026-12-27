@@ -144,14 +144,16 @@ export default function InventoryCountModal({ open, initialWarehouseId, onClose,
     setQuery('');
     setEditRowKey(null);
     setDocDate(new Date().toISOString().slice(0, 10));
+    setWarehouseId(initialWarehouseId || '');
     api.products.warehouses.list().then((list: any[]) => {
       if (!alive) return;
       setWarehouses(list || []);
       const active = (list || []).filter((w) => w.isActive !== false);
-      const preferred = initialWarehouseId && active.some((w) => w.id === initialWarehouseId)
-        ? initialWarehouseId
-        : (active[0]?.id || '');
-      setWarehouseId(preferred);
+      setWarehouseId((prev) => {
+        if (prev && active.some((w) => w.id === prev)) return prev;
+        if (initialWarehouseId && active.some((w) => w.id === initialWarehouseId)) return initialWarehouseId;
+        return active[0]?.id || '';
+      });
     }).catch((e: any) => { if (alive) setError(e?.message || 'Не удалось загрузить склады'); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -229,6 +231,7 @@ export default function InventoryCountModal({ open, initialWarehouseId, onClose,
   };
 
   const handleFile = async (f: File) => {
+    if (!warehouseId) { setError('Подождите загрузки списка складов или выберите склад'); return; }
     setFile(f);
     setError('');
     setBusy('parse');
@@ -489,7 +492,7 @@ export default function InventoryCountModal({ open, initialWarehouseId, onClose,
                 <input
                   type="file"
                   accept=".xlsx,.xls,.csv"
-                  disabled={busy === 'apply'}
+                  disabled={busy !== null || !warehouseId}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) handleFile(f);
