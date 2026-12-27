@@ -415,6 +415,22 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const [dupOpen, setDupOpen] = useState(false);
   // Быстрый фильтр по бейджу маркетплейса/витрины
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'vk' | 'ozon' | 'wb' | 'avito' | 'ym' | 'vitrine' | 'wordpress'>('all');
+  // Фильтр по тегам ('all' — все теги) и отдельный фильтр «Без тегов»
+  const [tagFilter, setTagFilter] = useState<string>('all');
+  const [withoutTags, setWithoutTags] = useState(false);
+
+  // Теги, реально встречающиеся в текущей загруженной номенклатуре контура (без пустых значений)
+  const tagOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of products) {
+      for (const t of (p.tags || [])) {
+        const s = String(t || '').trim();
+        if (s) set.add(s);
+      }
+    }
+    if (tagFilter !== 'all') set.add(tagFilter); // чтобы выбранный тег можно было сбросить из списка
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [products, tagFilter]);
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -427,6 +443,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     if (badgeFilter === 'ym') list = list.filter((p: any) => p.syncToYandexMarket);
     if (badgeFilter === 'vitrine') list = list.filter(p => p.onVitrine);;
     if (badgeFilter === 'wordpress') list = list.filter(p => (p as any).syncToWordpress || (p as any).source === 'wordpress');
+    if (tagFilter !== 'all') list = list.filter(p => (p.tags || []).includes(tagFilter));
+    if (withoutTags) list = list.filter(p => !(p.tags || []).some(t => String(t || '').trim()));
     if (inStockWh !== 'off') list = list.filter(p => (p.stocks || []).reduce((sum, x) => sum + ((inStockWh === 'all' || (x as any).warehouseId === inStockWh) ? x.quantity : 0), 0) >= 1);
     if (!s) return list;
     return list.filter(p =>
@@ -434,7 +452,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       (p.sku || '').toLowerCase().includes(s) ||
       (p.category || '').toLowerCase().includes(s) ||
       (p.subcategory || '').toLowerCase().includes(s));
-  }, [products, q, kindFilter, inStockWh, badgeFilter]);
+  }, [products, q, kindFilter, inStockWh, badgeFilter, tagFilter, withoutTags]);
 
   const searching = q.trim().length > 0;
 
@@ -473,7 +491,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   }, [filtered, selCat, catDescendants]);
 
   // Сброс страницы при изменении фильтров/размера страницы
-  useEffect(() => { setPage(1); }, [q, kindFilter, badgeFilter, inStockWh, selCat, pageSize]);
+  useEffect(() => { setPage(1); }, [q, kindFilter, badgeFilter, inStockWh, selCat, pageSize, tagFilter, withoutTags]);
   const pageSizeNum = pageSize === 'all' ? null : Number(pageSize);
   const totalPages = pageSizeNum ? Math.max(1, Math.ceil(visible.length / pageSizeNum)) : 1;
   const currentPage = Math.min(Math.max(1, page), totalPages);
@@ -1219,6 +1237,30 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               <option value="wordpress">WordPress</option>
               <option value="vitrine">На витрине</option>
             </select>
+            <select
+              value={tagFilter}
+              onChange={e => {
+                const v = e.target.value;
+                setTagFilter(v);
+                if (v !== 'all') setWithoutTags(false);
+              }}
+              title="Фильтр по тегу позиции"
+              style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', fontSize: 13, background: tagFilter === 'all' ? '#fff' : 'var(--accent, #007AFF)', color: tagFilter === 'all' ? 'var(--text-primary)' : '#fff', cursor: 'pointer', maxWidth: 220 }}
+            >
+              <option value="all">— Теги —</option>
+              {tagOptions.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+            <button
+              onClick={() => {
+                const next = !withoutTags;
+                setWithoutTags(next);
+                if (next) setTagFilter('all');
+              }}
+              title="Показать только позиции без тегов (повторное нажатие сбрасывает фильтр)"
+              style={{ ...btnGhost, padding: '8px 12px', borderRadius: 10, fontSize: 13, whiteSpace: 'nowrap', background: withoutTags ? 'var(--accent, #007AFF)' : 'var(--bg-card)', color: withoutTags ? '#fff' : 'var(--text-primary)', borderColor: withoutTags ? 'var(--accent, #007AFF)' : 'var(--border-color)' }}
+            >
+              Без тегов
+            </button>
             <button
               onClick={() => setDupOpen(true)}
               style={{ ...btnGhost, marginLeft: 'auto', padding: '8px 12px', fontSize: 13 }}
