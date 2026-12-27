@@ -37,6 +37,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch { /* ignore invalid sso hash */ }
+    // Возврат из VK OAuth: сохраняем НОВЫЙ JWT из fragment до любых запросов /api/auth/me.
+    // Иначе AuthContext уходил на /me со СТАРЫМ токеном из localStorage, получал 401 и
+    // перезагружал страницу — вход через VK уходил в цикл перезагрузок. Публичные
+    // /join и /status обрабатывают свой OAuth-возврат самостоятельно.
+    try {
+      const isPublicOAuthPath = window.location.pathname.startsWith('/join/') || window.location.pathname.startsWith('/status');
+      const vm = (window.location.hash || '').match(/(?:^#|&)vk_token=([^&]+)/);
+      if (vm && !isPublicOAuthPath) {
+        const tok = decodeURIComponent(vm[1]);
+        if (tok) {
+          localStorage.setItem('token', tok);
+          localStorage.removeItem('platformTenantSwitch');
+          const u = new URL(window.location.href);
+          u.hash = '';
+          u.searchParams.delete('vk_state');
+          window.history.replaceState({}, document.title, u.pathname + u.search);
+        }
+      }
+    } catch { /* ignore invalid vk hash */ }
     return true;
   });
   const [user, setUser] = useState<User | null>(null);
@@ -65,6 +84,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.history.replaceState({}, document.title, window.location.pathname + (qs ? '?' + qs : ''));
       }
     } catch { /* sessionStorage недоступен */ }
+
+    // Фолбэк VK ID (?vk_state=... без fragment): обмениваем state на JWT ДО запроса /me
+    // со старым токеном и держим экран загрузки до завершения входа.
+    const vkParams = new URLSearchParams(window.location.search);
+    const vkState = vkParams.get('vk_state');
+    if (vkState && !window.location.pathname.startsWith('/join/') && !window.location.pathname.startsWith('/status')) {
+      let cancelled = false;
+      (async () => {
+        let newToken = '';
+        for (let attempt = 0; attempt < 3 && !newToken; attempt++) {
+          try {
+            const r = await fetch('/api/vk/exchange', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ state: vkState }),
+            });
+            if (r.ok) {
+              const d = await r.json();
+              if (d?.token) newToken = String(d.token);
+            }
+          } catch { /* сетевой сбой — повторим */ }
+          if (!newToken && attempt < 2) await new Promise((r) => setTimeout(r, 1200));
+        }
+        if (cancelled) return;
+        if (newToken) {
+          localStorage.setItem('token', newToken);
+          localStorage.removeItem('platformTenantSwitch');
+        } else {
+          try { sessionStorage.setItem('vk_login_error', 'Сессия входа через VK устарела. Попробуйте ещё раз.'); } catch { /* ignore */ }
+        }
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete('vk_state');
+        clean.hash = '';
+        window.history.replaceState({}, document.title, clean.pathname + clean.search);
+        if (!newToken) { setLoading(false); return; }
+        api.auth.me()
+          .then(setUser)
+          .catch(() => {})
+          .finally(() => setLoading(false));
+        fetchBrandingData().then((b) => setSystemTimezone(b?.timezone || null)).catch(() => {});
+      })();
+      return () => { cancelled = true };
+    }
 
     const token = localStorage.getItem('token');
     if (!token) {

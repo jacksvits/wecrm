@@ -302,12 +302,25 @@ export function Login() {
         user_info_error: 'Failed to get user info from VK',
         server_error: 'Server error during VK auth',
         invalid_state: 'Сессия входа устарела. Попробуйте ещё раз.',
+        access_denied: 'Вход через VK отменён',
+        disabled: 'Вход через VK отключён администратором',
         ip_blocked: 'Ваш IP-адрес заблокирован администратором',
         pkce_required: 'PKCE required. Use frontend redirect.',
       }
       setError(messages[vkError] || `VK error: ${vkError}`)
       window.history.replaceState({}, document.title, window.location.pathname)
     }
+  }, [])
+
+  // Ошибка обмена ?vk_state из AuthContext (передана через sessionStorage, т.к. URL уже очищен)
+  useEffect(() => {
+    try {
+      const msg = sessionStorage.getItem('vk_login_error')
+      if (msg) {
+        sessionStorage.removeItem('vk_login_error')
+        setError(msg)
+      }
+    } catch { /* ignore */ }
   }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {

@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../lib/jwt.js';
 import { verifyInviteCode } from '../lib/group-invite.js';
 import { prisma } from '../lib/prisma.js';
+import { currentTenant, platformPrisma, withTenant, pinTenantContext, type TenantInfo } from '../lib/tenant.js';
 import fs from 'fs';
 import path from 'path';
 import { createHash, randomBytes, randomUUID } from 'crypto';
@@ -29,32 +30,88 @@ async function getAuthConfig() {
   };
 }
 
-// Серверный вариант PKCE: code_verifier хранится на сервере (привязан к state),
-// поэтому вход не зависит от localStorage на устройстве (iOS Safari/PWA теряли
-// verifier после редиректа на id.vk.ru — обмен кода на токен не происходил).
-// Сессии персистентны: restart бэкенда (деплой, crash) больше не убивает
-// начатые входы — verifier подгружается из файла.
-const VK_SESSIONS_FILE = '/app/data/vk_id_sessions.json';
-interface VkIdSession { verifier: string; expires: number; returnHost?: string; inviteCode?: string }
-function loadVkIdSessions(): Map<string, VkIdSession> {
-  try {
-    const raw = fs.readFileSync(VK_SESSIONS_FILE, 'utf-8');
-    return new Map(JSON.parse(raw));
-  } catch { return new Map(); }
+// Серверный PKCE: verifier и итог callback хранятся в PostgreSQL (общая БД платформы),
+// а не только в памяти/JSON-файле одного процесса. Это исключает потерю state при
+// переключении blue-green, рестарте бэкенда или попадании callback на другой контейнер.
+interface VkIdSession {
+  verifier: string;
+  returnHost?: string;
+  inviteCode?: string;
+  appId?: string;
+  redirectUri?: string;
+  tenant?: TenantInfo;
 }
-function saveVkIdSessions() {
-  try { fs.mkdirSync('/app/data', { recursive: true }); fs.writeFileSync(VK_SESSIONS_FILE, JSON.stringify(Array.from(vkIdSessions))); } catch { /* некритично */ }
-}
-const vkIdSessions = loadVkIdSessions();
-const VK_ID_SESSION_TTL = 10 * 60 * 1000; // 10 минут
+interface VkCallbackOutcome { redirect: string; token?: string; user?: unknown; bonusAmount?: number }
 
-function setVkIdSession(state: string, verifier: string, expires: number, returnHost = '', inviteCode = '') {
-  vkIdSessions.set(state, { verifier, expires, ...(returnHost ? { returnHost } : {}), ...(inviteCode ? { inviteCode } : {}) });
-  saveVkIdSessions();
+// Срок хранения записи state — 24 часа. Мы НЕ приравниваем его к сроку жизни кода VK:
+// VK выдаёт code с expires_in=600 с момента ВЫДАЧИ кода (пользователь мог вернуться
+// из фоновой вкладки VK позже старта state), и срок кода при обмене проверяет сам VK.
+const VK_ID_SESSION_TTL = 24 * 60 * 60 * 1000;
+const VK_RESULT_TTL = 10 * 60 * 1000;
+
+const pendingVkCallbacks = new Map<string, Promise<VkCallbackOutcome>>();
+
+let vkStoreReady: Promise<void> | null = null;
+function ensureVkStore(): Promise<void> {
+  if (!vkStoreReady) {
+    vkStoreReady = platformPrisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS vk_id_oauth_sessions (
+        state TEXT PRIMARY KEY,
+        data JSONB NOT NULL,
+        expires_at BIGINT NOT NULL,
+        result JSONB,
+        result_expires_at BIGINT NOT NULL DEFAULT 0
+      )
+    `).then(() => undefined).catch((e) => { vkStoreReady = null; throw e; });
+  }
+  return vkStoreReady;
 }
-function deleteVkIdSession(state: string) {
-  vkIdSessions.delete(state);
-  saveVkIdSessions();
+
+let lastVkStoreCleanup = 0;
+function cleanupVkStore() {
+  const now = Date.now();
+  if (now - lastVkStoreCleanup < 10 * 60 * 1000) return;
+  lastVkStoreCleanup = now;
+  platformPrisma.$executeRawUnsafe(`DELETE FROM vk_id_oauth_sessions WHERE expires_at < $1::bigint`, String(now)).catch(() => {});
+}
+
+async function saveVkSession(state: string, data: VkIdSession) {
+  await ensureVkStore();
+  await platformPrisma.$executeRawUnsafe(
+    `INSERT INTO vk_id_oauth_sessions (state, data, expires_at) VALUES ($1, $2::jsonb, $3::bigint)
+     ON CONFLICT (state) DO UPDATE SET data = EXCLUDED.data, expires_at = EXCLUDED.expires_at`,
+    state, JSON.stringify(data), String(Date.now() + VK_ID_SESSION_TTL),
+  );
+}
+
+async function getVkSession(state: string): Promise<VkIdSession | null> {
+  await ensureVkStore();
+  const rows: any[] = await platformPrisma.$queryRawUnsafe(
+    `SELECT data FROM vk_id_oauth_sessions WHERE state = $1`, state,
+  );
+  const d = rows?.[0]?.data;
+  return d && typeof d === 'object' && d.verifier ? d as VkIdSession : null;
+}
+
+async function saveVkResult(state: string, outcome: VkCallbackOutcome, returnHost = '') {
+  await ensureVkStore();
+  const resultExpires = Date.now() + VK_RESULT_TTL;
+  const payload = { ...outcome, returnHost };
+  await platformPrisma.$executeRawUnsafe(
+    `UPDATE vk_id_oauth_sessions SET result = $2::jsonb, result_expires_at = $3::bigint, expires_at = $3::bigint WHERE state = $1`,
+    state, JSON.stringify(payload), String(resultExpires),
+  );
+}
+
+async function getVkResult(state: string): Promise<{ outcome: VkCallbackOutcome; returnHost: string; expires: number } | null> {
+  await ensureVkStore();
+  const rows: any[] = await platformPrisma.$queryRawUnsafe(
+    `SELECT result, result_expires_at FROM vk_id_oauth_sessions WHERE state = $1`, state,
+  );
+  const row = rows?.[0];
+  if (!row || !row.result) return null;
+  const r = row.result as any;
+  return { outcome: r as VkCallbackOutcome, returnHost: typeof r.returnHost === 'string' ? r.returnHost : '', expires: Number(row.result_expires_at) };
 }
 
 /**
@@ -80,16 +137,8 @@ async function vkFetchWithRetry(url: string, init: RequestInit, attempt = 0): Pr
   }
 }
 
-// Дедупликация callback: браузеры (особенно iOS Safari/PWA) иногда запрашивают
-// callback URL дважды — двойной тап, повторная навигация, восстановление вкладки.
-// Раньше первый запрос гасил state, а второй получал invalid_state и выкидывал
-// пользователя на страницу входа — VK-авторизация «зацикливалась». Теперь итог
-// первого callback переиспользуется: параллельные дубли ждут тот же промис,
-// поздние дубли получают сохранённый редирект (90 секунд).
-const pendingVkCallbacks = new Map<string, Promise<string>>();
-interface VkCallbackResult { redirect: string; token?: string; user?: unknown; expires: number }
-const recentVkCallbacks = new Map<string, VkCallbackResult>();
-const VK_CALLBACK_RESULT_TTL = 90 * 1000;
+// Дедупликация callback: параллельные дубли внутри процесса ждут общий промис,
+// дубли между процессами/после рестарта получают сохранённый в PostgreSQL итог.
 
 router.get('/config', async (_req, res) => {
   const cfg = await getAuthConfig();
@@ -173,8 +222,10 @@ export async function grantNewVkUserBonus(userId: string): Promise<number> {
  * Общая логика для POST /id-auth (legacy, verifier с клиента) и GET /callback
  * (серверный PKCE, verifier из vkIdSessions).
  */
-async function completeVkIdAuth(code: string, deviceId: string, state: string, codeVerifier: string) {
-  const cfg = await getAuthConfig();
+async function completeVkIdAuth(code: string, deviceId: string, state: string, codeVerifier: string, savedCfg?: { appId?: string; redirectUri?: string }) {
+  const liveCfg = await getAuthConfig();
+  // redirect_uri при обмене кода обязан совпадать с тем, что был в authorize-запросе.
+  const cfg = savedCfg ? { ...liveCfg, appId: savedCfg.appId || liveCfg.appId, redirectUri: savedCfg.redirectUri || liveCfg.redirectUri } : liveCfg;
   if (!cfg.isActive) return { ok: false as const, errorKey: 'disabled' as const, message: 'Вход через VK ID отключён администратором' };
   const tokenRes = await vkFetchWithRetry('https://id.vk.ru/oauth2/auth', {
     method: 'POST',
@@ -326,6 +377,14 @@ router.get('/login-url', rejectBlockedIp, rateLimit({ prefix: 'vk-login-url', wi
         }
       } catch { /* некорректный URL — вход без возврата на хост */ }
     }
+    // Фолбэк: если клиент не передал host (или он не прошёл проверку), возвращаем
+    // на хост самого запроса login-url — иначе callback уводил на чужой домен.
+    if (!returnHost) {
+      const reqHost = String(req.hostname || '').toLowerCase();
+      if (reqHost && !/^\d+\.\d+\.\d+\.\d+$/.test(reqHost) && reqHost !== 'localhost') {
+        returnHost = `https://${reqHost}`;
+      }
+    }
     // Приглашение в групповой чат: после OAuth вернём посетителя на /join/<invite>, а не на главную CRM
     let inviteCode = '';
     const rawInvite = typeof req.query.invite === 'string' ? req.query.invite.trim() : '';
@@ -336,15 +395,19 @@ router.get('/login-url', rejectBlockedIp, rateLimit({ prefix: 'vk-login-url', wi
       if (!invChat || invChat.type !== 'group') return res.status(400).json({ error: 'Приглашение в групповой чат не найдено' });
       inviteCode = rawInvite;
     }
-    // Чистка просроченных сессий
-    const now = Date.now();
-    for (const [state, session] of vkIdSessions) {
-      if (session.expires < now) deleteVkIdSession(state);
-    }
     const state = randomUUID();
     const deviceId = randomUUID();
     const verifier = randomBytes(32).toString('base64url');
-    setVkIdSession(state, verifier, now + VK_ID_SESSION_TTL, returnHost, inviteCode);
+    const t = currentTenant();
+    await saveVkSession(state, {
+      verifier,
+      ...(returnHost ? { returnHost } : {}),
+      ...(inviteCode ? { inviteCode } : {}),
+      appId: cfg.appId,
+      redirectUri: cfg.redirectUri,
+      ...(t ? { tenant: t } : {}),
+    });
+    cleanupVkStore();
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const params = new URLSearchParams({
       client_id: cfg.appId,
@@ -399,76 +462,74 @@ router.post('/id-auth', rejectBlockedIp, rateLimit({ prefix: 'vk-id-auth', windo
 
 router.get('/callback', rejectBlockedIp, rateLimit({ prefix: 'vk-callback', windowMs: 15 * 60_000, max: 60 }), async (req: Request, res: Response) => {
   try {
-    const { code, device_id, state } = req.query;
-    if (!code || !device_id || !state) {
+    const { code, device_id, state, error, error_description } = req.query as Record<string, string | undefined>;
+    const stateKey = typeof state === 'string' ? state : '';
+
+    // Поздний/повторный дубль callback: переиспользуем сохранённый в БД итог.
+    if (stateKey) {
+      const cached = await getVkResult(stateKey).catch(() => null);
+      if (cached) {
+        if (cached.expires > Date.now() && cached.outcome.redirect) {
+          return res.redirect(cached.outcome.redirect);
+        }
+        return res.redirect(`${cached.returnHost || ''}/?vk_error=invalid_state`);
+      }
+    }
+
+    if (error) {
+      console.warn('[VK Callback] VK ID error:', error, error_description || '');
+      return res.redirect(`/?vk_error=${error === 'access_denied' ? 'access_denied' : 'server_error'}`);
+    }
+    if (!code || !device_id || !stateKey) {
       console.error('[VK Callback] Missing params:', req.query);
       return res.redirect('/?vk_error=missing_params');
     }
-    const stateKey = state as string;
-    // Параллельный дубль того же callback — ждём и переиспользуем итог первого запроса
+
     const pending = pendingVkCallbacks.get(stateKey);
     if (pending) {
-      console.log('[VK Callback] Параллельный дубль state, ждём итог первого запроса:', stateKey);
-      try {
-        return res.redirect(await pending);
-      } catch {
-        return res.redirect('/?vk_error=server_error');
-      }
+      try { return res.redirect((await pending).redirect); }
+      catch { return res.redirect('/?vk_error=server_error'); }
     }
-    // Серверный PKCE: сессия создана в GET /login-url, verifier не покидает сервер
-    const session = vkIdSessions.get(stateKey);
-    if (!session || session.expires < Date.now()) {
-      // Поздний дубль (state уже погашен первым запросом) — повторяем сохранённый итог
-      const recent = recentVkCallbacks.get(stateKey);
-      if (recent && recent.expires > Date.now()) {
-        console.log('[VK Callback] Дубль запроса, повторяем сохранённый итог для state:', stateKey);
-        return res.redirect(recent.redirect);
-      }
-      console.error('[VK Callback] Unknown or expired state:', state);
+
+    const session = await getVkSession(stateKey);
+    if (!session) {
+      console.error('[VK Callback] Unknown state:', stateKey);
       return res.redirect('/?vk_error=invalid_state');
     }
-    deleteVkIdSession(stateKey);
 
-    // ВАЖНО: при type=code_v2 VK возвращает СВОЙ device_id в callback
-    // (длинный base64url, ~96 символов) — обмен кода на токен требует именно его,
-    // а не device_id из authorize-запроса (иначе id.vk.ru: «invalid device id provided»).
-    // Обмен выполняется ровно один раз: промис кладём в pendingVkCallbacks ДО await,
-    // чтобы параллельный дубль получил тот же результат.
-    interface VkExecOutcome { redirect: string; token?: string; user?: unknown; bonusAmount?: number }
-    // Возврат на хост, с которого начат вход (тенантский поддомен); без него — на текущий
     const origin = session.returnHost || '';
     const invTarget = session.inviteCode ? `${origin}/join/${session.inviteCode}` : null;
-    const execPromise = (async (): Promise<VkExecOutcome> => {
-      const result = await completeVkIdAuth(code as string, device_id as string, stateKey, session.verifier);
+    const errorTarget = (errKey: string) => invTarget ? `${invTarget}?vk_error=${errKey}` : `${origin}/?vk_error=${errKey}`;
+    const tInfo: TenantInfo = session.tenant || {
+      id: 'main', slug: 'main', name: 'WeCRM',
+      dbName: (process.env.DATABASE_URL || '').match(/^[a-z]+:\/\/[^/]+\/([^/?]+)/)?.[1] || 'wecrm',
+      status: 'active', isMain: true,
+    };
+
+    const execPromise = (async (): Promise<VkCallbackOutcome> => {
+      // Поиск/создание пользователя, аватар и бонус — строго в БД того тенанта,
+      // где начали вход, независимо от Host callback-запроса.
+      const result = await withTenant(tInfo, () =>
+        completeVkIdAuth(code as string, device_id as string, stateKey, session.verifier, { appId: session.appId, redirectUri: session.redirectUri })
+      );
       if (!result.ok) {
-        return { redirect: invTarget ? `${invTarget}?vk_error=${result.errorKey}` : `${origin}/?vk_error=${result.errorKey}` };
+        // Ошибку (например, кратковременный сетевой таймаут VK) НЕ кэшируем — повторный
+        // запрос того же callback пока жив code сможет успешно повторить обмен.
+        return { redirect: errorTarget(result.errorKey) };
       }
-      await recordAuthEvent(req, { login: result.user.email, userId: result.user.id, authMethod: 'vk-id' });
-      // Основной путь: state в query (?vk_state=) — токен фронтенд обменяет через
-      // POST /api/vk/exchange. Fragment #vk_token оставлен как фолбэк: iOS Safari
-      // после OAuth-редиректа может потерять fragment, query — никогда.
+      await withTenant(tInfo, () => recordAuthEvent(req, { login: result.user.email, userId: result.user.id, authMethod: 'vk-id' })).catch(() => {});
       const bonusQ = result.bonusAmount > 0 ? `&vk_bonus=${result.bonusAmount}` : '';
-      if (invTarget) {
-        return { redirect: `${invTarget}?vk_state=${stateKey}${bonusQ}#vk_token=${result.token}`, token: result.token, user: result.user, bonusAmount: result.bonusAmount };
-      }
-      return { redirect: `${origin}/?vk_state=${stateKey}${bonusQ}#vk_token=${result.token}`, token: result.token, user: result.user, bonusAmount: result.bonusAmount };
+      const targetWithQ = invTarget ? `${invTarget}?vk_state=${stateKey}${bonusQ}` : `${origin}/?vk_state=${stateKey}${bonusQ}`;
+      const redirect = `${targetWithQ}#vk_token=${result.token}`;
+      const outcome: VkCallbackOutcome = { redirect, token: result.token, user: result.user, bonusAmount: result.bonusAmount };
+      // Сохраняем итог ДО ответа браузеру — /exchange читает его из PostgreSQL.
+      await saveVkResult(stateKey, outcome, origin).catch((e) => console.error('[VK Callback] save result error:', e?.message || e));
+      return outcome;
     })();
-    const redirectPromise = execPromise.then((o) => o.redirect);
-    pendingVkCallbacks.set(stateKey, redirectPromise);
+
+    pendingVkCallbacks.set(stateKey, execPromise);
     try {
-      const outcome = await execPromise;
-      const redirect = outcome.redirect;
-      recentVkCallbacks.set(stateKey, {
-        redirect,
-        token: outcome.token,
-        user: outcome.user,
-        expires: Date.now() + VK_CALLBACK_RESULT_TTL,
-      });
-      // чистка просроченных итогов
-      for (const [k, v] of recentVkCallbacks) {
-        if (v.expires < Date.now()) recentVkCallbacks.delete(k);
-      }
-      return res.redirect(redirect);
+      return res.redirect((await execPromise).redirect);
     } finally {
       pendingVkCallbacks.delete(stateKey);
     }
@@ -480,18 +541,22 @@ router.get('/callback', rejectBlockedIp, rateLimit({ prefix: 'vk-callback', wind
 
 /**
  * POST /api/vk/exchange
- * Обмен state (из ?vk_state= после callback) на JWT. Фолбэк для браузеров,
- * где fragment #vk_token после OAuth-редиректа теряется (iOS Safari/PWA).
- * state — неугадываемый UUID, результат живёт 90 секунд после callback.
+ * Обмен state (из ?vk_state= после callback) на JWT. Результат хранится в
+ * PostgreSQL 10 минут и доступен любому backend-контейнеру (blue/green, рестарт).
  */
 router.post('/exchange', rejectBlockedIp, rateLimit({ prefix: 'vk-exchange', windowMs: 15 * 60_000, max: 30 }), async (req: Request, res: Response) => {
   const state = typeof req.body?.state === 'string' ? req.body.state : '';
   if (!state) return res.status(400).json({ error: 'Missing state' });
-  const recent = recentVkCallbacks.get(state);
-  if (!recent || recent.expires < Date.now() || !recent.token) {
-    return res.status(410).json({ error: 'Сессия входа устарела. Попробуйте ещё раз.' });
+  try {
+    const found = await getVkResult(state);
+    if (!found || found.expires < Date.now() || !found.outcome.token) {
+      return res.status(410).json({ error: 'Сессия входа устарела. Попробуйте ещё раз.' });
+    }
+    res.json({ token: found.outcome.token, user: found.outcome.user, bonusAmount: found.outcome.bonusAmount || 0 });
+  } catch (e: any) {
+    console.error('[VK Exchange Error]', e?.message || e);
+    res.status(503).json({ error: 'Временная ошибка сервера. Попробуйте ещё раз.' });
   }
-  res.json({ token: recent.token, user: recent.user });
 });
 
 router.get('/status', async (_req, res) => {
@@ -501,5 +566,7 @@ router.get('/status', async (_req, res) => {
     clientId: cfg.appId ? `${cfg.appId.slice(0, 4)}...` : null,
   });
 });
+
+pinTenantContext(router);
 
 export default router;
