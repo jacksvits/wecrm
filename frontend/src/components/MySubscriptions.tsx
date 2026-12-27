@@ -23,14 +23,18 @@ const PERIOD_LABELS: Record<string, string> = {
 
 const STATUS_LABELS: Record<string, string> = {
   new: 'Новая',
+  pending_payment: 'Ожидает оплаты',
   active: 'Активна',
+  expired: 'Закончилась',
   paused: 'Приостановлена',
   cancelled: 'Отменена',
 };
 
 const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
   new: { bg: '#dbeafe', color: '#1d4ed8' },
+  pending_payment: { bg: '#fef3c7', color: '#92400e' },
   active: { bg: '#dcfce7', color: '#166534' },
+  expired: { bg: '#fee2e2', color: '#991b1b' },
   paused: { bg: '#fef3c7', color: '#92400e' },
   cancelled: { bg: '#fee2e2', color: '#991b1b' },
 };

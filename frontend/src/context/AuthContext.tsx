@@ -19,6 +19,22 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  // Единый вход (SSO) с портала welans.click: ссылка https://welans.cc/#sso_token=<JWT>
+  // передаёт токен той же учётной записи в localStorage до первичной загрузки профиля.
+  useState(() => {
+    try {
+      const m = (window.location.hash || '').match(/(?:^#|&)sso_token=([^&]+)/);
+      if (m) {
+        const tok = decodeURIComponent(m[1]);
+        if (tok.split('.').length === 3) {
+          localStorage.setItem('token', tok);
+          localStorage.removeItem('platformTenantSwitch');
+          window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+        }
+      }
+    } catch { /* ignore invalid sso hash */ }
+    return true;
+  });
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 

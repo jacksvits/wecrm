@@ -81,46 +81,175 @@ function addPaidPeriod(date: Date, period: string): Date {
   return d;
 }
 
-// Продление подписки после оплаты: к дате окончания (или к текущей дате,
-// если срок прошёл) добавляется один оплаченный период, подписка снова активна
-async function extendSubscription(subscriptionId: string) {
-  const sub = await prisma.productSubscription.findUnique({ where: { id: subscriptionId } });
-  if (!sub) return;
-  const base = sub.endsAt && sub.endsAt > new Date() ? sub.endsAt : new Date();
-  await prisma.productSubscription.update({
-    where: { id: sub.id },
-    data: { status: 'active', endsAt: addPaidPeriod(base, sub.period) },
-  });
-}
-
 // Активность плагина для /api/integrations/status
 export async function isTochkaAcquiringActive(): Promise<boolean> {
   const s = await getSettings();
   return !!s?.isActive;
 }
 
-// Отметить платёж оплаченным; заодно — продажу и/или продление подписки
+// Отметить платёж оплаченным; заодно — продажу, продление подписки и списание баллов.
+// Атомарно и идемпотентно: повторный webhook или параллельный опрос статуса не продлит
+// подписку и не спишет баллы дважды. В orderId может быть закодирован период и баллы:
+// ...-(year|month)(-pc<копейки>) — период продления и часть, оплаченная баллами (<=50%).
 async function markPaid(
-  payment: { id: string; saleId: string | null; subscriptionId: string | null; paymentId: string | null },
+  payment: { id: string; orderId?: string | null; saleId: string | null; subscriptionId: string | null; paymentId: string | null },
   operationId?: string | null,
-) {
-  const ops: any[] = [
-    prisma.tochkaAcquiringPayment.update({
-      where: { id: payment.id },
+): Promise<boolean> {
+  return prisma.$transaction(async (tx: any) => {
+    const upd = await tx.tochkaAcquiringPayment.updateMany({
+      where: { id: payment.id, status: { not: 'paid' } },
       data: { status: 'paid', paymentId: payment.paymentId || (operationId ? String(operationId) : null), paidAt: new Date() },
-    }),
-  ];
-  if (payment.saleId) {
-    ops.push(
-      prisma.sale.update({
+    });
+    if (!upd.count) return false; // уже применён другим запросом/webhook
+
+    if (payment.saleId) {
+      await tx.sale.updateMany({
         where: { id: payment.saleId },
         data: { status: 'paid', paymentMethod: 'tochka', paidAt: new Date() },
-      }),
-    );
+      });
+    }
+
+    if (payment.subscriptionId) {
+      const sub = await tx.productSubscription.findUnique({ where: { id: payment.subscriptionId } });
+      if (sub) {
+        const oid = String(payment.orderId || '');
+        const perMatch = /-(year|month)(?:-pc\d+)?$/.exec(oid);
+        const period = perMatch ? perMatch[1] : (sub.period || 'month');
+        const pcMatch = /-pc(\d+)$/.exec(oid);
+        const pointsPlanned = pcMatch ? Math.round(Number(pcMatch[1]) || 0) / 100 : 0;
+
+        const base = sub.endsAt && sub.endsAt > new Date() ? sub.endsAt : new Date();
+        await tx.productSubscription.update({
+          where: { id: sub.id },
+          data: { status: 'active', endsAt: addPaidPeriod(base, period), period },
+        });
+
+        if (pointsPlanned > 0) {
+          let contactId = sub.contactId || null;
+          if (!contactId && sub.userId) {
+            const c = await tx.contact.findFirst({ where: { userId: sub.userId } });
+            contactId = c?.id || null;
+          }
+          if (contactId) {
+            await tx.contactWallet.upsert({
+              where: { contactId },
+              create: { contactId, balance: 0 },
+              update: {},
+            });
+            const w = await tx.contactWallet.findUnique({ where: { contactId } });
+            const balance = Number(w?.balance || 0);
+            const deduct = Math.min(balance, pointsPlanned);
+            const roundDeduct = Math.round(deduct * 100) / 100;
+            if (roundDeduct > 0) {
+              const dw = await tx.contactWallet.updateMany({
+                where: { contactId, balance: { gte: roundDeduct } },
+                data: { balance: { decrement: roundDeduct } },
+              });
+              if (dw.count) {
+                await tx.walletTransaction.create({
+                  data: {
+                    contactId,
+                    amount: -roundDeduct,
+                    reason: 'spend',
+                    comment: 'Оплата подписки «Доступ к онлайн сервисам» (баллы при оплате картой/СБП)',
+                  },
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+    return true;
+  });
+}
+
+// Платёжная ссылка для подписки с частичной оплатой баллами (заказ в БД + заказ в Точка Банке).
+// Баллы в orderId только фиксируют намерение и списываются в markPaid после подтверждения банком.
+export async function createSubscriptionPaymentLink(
+  subscriptionId: string,
+  amountRub: number,
+  pointsRub: number,
+  periodOverride?: string,
+): Promise<{ paymentUrl: string; orderId: string } | { error: string }> {
+  const s = await getSettings();
+  if (!s?.isActive) return { error: 'Эквайринг от Точки не активирован' };
+  if (!loadTokens()?.access_token) return { error: 'Точка Банк не подключена (OAuth)' };
+
+  const sub = await prisma.productSubscription.findUnique({
+    where: { id: subscriptionId },
+    include: { product: { select: { name: true } }, contact: { select: { name: true } }, user: { select: { name: true } } },
+  });
+  if (!sub) return { error: 'Подписка не найдена' };
+  const amount = Math.round(Number(amountRub) * 100) / 100;
+  if (!(amount > 0)) return { error: 'Сумма оплаты должна быть больше нуля' };
+
+  const cc = await getCustomerCode();
+  if (!cc) return { error: 'Не удалось получить customerCode (проверьте подключение Точки)' };
+  const merchantId = await getMerchantId(cc);
+  if (!merchantId) return { error: 'Не удалось получить merchantId (нет торговых точек в Точке)' };
+
+  const period = periodOverride === 'year' ? 'year' : periodOverride === 'month' ? 'month' : (sub.period === 'year' ? 'year' : 'month');
+  const pointsCents = Math.max(0, Math.round(Number(pointsRub || 0) * 100));
+  const suffix = `-${period}${pointsCents > 0 ? `-pc${pointsCents}` : ''}`;
+  const orderId = `SUB-${String(sub.number).padStart(9, '0')}-${Date.now().toString(36).slice(-6)}${suffix}`;
+  const customerName = sub.user?.name || sub.contact?.name || '';
+  const periodLbl = period === 'year' ? 'год' : 'месяц';
+  const purpose = `Подписка «${sub.product.name}» (${periodLbl})${pointsCents > 0 ? `, баллами ${(pointsCents / 100).toFixed(2)} руб.` : ''}${customerName ? ` (${customerName})` : ''}`.slice(0, 140);
+
+  const body = {
+    Data: {
+      customerCode: cc,
+      merchantId,
+      amount: amount.toFixed(2),
+      purpose,
+      paymentMode: ['card', 'sbp'],
+      paymentLinkId: orderId,
+    },
+  };
+  const { response } = await withAuthRetry((h) =>
+    tochkaRequest(`/acquiring/v1.0/payments?customerCode=${cc}`, { method: 'POST', headers: h, body: JSON.stringify(body) }),
+  );
+  const data = response.body;
+  if (response.status !== 200 && response.status !== 201) {
+    console.error('[tochka-acquiring] subscription pay-link error:', response.status, JSON.stringify(data).slice(0, 300));
+    return { error: data?.message || 'Банк отклонил создание платежа' };
   }
-  await prisma.$transaction(ops);
-  // Продление подписки — вне транзакции: подписка может быть уже удалена
-  if (payment.subscriptionId) await extendSubscription(payment.subscriptionId);
+  const op = data?.Data || {};
+  const paymentUrl: string | null = op.paymentLink || op.PaymentLink || null;
+  const operationId: string | null = op.operationId || op.OperationId || null;
+  if (!paymentUrl) return { error: 'Банк не вернул ссылку на оплату' };
+
+  await prisma.tochkaAcquiringPayment.create({
+    data: {
+      saleId: null, subscriptionId, orderId,
+      paymentId: operationId ? String(operationId) : null,
+      amount: Math.round(amount * 100), method: 'link', status: 'created', paymentUrl,
+    },
+  });
+  return { paymentUrl, orderId };
+}
+
+// Сверка статуса платежа с API банка и применение оплаты (общий код для /status и кабинета портала).
+export async function checkPaymentStatusNow(orderId: string): Promise<{ status: string; paidAt: Date | null }> {
+  const payment = await prisma.tochkaAcquiringPayment.findUnique({ where: { orderId } });
+  if (!payment) throw new Error('Платёж не найден');
+  if (payment.status !== 'paid' && payment.paymentId && loadTokens()?.access_token) {
+    const op = await getVerifiedBankOperation(payment);
+    const status = String(op?.status || op?.Status || '');
+    if (status === 'APPROVED' || status === 'PAID') {
+      await markPaid(payment, payment.paymentId);
+      return { status: 'paid', paidAt: new Date() };
+    }
+    if (['REJECTED', 'CANCELLED', 'EXPIRED'].includes(status)) {
+      await prisma.tochkaAcquiringPayment.updateMany({
+        where: { id: payment.id, status: { not: 'paid' } },
+        data: { status: 'failed' },
+      });
+      return { status: 'failed', paidAt: null };
+    }
+  }
+  return { status: payment.status, paidAt: payment.paidAt };
 }
 
 // POST /uapi/webhook/v1.0/{customerCode} — регистрация webhook acquiringInternetPayment (идемпотентно)
@@ -315,7 +444,7 @@ router.post('/pay-vitrine-public', async (req, res) => {
 
 // POST /api/tochka-acquiring/pay-subscription — платёжная ссылка для продления подписки.
 // Оплата проходит на странице банка; после подтверждения срок подписки продлевается
-// на один период тарифа (см. extendSubscription в markPaid).
+// на один период тарифа (см. markPaid).
 router.post('/pay-subscription', authMiddleware, async (req: AuthRequest, res) => {
   try {
     const s = await getSettings();
@@ -484,8 +613,8 @@ router.post('/webhook', async (req, res) => {
     if (!op) return res.send('ok'); // банк повторит уведомление; клиентский polling также проверит статус
     const bankStatus = String(op.status || op.Status || '');
     if (['APPROVED', 'PAID'].includes(bankStatus)) {
-      await markPaid(payment, payment.paymentId);
-      if (payment.orderId.startsWith('TENANT-')) {
+      const applied = await markPaid(payment, payment.paymentId);
+      if (applied && payment.orderId.startsWith('TENANT-')) {
         const slug = payment.orderId.slice('TENANT-'.length, payment.orderId.lastIndexOf('-'));
         try {
           const t = await (platformPrisma as any).tenant.findUnique({ where: { slug } });
@@ -503,7 +632,7 @@ router.post('/webhook', async (req, res) => {
       }
       console.log('[tochka-acquiring] оплата подтверждена API банка:', orderId);
     } else if (['REJECTED', 'CANCELLED', 'EXPIRED'].includes(bankStatus)) {
-      await prisma.tochkaAcquiringPayment.update({ where: { id: payment.id }, data: { status: 'failed' } });
+      await prisma.tochkaAcquiringPayment.updateMany({ where: { id: payment.id, status: { not: 'paid' } }, data: { status: 'failed' } });
     }
     res.send('ok');
   } catch (err: any) {
@@ -519,19 +648,8 @@ router.get('/status/:orderId', authMiddleware, async (req, res) => {
     const payment = await prisma.tochkaAcquiringPayment.findUnique({ where: { orderId: req.params.orderId } });
     if (!payment) return res.status(404).json({ error: 'Платёж не найден' });
 
-    if (payment.status !== 'paid' && payment.paymentId && loadTokens()?.access_token) {
-      const op = await getVerifiedBankOperation(payment);
-      const status = String(op?.status || op?.Status || '');
-      if (status === 'APPROVED' || status === 'PAID') {
-        await markPaid(payment, payment.paymentId);
-        return res.json({ status: 'paid', paidAt: new Date() });
-      }
-      if (['REJECTED', 'CANCELLED', 'EXPIRED'].includes(status) && payment.status !== 'paid') {
-        await prisma.tochkaAcquiringPayment.update({ where: { id: payment.id }, data: { status: 'failed' } });
-        return res.json({ status: 'failed', paidAt: null });
-      }
-    }
-    res.json({ status: payment.status, paidAt: payment.paidAt });
+    const st = await checkPaymentStatusNow(payment.orderId);
+    res.json(st);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
