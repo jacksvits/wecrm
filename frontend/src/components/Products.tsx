@@ -2118,8 +2118,10 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
           style={{ width: 15, height: 15, cursor: 'pointer' }}
           checked={selected}
           onMouseDown={e => { if (e.shiftKey) e.preventDefault(); }}
-          onClick={e => { e.preventDefault(); onToggle(e.shiftKey); }}
-          onChange={() => {}}
+          onChange={e => {
+            const native = e.nativeEvent as MouseEvent;
+            onToggle(!!(native && native.shiftKey));
+          }}
         />
       </td>
       <td style={{ ...tdStyle, paddingLeft: indent }}>
