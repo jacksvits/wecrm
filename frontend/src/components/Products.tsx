@@ -73,6 +73,13 @@ const btnPrimary: React.CSSProperties = { padding: '8px 16px', borderRadius: 12,
 const btnGhost: React.CSSProperties = { padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: 'pointer', fontSize: 13 };
 // Маленькие кнопки действий категории (✎ / ✕), видны при наведении на строку дерева
 const catActionBtn: React.CSSProperties = { border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 12, color: 'var(--text-muted)', padding: '0 3px', lineHeight: '18px' };
+// Подписи и подсказки единиц измерения для настраиваемых колонок таблицы номенклатуры
+const colThLabel = (c: { id: string; label: string }) =>
+  c.id === 'width' ? 'Ширина, мм' : c.id === 'depth' ? 'Глубина, мм' : c.id === 'height' ? 'Высота, мм' : c.id === 'weight' ? 'Вес, г' : c.label;
+const colUnitTitle = (id: string) =>
+  id === 'width' ? 'Ширина, мм' : id === 'depth' ? 'Глубина, мм' : id === 'height' ? 'Высота, мм' : id === 'weight' ? 'Вес, г' : '';
+const fmtDimValue = (v?: number | null) => (v === undefined || v === null || Number.isNaN(v) ? '—' : Number(v).toLocaleString('ru-RU', { maximumFractionDigits: 3 }));
+
 const thStyle: React.CSSProperties = { textAlign: 'left', padding: '10px 12px', fontSize: 12, color: 'var(--text-muted)', fontWeight: 500, borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' };
 const tdStyle: React.CSSProperties = { padding: '10px 12px', fontSize: 14, borderBottom: '1px solid var(--border-color)' };
 const overlayStyle: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 };
@@ -183,12 +190,32 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [labelPrintIds, setLabelPrintIds] = useState<string[] | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
-  // Видимость колонок таблицы номенклатуры (шестерёнка в строке фильтров)
+  // Видимость колонок таблицы номенклатуры (шестерёнка в строке фильтров).
+  // Новые колонки габаритов/веса по умолчанию выключены (и для тех, у кого уже сохранён список скрытых колонок).
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => {
-    try { return new Set(JSON.parse(localStorage.getItem('wecrm.nomenclature.hiddenCols') || '[]')); } catch { return new Set(); }
+    const dimIds = ['width', 'depth', 'height', 'weight'];
+    try {
+      const raw = localStorage.getItem('wecrm.nomenclature.hiddenCols');
+      const set = new Set<string>(raw ? JSON.parse(raw) : []);
+      if (localStorage.getItem('wecrm.nomenclature.dimColsInit') !== '1') dimIds.forEach(id => set.add(id));
+      return set;
+    } catch { return new Set(dimIds); }
   });
+  // Пользовательский порядок колонок (id колонок слева направо; пустой массив = порядок по умолчанию)
+  const [colOrder, setColOrder] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('wecrm.nomenclature.colOrder') || '[]');
+      return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
+    } catch { return []; }
+  });
+  const [dragColId, setDragColId] = useState<string | null>(null);
+  const [dragOverColId, setDragOverColId] = useState<string | null>(null);
   const [colsMenuOpen, setColsMenuOpen] = useState(false);
-  useEffect(() => { localStorage.setItem('wecrm.nomenclature.hiddenCols', JSON.stringify([...hiddenCols])); }, [hiddenCols]);
+  useEffect(() => {
+    localStorage.setItem('wecrm.nomenclature.hiddenCols', JSON.stringify([...hiddenCols]));
+    localStorage.setItem('wecrm.nomenclature.dimColsInit', '1');
+  }, [hiddenCols]);
+  useEffect(() => { localStorage.setItem('wecrm.nomenclature.colOrder', JSON.stringify(colOrder)); }, [colOrder]);
   const toggleCol = (id: string) => setHiddenCols(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [bulkCat, setBulkCat] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -591,16 +618,49 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   );
 
   const activePriceTypes = useMemo(() => priceTypes.filter(t => t.isActive), [priceTypes]);
-  const visiblePriceTypes = useMemo(() => activePriceTypes.filter(t => !hiddenCols.has(`price:${t.id}`)), [activePriceTypes, hiddenCols]);
-  const visibleFixedCols = ['tags', 'kind', 'unit', 'stock'].filter(id => !hiddenCols.has(id)).length;
-  const columnsCount = 2 + visibleFixedCols + visiblePriceTypes.length + 1; // чекбокс + Позиция + видимые фикс. + цены + действия
   const columnList = useMemo(() => [
     { id: 'tags', label: 'Теги' },
     { id: 'kind', label: 'Вид' },
     { id: 'unit', label: 'Ед.' },
     { id: 'stock', label: 'Остаток' },
+    { id: 'width', label: 'Ширина' },
+    { id: 'depth', label: 'Глубина' },
+    { id: 'height', label: 'Высота' },
+    { id: 'weight', label: 'Вес' },
     ...activePriceTypes.map(t => ({ id: `price:${t.id}`, label: t.label })),
   ], [activePriceTypes]);
+  // Все колонки в пользовательском порядке (новые/неучтённые колонки дописываются в конец)
+  const orderedColumns = useMemo(() => {
+    const byId = new Map(columnList.map(c => [c.id, c]));
+    const out: { id: string; label: string }[] = [];
+    for (const id of colOrder) {
+      const found = byId.get(id);
+      if (found) { out.push(found); byId.delete(id); }
+    }
+    for (const c of columnList) if (byId.has(c.id)) out.push(c);
+    return out;
+  }, [columnList, colOrder]);
+  const visibleColumns = useMemo(() => orderedColumns.filter(c => !hiddenCols.has(c.id)), [orderedColumns, hiddenCols]);
+  const columnsCount = visibleColumns.length + 3; // чекбокс + Позиция + видимые настраиваемые колонки + действия
+
+  const moveColumn = (id: string, dir: -1 | 1) => {
+    const ids = orderedColumns.map(c => c.id);
+    const i = ids.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    setColOrder(ids);
+  };
+  const dropColumnOn = (targetId: string) => {
+    if (!dragColId || dragColId === targetId) return;
+    const ids = orderedColumns.map(c => c.id);
+    const from = ids.indexOf(dragColId);
+    const to = ids.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+    setColOrder(ids);
+  };
 
   const totalStock = (p: Product) => (p.stocks || []).reduce((sum, s) => sum + s.quantity, 0);
   const priceOf = (p: Product, ptId: string) => (p.prices || []).find(x => x.priceTypeId === ptId)?.price;
@@ -741,8 +801,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
           key={p.id}
           p={p}
           indent={12 + (depth + 1) * 24 + 8}
-          priceTypes={visiblePriceTypes}
-          hiddenCols={hiddenCols}
+          columns={visibleColumns}
           totalStock={totalStock(p)}
           priceOf={priceOf}
           onOpen={() => setProductModal(p)}
@@ -1306,7 +1365,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               {colsMenuOpen && (
                 <>
                   <div onClick={() => setColsMenuOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-                  <div style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 50, minWidth: 250, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.15)', padding: '8px 0' }}>
+                  <div style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 50, minWidth: 300, maxWidth: '92vw', maxHeight: '82vh', overflowY: 'auto', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.15)', padding: '8px 0' }}>
                     <div style={{ padding: '2px 14px 6px', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Строк на странице</div>
                     <div style={{ display: 'flex', gap: 6, padding: '0 12px 8px', flexWrap: 'wrap' }}>
                       {(['25', '50', '100', '200', 'all'] as const).map(sz => (
@@ -1320,15 +1379,56 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                       ))}
                     </div>
                     <div style={{ borderTop: '1px solid var(--border-color)', margin: '4px 0 6px' }} />
-                    <div style={{ padding: '2px 14px 8px', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Колонки таблицы</div>
-                    {columnList.map(c => (
-                      <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', fontSize: 13, cursor: 'pointer', color: 'var(--text-primary)' }}>
-                        <input type="checkbox" style={{ width: 15, height: 15, cursor: 'pointer' }} checked={!hiddenCols.has(c.id)} onChange={() => toggleCol(c.id)} />
-                        {c.label}
-                      </label>
+                    <div style={{ padding: '2px 14px 4px', fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Колонки таблицы</div>
+                    <div style={{ padding: '0 14px 8px', fontSize: 11, color: 'var(--text-muted)' }}>Перетащите строку мышью или нажимайте ↑ / ↓, чтобы изменить порядок колонок</div>
+                    {orderedColumns.map((c, idx) => (
+                      <div
+                        key={c.id}
+                        draggable
+                        onDragStart={e => { setDragColId(c.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); }}
+                        onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (dragOverColId !== c.id) setDragOverColId(c.id); }}
+                        onDragLeave={() => setDragOverColId(prev => (prev === c.id ? null : prev))}
+                        onDrop={e => { e.preventDefault(); dropColumnOn(c.id); setDragColId(null); setDragOverColId(null); }}
+                        onDragEnd={() => { setDragColId(null); setDragOverColId(null); }}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px 4px 8px', fontSize: 13,
+                          borderTop: dragOverColId === c.id && dragColId !== c.id ? '2px solid var(--accent, #007AFF)' : '2px solid transparent',
+                          background: dragOverColId === c.id && dragColId !== c.id ? 'var(--bg-hover)' : 'transparent',
+                          opacity: dragColId === c.id ? 0.5 : 1, cursor: 'grab',
+                        }}
+                      >
+                        <span title="Перетащить колонку" style={{ cursor: 'grab', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', padding: '0 2px' }}>
+                          <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="3" cy="13" r="1.5"/><circle cx="9" cy="13" r="1.5"/></svg>
+                        </span>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0, cursor: 'pointer', color: 'var(--text-primary)' }} title={colUnitTitle(c.id) || c.label}>
+                          <input type="checkbox" style={{ width: 15, height: 15, cursor: 'pointer', flexShrink: 0 }} checked={!hiddenCols.has(c.id)} onChange={() => toggleCol(c.id)} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.label}</span>
+                        </label>
+                        <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            title="Переместить колонку выше"
+                            disabled={idx === 0}
+                            onClick={() => moveColumn(c.id, -1)}
+                            style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: idx === 0 ? 'default' : 'pointer', opacity: idx === 0 ? 0.4 : 1, fontSize: 14, lineHeight: 1 }}
+                          >↑</button>
+                          <button
+                            type="button"
+                            title="Переместить колонку ниже"
+                            disabled={idx === orderedColumns.length - 1}
+                            onClick={() => moveColumn(c.id, 1)}
+                            style={{ width: 26, height: 26, borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', cursor: idx === orderedColumns.length - 1 ? 'default' : 'pointer', opacity: idx === orderedColumns.length - 1 ? 0.4 : 1, fontSize: 14, lineHeight: 1 }}
+                          >↓</button>
+                        </div>
+                      </div>
                     ))}
                     <div style={{ borderTop: '1px solid var(--border-color)', margin: '6px 0' }} />
-                    <button onClick={() => setHiddenCols(new Set())} style={{ ...btnGhost, margin: '0 8px', width: 'calc(100% - 16px)', textAlign: 'center' }}>Показать все</button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0 8px' }}>
+                      <button onClick={() => setHiddenCols(new Set())} style={{ ...btnGhost, width: '100%', textAlign: 'center' }}>Показать все</button>
+                      {colOrder.length > 0 && (
+                        <button onClick={() => setColOrder([])} style={{ ...btnGhost, width: '100%', textAlign: 'center' }}>Порядок по умолчанию</button>
+                      )}
+                    </div>
                   </div>
                 </>
               )}
@@ -1402,11 +1502,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                     />
                   </th>
                   <th style={thStyle}>Позиция</th>
-                  {!hiddenCols.has('tags') && <th style={thStyle}>Теги</th>}
-                  {!hiddenCols.has('kind') && <th style={thStyle}>Вид</th>}
-                  {!hiddenCols.has('unit') && <th style={thStyle}>Ед.</th>}
-                  {!hiddenCols.has('stock') && <th style={thStyle}>Остаток</th>}
-                  {visiblePriceTypes.map(t => <th key={t.id} style={thStyle}>{t.label}</th>)}
+                  {visibleColumns.map(c => <th key={c.id} style={thStyle} title={colUnitTitle(c.id) || c.label}>{colThLabel(c)}</th>)}
                   <th style={thStyle}></th>
                 </tr>
               </thead>
@@ -1416,8 +1512,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                     key={p.id}
                     p={p}
                     indent={12}
-                    priceTypes={visiblePriceTypes}
-          hiddenCols={hiddenCols}
+                    columns={visibleColumns}
                     totalStock={totalStock(p)}
                     priceOf={priceOf}
                     onOpen={() => setProductModal(p)}
@@ -2096,8 +2191,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
 }
 
 /* ---------- Строка позиции в номенклатуре ---------- */
-function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog, onPrint, hiddenCols }: {
-  p: Product; indent: number; priceTypes: PriceType[];
+function ProductRow({ p, indent, columns, totalStock, priceOf, onOpen, onDelete, selected, onToggle, allTags, onSaveTags, analogHighlighted, onToggleAnalog, onPrint }: {
+  p: Product; indent: number; columns: { id: string; label: string }[];
   totalStock: number;
   priceOf: (p: Product, ptId: string) => number | undefined;
   onOpen: () => void; onDelete: () => void;
@@ -2105,7 +2200,6 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
   allTags: string[]; onSaveTags: (tags: string[]) => void;
   analogHighlighted: boolean; onToggleAnalog: (groupId: string) => void;
   onPrint: () => void;
-  hiddenCols: Set<string>;
 }) {
   const origin = window.location.origin;
   // Товар без фото показываем с изображением по умолчанию из настроек дизайна
@@ -2156,13 +2250,17 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
           )}
         </div>
       </td>
-      {!hiddenCols.has('tags') && (
-        <td style={{ ...tdStyle, minWidth: 140 }} onClick={e => e.stopPropagation()}>
-          <TagsCell tags={p.tags || []} suggestions={allTags} brand={p.brand} onSave={onSaveTags} />
-        </td>
-      )}
-      {!hiddenCols.has('kind') && (
-      <td style={tdStyle}>
+      {columns.map(c => {
+        if (c.id === 'tags') {
+          return (
+            <td key={c.id} style={{ ...tdStyle, minWidth: 140 }} onClick={e => e.stopPropagation()}>
+              <TagsCell tags={p.tags || []} suggestions={allTags} brand={p.brand} onSave={onSaveTags} />
+            </td>
+          );
+        }
+        if (c.id === 'kind') {
+          return (
+      <td key={c.id} style={tdStyle}>
         <span style={{ padding: '2px 10px', borderRadius: 8, fontSize: 12, fontWeight: 500, background: KIND_COLORS[p.kind] || '#f0f0f0' }}>
           {KIND_LABELS[p.kind] || p.kind}
         </span>
@@ -2233,12 +2331,21 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
           </span>
         )}
       </td>
-      )}
-      {!hiddenCols.has('unit') && <td style={tdStyle}>{p.unit}</td>}
-      {!hiddenCols.has('stock') && <td style={tdStyle}>{p.kind === 'service' ? '—' : fmtMoney(totalStock)}</td>}
-      {priceTypes.map(t => {
-        const v = priceOf(p, t.id);
-        return <td key={t.id} style={tdStyle}>{v !== undefined ? fmtMoney(v) : '—'}</td>;
+          );
+        }
+        if (c.id === 'unit') return <td key={c.id} style={tdStyle}>{p.unit}</td>;
+        if (c.id === 'stock') return <td key={c.id} style={tdStyle}>{p.kind === 'service' ? '—' : fmtMoney(totalStock)}</td>;
+        if (c.id === 'width' || c.id === 'depth' || c.id === 'height' || c.id === 'weight') {
+          const val = c.id === 'width' ? p.width : c.id === 'depth' ? p.depth : c.id === 'height' ? p.height : p.weight;
+          const unitSuffix = c.id === 'weight' ? 'г' : 'мм';
+          const formatted = fmtDimValue(val);
+          return <td key={c.id} style={{ ...tdStyle, whiteSpace: 'nowrap' }} title={formatted === '—' ? colUnitTitle(c.id) : `${formatted} ${unitSuffix}`}>{formatted}</td>;
+        }
+        if (c.id.startsWith('price:')) {
+          const v = priceOf(p, c.id.slice(6));
+          return <td key={c.id} style={tdStyle}>{v !== undefined ? fmtMoney(v) : '—'}</td>;
+        }
+        return null;
       })}
       <td style={tdStyle} onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
