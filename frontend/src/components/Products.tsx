@@ -609,6 +609,31 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     return next;
   });
 
+  // Якорь последней обычно выбранной строки для выделения диапазона по Shift + клик
+  const lastCheckedRowIdRef = useRef<string | null>(null);
+
+  // Выделение строки галочкой; при зажатом Shift выделяется диапазон на текущей странице между якорем и целью
+  const handleRowToggle = (id: string, shiftKey = false) => {
+    if (shiftKey) {
+      const anchorId = lastCheckedRowIdRef.current;
+      const a = anchorId ? pagedVisible.findIndex(p => p.id === anchorId) : -1;
+      const b = pagedVisible.findIndex(p => p.id === id);
+      if (a !== -1 && b !== -1) {
+        const from = Math.min(a, b);
+        const to = Math.max(a, b);
+        setSelected(prev => {
+          const next = new Set(prev);
+          for (const p of pagedVisible.slice(from, to + 1)) next.add(p.id);
+          return next;
+        });
+        // Якорь оставляем на исходной строке, чтобы следующие Shift+клики расширяли/сужали диапазон
+        return;
+      }
+    }
+    lastCheckedRowIdRef.current = id;
+    toggleSelect(id);
+  };
+
   // Плоский список категорий с отступами по глубине (как в карточке товара)
   const categoryOptions = useMemo(() => {
     const out: { id: string; label: string }[] = [];
@@ -724,7 +749,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
             try { await api.products.delete(p.id); await load(); } catch (e: any) { alert(e.message); }
           }}
           selected={selected.has(p.id)}
-          onToggle={() => toggleSelect(p.id)}
+          onToggle={(shiftKey) => handleRowToggle(p.id, shiftKey)}
           allTags={allTags}
           onSaveTags={async (tags) => {
             try { await api.products.update(p.id, { tags }); await load(); } catch (e: any) { alert(e.message || 'Ошибка сохранения тегов'); }
@@ -1368,9 +1393,10 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                   <th style={thStyle}>
                     <input
                       type="checkbox"
+                      title="Выбрать все на странице; на строках: Shift + клик — выбрать диапазон"
                       style={{ width: 15, height: 15, cursor: 'pointer' }}
                       checked={pagedVisible.length > 0 && pagedVisible.every(p => selected.has(p.id))}
-                      onChange={e => setSelected(e.target.checked ? new Set(pagedVisible.map(p => p.id)) : new Set())}
+                      onChange={e => { lastCheckedRowIdRef.current = null; setSelected(e.target.checked ? new Set(pagedVisible.map(p => p.id)) : new Set()); }}
                     />
                   </th>
                   <th style={thStyle}>Позиция</th>
@@ -1398,7 +1424,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
                       try { await api.products.delete(p.id); await load(); } catch (e: any) { alert(e.message); }
                     }}
                     selected={selected.has(p.id)}
-                    onToggle={() => toggleSelect(p.id)}
+                    onToggle={(shiftKey) => handleRowToggle(p.id, shiftKey)}
                     allTags={allTags}
                     onSaveTags={async (tags) => {
                       try { await api.products.update(p.id, { tags }); await load(); } catch (e: any) { alert(e.message || 'Ошибка сохранения тегов'); }
@@ -2073,7 +2099,7 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
   totalStock: number;
   priceOf: (p: Product, ptId: string) => number | undefined;
   onOpen: () => void; onDelete: () => void;
-  selected: boolean; onToggle: () => void;
+  selected: boolean; onToggle: (shiftKey?: boolean) => void;
   allTags: string[]; onSaveTags: (tags: string[]) => void;
   analogHighlighted: boolean; onToggleAnalog: (groupId: string) => void;
   onPrint: () => void;
@@ -2088,9 +2114,12 @@ function ProductRow({ p, indent, priceTypes, totalStock, priceOf, onOpen, onDele
       <td style={{ ...tdStyle, width: 1, whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
         <input
           type="checkbox"
+          title="Галочка — выбрать позицию; Shift + клик — выбрать диапазон строк"
           style={{ width: 15, height: 15, cursor: 'pointer' }}
           checked={selected}
-          onChange={onToggle}
+          onMouseDown={e => { if (e.shiftKey) e.preventDefault(); }}
+          onClick={e => { e.preventDefault(); onToggle(e.shiftKey); }}
+          onChange={() => {}}
         />
       </td>
       <td style={{ ...tdStyle, paddingLeft: indent }}>
