@@ -2,7 +2,6 @@
 -- PostgreSQL database dump
 --
 
-\restrict UT2V9qQaxoh2fdxxI4GaGhcZEraDORrZcCMEDVmodIZufDAQlZWNajNRepWpDm9
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -1770,6 +1769,20 @@ CREATE TABLE public.product_images (
     url text NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: product_name_templates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.product_name_templates (
+    id text NOT NULL,
+    name text NOT NULL,
+    pattern text NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp(3) without time zone NOT NULL
 );
 
 
@@ -3945,6 +3958,14 @@ ALTER TABLE ONLY public.product_images
 
 
 --
+-- Name: product_name_templates product_name_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_name_templates
+    ADD CONSTRAINT product_name_templates_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: product_prices product_prices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5261,6 +5282,13 @@ CREATE INDEX product_categories_parent_id_idx ON public.product_categories USING
 --
 
 CREATE INDEX product_images_product_id_idx ON public.product_images USING btree (product_id);
+
+
+--
+-- Name: product_name_templates_sort_order_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX product_name_templates_sort_order_idx ON public.product_name_templates USING btree (sort_order);
 
 
 --
@@ -7251,13 +7279,11 @@ ALTER TABLE ONLY public.wordpress_products
 -- PostgreSQL database dump complete
 --
 
-\unrestrict UT2V9qQaxoh2fdxxI4GaGhcZEraDORrZcCMEDVmodIZufDAQlZWNajNRepWpDm9
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict bmeeOuj535YzTxcfbM1nhzPPc5jrrdrAQ5Nalj1jzJHh9G4w5gfVtwrMSaUCage
 
 -- Dumped from database version 16.15
 -- Dumped by pg_dump version 16.15
@@ -7566,11 +7592,11 @@ INSERT INTO public._prisma_migrations VALUES ('3e41b5a5-453f-4216-8f25-6c5d75b4f
 INSERT INTO public._prisma_migrations VALUES ('87b0f777-82f5-4f1c-9290-4823045ef0be', 'e047b94aaf00acf0febbcc7573269f7d79ef5143f187d4a50a41e815bc3af663', '2026-12-25 17:26:03.078453+00', '20261225061500_vitrine_promo_card_style', NULL, NULL, '2026-12-25 17:26:03.078453+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('f3c61f2b-5f42-437c-a079-f42d5ffc1b6c', '1fa162af8b77fcbd7fc1193e935d6d561dd16dfea5d329b3f126dcf1fdffb50c', '2026-12-25 17:26:03.078453+00', '20261225170000_kanban_perf_index', NULL, NULL, '2026-12-25 17:26:03.078453+00', 1);
 INSERT INTO public._prisma_migrations VALUES ('6b5a8fae-4175-434d-813d-6027f05de1b5', 'ef4d55a909003dd8cd78628353b929a8bc99c4e357941a5c585580bd7995def9', '2026-12-26 15:29:14.153111+00', '20261226080000_chat_enter_send_prefs', NULL, NULL, '2026-12-26 15:29:14.144024+00', 1);
+INSERT INTO public._prisma_migrations VALUES ('4c04fce7-7f08-4acc-8cb9-f58c4fe2beb6', 'f314698826406a665c64075e87db217e9afdfb8a964afb4838c5dd88c422cb04', '2026-12-27 13:14:52.531136+00', '20261227130000_product_name_templates', NULL, NULL, '2026-12-27 13:14:52.513216+00', 1);
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict bmeeOuj535YzTxcfbM1nhzPPc5jrrdrAQ5Nalj1jzJHh9G4w5gfVtwrMSaUCage
 

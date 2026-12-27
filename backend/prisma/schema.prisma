@@ -3395,3 +3395,17 @@ model WalletTransaction {
   @@index([contactId])
   @@map("wallet_transactions")
 }
+
+// Шаблоны названий номенклатуры: общие для организации подсказки для сборки названия.
+// Шаблон ничего не меняет сам — название применяется только по кнопке в карточке товара.
+model ProductNameTemplate {
+  id        String   @id @default(cuid())
+  name      String
+  pattern   String
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([sortOrder])
+  @@map("product_name_templates")
+}

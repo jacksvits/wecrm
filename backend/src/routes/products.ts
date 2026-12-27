@@ -996,6 +996,70 @@ router.get('/meta/tags', async (_req, res) => {
   }
 });
 
+// Шаблоны названий номенклатуры: общие для организации (в каждой БД свои, prisma-прокси учитывает tenant).
+// Менять их могут все пользователи с доступом к каталогу (роутер уже под authMiddleware).
+router.get('/meta/name-templates', async (_req, res) => {
+  try {
+    const rows = await prisma.productNameTemplate.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    res.json(rows.map((r: any) => ({ id: r.id, name: r.name, pattern: r.pattern, sortOrder: r.sortOrder })));
+  } catch (err: any) {
+    // Свежесозданная БД ещё без применённой миграции — не ломаем открытие карточки
+    if (err?.code === 'P2021') return res.json([]);
+    console.error('[products:name-templates:list]', err);
+    res.status(500).json({ error: err?.message || 'Ошибка получения шаблонов названия' });
+  }
+});
+
+router.put('/meta/name-templates', async (req, res) => {
+  try {
+    const raw = (req.body || {}).templates;
+    if (!Array.isArray(raw)) return res.status(400).json({ error: 'Передайте список шаблонов в поле templates' });
+    if (raw.length > 50) return res.status(400).json({ error: 'Максимум 50 шаблонов названия' });
+
+    const items: { id: string | null; name: string; pattern: string }[] = raw.map((t: any) => ({
+      id: t?.id ? String(t.id).slice(0, 40) : null,
+      name: String(t?.name || '').trim().slice(0, 120),
+      pattern: String(t?.pattern || '').trim().slice(0, 1000),
+    }));
+    for (const it of items) {
+      if (!it.name) return res.status(400).json({ error: 'У каждого шаблона должно быть название' });
+      if (!it.pattern) return res.status(400).json({ error: `У шаблона «${it.name}» пустая структура названия` });
+    }
+    const namesLower = items.map(i => i.name.toLowerCase());
+    const dup = namesLower.find((n, idx) => namesLower.indexOf(n) !== idx);
+    if (dup) {
+      const dupName = items.find(i => i.name.toLowerCase() === dup)?.name || dup;
+      return res.status(400).json({ error: `Название шаблона «${dupName}» повторяется — назовите шаблоны по-разному` });
+    }
+
+    const result = await prisma.$transaction(async (tx: any) => {
+      const existingRows = await tx.productNameTemplate.findMany({ select: { id: true } });
+      const existingIds = new Set<string>(existingRows.map((r: any) => r.id));
+      const keptIds = new Set<string>(items.filter(i => i.id && existingIds.has(i.id)).map(i => i.id as string));
+      const toDelete = [...existingIds].filter(id => !keptIds.has(id));
+      if (toDelete.length) await tx.productNameTemplate.deleteMany({ where: { id: { in: toDelete } } });
+
+      for (let idx = 0; idx < items.length; idx++) {
+        const it = items[idx];
+        if (it.id && keptIds.has(it.id)) {
+          await tx.productNameTemplate.update({ where: { id: it.id }, data: { name: it.name, pattern: it.pattern, sortOrder: idx } });
+        } else {
+          await tx.productNameTemplate.create({ data: { name: it.name, pattern: it.pattern, sortOrder: idx } });
+        }
+      }
+      return tx.productNameTemplate.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+    });
+
+    res.json(result.map((r: any) => ({ id: r.id, name: r.name, pattern: r.pattern, sortOrder: r.sortOrder })));
+  } catch (err: any) {
+    console.error('[products:name-templates:save]', err);
+    if (err?.code === 'P2021') return res.status(503).json({ error: 'Таблица шаблонов ещё не готова (не применена миграция)' });
+    res.status(500).json({ error: err?.message || 'Ошибка сохранения шаблонов названия' });
+  }
+});
+
 /**
  * GET /api/products/meta/brands
  * Все существующие бренды карточек (алфавит) — для автоподстановки при вводе

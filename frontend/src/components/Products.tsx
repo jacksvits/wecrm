@@ -10,6 +10,8 @@ import { Product, ProductCategory, Warehouse, PriceType, StockMovement, TopSelle
 import { useBrandProductDefaultImage } from '../lib/branding';
 import { LabelPrintDialog } from './LabelPrintDialog';
 import StockDocuments from './StockDocuments';
+import { useIsMobile } from '../hooks/useIsMobile';
+import { buildNameByTemplate, PRODUCT_NAME_TOKENS, type ProductNameTemplate } from '../lib/product-name-template';
 import { QrScanner } from './QrScanner';
 import { primeAudio } from '../lib/sound';
 import OzonOrdersPanel from './OzonOrdersPanel';
@@ -2552,72 +2554,144 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
   const fileInputRef = useRef<HTMLInputElement>(null);
   const origin = window.location.origin;
 
-  const save = async () => {
-    if (!form.name.trim()) { setError('Название обязательно'); return; }
-    setSaving(true); setError('');
-    try {
-      const num = (v: string) => (v === '' ? null : Number(v));
-      const payload = { ...form, division, categoryId: categoryId || null, weight: num(form.weight), width: num(form.width), height: num(form.height), depth: num(form.depth), brand: form.brand.trim() || null, tnved: form.tnved.trim() || null, crmRenewMonths: form.crmRenewMonths === '' ? null : Number(form.crmRenewMonths) };
-      if (isNew) await api.products.create(payload);
-      else await api.products.update(product.id, payload);
-      onSaved();
-    } catch (e: any) { setError(e.message || 'Ошибка сохранения'); }
-    finally { setSaving(false); }
-  };
+  // ===== Новый интерфейс карточки: вкладки (Вариант А) и адаптация под мобильный экран =====
+  type PmTabKey = 'main' | 'codes' | 'channels' | 'media' | 'links';
+  const isMobile = useIsMobile();
+  const [pmTab, setPmTab] = useState<PmTabKey>('main');
 
-  const remove = async () => {
-    if (isNew || !confirm('Удалить позицию?')) return;
-    try { await api.products.delete(product.id); onSaved(); }
-    catch (e: any) { setError(e.message || 'Ошибка удаления'); }
-  };
+  // ===== Шаблоны названий: общие для организации, только подсказка (без автоподмены) =====
+  const [ntTemplates, setNtTemplates] = useState<ProductNameTemplate[]>([]);
+  const [ntActiveId, setNtActiveId] = useState('');
+  const [ntPattern, setNtPattern] = useState('');
+  const [ntManagerOpen, setNtManagerOpen] = useState(false);
+  const [ntDraft, setNtDraft] = useState<{ id?: string; name: string; pattern: string }[]>([]);
+  const [ntSaving, setNtSaving] = useState(false);
+  const [ntError, setNtError] = useState('');
+  const ntPatternRef = useRef<HTMLInputElement>(null);
 
-  const uploadImages = async (files: FileList | null) => {
-    if (!files || isNew) return;
-    setUploading(true); setError('');
-    try {
-      for (const file of Array.from(files)) {
-        const att = await api.uploads.upload(file, 'product', product.id);
-        await api.products.addImage(product.id, att.id);
+  useEffect(() => {
+    let alive = true;
+    api.products.nameTemplates.list().then(list => {
+      if (!alive) return;
+      const arr = Array.isArray(list) ? list : [];
+      setNtTemplates(arr);
+      let lastId = '';
+      try { lastId = localStorage.getItem('wecrm_last_name_tpl') || ''; } catch { /* ignore */ }
+      const chosen = arr.find(t => t.id === lastId) || arr[0];
+      if (chosen) {
+        setNtActiveId(chosen.id);
+        setNtPattern(chosen.pattern);
       }
-      onSaved();
-    } catch (e: any) { setError(e.message || 'Ошибка загрузки изображений'); }
-    finally { setUploading(false); if (fileInputRef.current) fileInputRef.current.value = ''; }
+    }).catch(() => { if (alive) setNtTemplates([]); });
+    return () => { alive = false; };
+  }, []);
+
+  const selectNameTemplate = (id: string) => {
+    setNtActiveId(id);
+    const t = ntTemplates.find(x => x.id === id);
+    setNtPattern(t ? t.pattern : '');
+    try { localStorage.setItem('wecrm_last_name_tpl', id); } catch { /* ignore */ }
   };
 
-  const removeImage = async (imageId: string) => {
-    if (isNew) return;
-    try { await api.products.deleteImage(product.id, imageId); onSaved(); }
-    catch (e: any) { setError(e.message || 'Ошибка удаления изображения'); }
+  const ntCategoryName = useMemo(() => categories.find(c => c.id === categoryId)?.name || '', [categories, categoryId]);
+  const ntValues = useMemo<Record<string, string>>(() => ({
+    brand: form.brand,
+    category: ntCategoryName,
+    tags: (form.tags || []).filter(Boolean).join(', '),
+    width: form.width,
+    height: form.height,
+    depth: form.depth,
+    weight: form.weight,
+    sku: form.sku,
+  }), [form.brand, form.tags, form.width, form.height, form.depth, form.weight, form.sku, ntCategoryName]);
+
+  const ntPreview = useMemo(() => buildNameByTemplate(ntPattern, ntValues), [ntPattern, ntValues]);
+  const ntMatches = form.name.trim() === ntPreview && ntPreview !== '';
+  const ntSelectedTpl = ntTemplates.find(t => t.id === ntActiveId);
+  const ntPatternDirty = !!ntSelectedTpl && ntPattern.trim() !== ntSelectedTpl.pattern;
+
+  const insertNtToken = (tok: string) => {
+    const el = ntPatternRef.current;
+    const start = el ? el.selectionStart : null;
+    const end = el ? el.selectionEnd : null;
+    if (start !== null && end !== null) {
+      const next = ntPattern.slice(0, start) + tok + ntPattern.slice(end);
+      setNtPattern(next);
+      setTimeout(() => {
+        try { el?.focus(); el?.setSelectionRange(start + tok.length, start + tok.length); } catch { /* ignore */ }
+      }, 0);
+    } else {
+      setNtPattern((ntPattern + ' ' + tok).replace(/\s+/g, ' ').trim());
+    }
   };
 
-  // Скачать изображение по ссылке (например, из кабинета OZON) и прикрепить к товару
-  const addImageByUrl = async () => {
-    if (isNew || !imageUrl.trim()) return;
-    setUrlBusy(true); setError('');
+  const applyNameTemplate = () => {
+    if (!ntPreview) return;
+    setForm(prev => ({ ...prev, name: ntPreview }));
+  };
+
+  const saveSingleTemplatePattern = async () => {
+    if (!ntSelectedTpl || !ntPattern.trim()) return;
     try {
-      await api.products.addImageByUrl(product.id, imageUrl.trim());
-      setImageUrl('');
-      onSaved();
-    } catch (e: any) { setError(e.message || 'Ошибка загрузки по ссылке'); }
-    finally { setUrlBusy(false); }
+      const payload = ntTemplates.map(t => ({ id: t.id, name: t.name, pattern: t.id === ntSelectedTpl.id ? ntPattern.trim() : t.pattern }));
+      const saved = await api.products.nameTemplates.save(payload);
+      setNtTemplates(saved);
+      const fresh = saved.find(t => t.id === ntSelectedTpl.id);
+      if (fresh) setNtPattern(fresh.pattern);
+    } catch (e: any) {
+      setError(e?.message || 'Ошибка сохранения шаблона');
+    }
   };
 
-  const images = isNew ? [] : (product.images || []);
+  const openTemplateManager = () => {
+    setNtError('');
+    if (ntTemplates.length) {
+      setNtDraft(ntTemplates.map(t => ({ id: t.id, name: t.name, pattern: t.pattern })));
+    } else {
+      setNtDraft([{ name: 'Бренд и теги', pattern: '{brand} {tags}' }]);
+    }
+    setNtManagerOpen(true);
+  };
 
-  return (
-    <div style={overlayStyle}>
-      <div style={{ background: 'var(--bg-card)', borderRadius: 16, padding: 24, width: '100%', maxWidth: 560, maxHeight: '90vh', overflow: 'auto' }}>
-        <h3 style={{ margin: '0 0 16px' }}>{isNew ? 'Новая позиция' : 'Изменить позицию'}</h3>
-        {error && <div style={{ color: '#dc2626', marginBottom: 12, fontSize: 14 }}>{error}</div>}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <label style={{ fontSize: 14, fontWeight: 500 }}>Название</label>
-          <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} style={inputStyle} />
-          <label style={{ fontSize: 14, fontWeight: 500 }}>Вид</label>
-          <select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value as 'product' | 'service' })} style={inputStyle}>
-            <option value="product">Товар</option>
-            <option value="service">Услуга</option>
-{['welans.cc', 'www.welans.cc'].includes(window.location.hostname) && (<option value="crm_subscription">Подписка CRM</option>)}
-</select>
+  const updateNtDraftRow = (idx: number, patch: Partial<{ name: string; pattern: string }>) =>
+    setNtDraft(prev => prev.map((r, i) => i === idx ? { ...r, ...patch } : r));
+
+  const addNtDraftRow = () =>
+    setNtDraft(prev => [...prev, { name: '', pattern: '' }]);
+
+  const removeNtDraftRow = (idx: number) =>
+    setNtDraft(prev => prev.filter((_, i) => i !== idx));
+
+  const saveTemplateManager = async () => {
+    setNtError('');
+    for (const r of ntDraft) {
+      if (!r.name.trim()) { setNtError('Укажите название для каждого шаблона'); return; }
+      if (!r.pattern.trim()) { setNtError(`У шаблона «${r.name}» пустая структура названия`); return; }
+    }
+    setNtSaving(true);
+    try {
+      const saved = await api.products.nameTemplates.save(ntDraft.map(r => ({ id: r.id, name: r.name.trim(), pattern: r.pattern.trim() })));
+      setNtTemplates(saved);
+      const still = saved.find(t => t.id === ntActiveId) || saved[0];
+      if (still) {
+        setNtActiveId(still.id);
+        setNtPattern(still.pattern);
+        try { localStorage.setItem('wecrm_last_name_tpl', still.id); } catch { /* ignore */ }
+      } else {
+        setNtActiveId('');
+        setNtPattern('');
+      }
+      setNtManagerOpen(false);
+    } catch (e: any) {
+      setNtError(e?.message || 'Ошибка сохранения шаблонов');
+    } finally {
+      setNtSaving(false);
+    }
+  };
+
+  // Перенесённые без изменения логики блоки карточки
+  const crmSubscriptionBlocks = (
+            <>
 {form.kind === 'crm_subscription' && (
   <div style={{ marginTop: 8, padding: 10, border: '1px solid var(--border-color)', borderRadius: 8 }}>
     <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 6 }}>Разрешённые страницы для поддоменов организаций</div>
@@ -2686,127 +2760,29 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
     </div>
   </div>
 )}
-          {form.kind === 'service' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              <input type="checkbox" checked={form.isSubscription} onChange={e => setForm({ ...form, isSubscription: e.target.checked })} style={{ width: 16, height: 16 }} />
-              Подписка
-            </label>
-          )}
-          {!isNew && product.article && form.kind !== 'crm_subscription' && (
-            <div>
-              <label style={{ fontSize: 14, fontWeight: 500 }}>Внутренний артикул</label>
-              <div style={{ ...inputStyle, background: 'var(--bg-hover)', color: 'var(--text-muted)', cursor: 'default' }}>{product.article}</div>
-            </div>
-          )}
-          {form.kind !== 'crm_subscription' && (
-            <>
-              <label style={{ fontSize: 14, fontWeight: 500 }}>Артикул</label>
-              <input value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })} style={inputStyle} />
+
             </>
-          )}
-          <label style={{ fontSize: 14, fontWeight: 500 }}>Категория (виды номенклатуры 1С)</label>
-          <select value={categoryId} onChange={e => setCategoryId(e.target.value)} style={inputStyle}>
-            <option value="">— Без категории —</option>
-            {categoryOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-          </select>
-          {form.kind !== 'crm_subscription' && (
-            <div style={{ display: 'flex', gap: 12 }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ fontSize: 14, fontWeight: 500 }}>Единица</label>
-                <input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} style={inputStyle} />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ fontSize: 14, fontWeight: 500 }}>Штрихкод</label>
-                <input value={form.barcode} onChange={e => setForm({ ...form, barcode: e.target.value })} style={inputStyle} />
-              </div>
-            </div>
-          )}
-          {form.kind === 'product' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 14, fontWeight: 500 }}>Вес, г</label>
-                <input type="number" step="0.001" min="0" value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: 14, fontWeight: 500 }}>Ширина, мм</label>
-                <input type="number" step="0.1" min="0" value={form.width} onChange={e => setForm({ ...form, width: e.target.value })} style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: 14, fontWeight: 500 }}>Высота, мм</label>
-                <input type="number" step="0.1" min="0" value={form.height} onChange={e => setForm({ ...form, height: e.target.value })} style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: 14, fontWeight: 500 }}>Глубина, мм</label>
-                <input type="number" step="0.1" min="0" value={form.depth} onChange={e => setForm({ ...form, depth: e.target.value })} style={inputStyle} />
-              </div>
-            </div>
-          )}
-          {/* «Собственное производство»: товар реализации, дополнительно видимый в контуре «Производство» */}
-          {division === 'sale' && form.kind === 'product' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              <input type="checkbox" checked={!!form.syncToWordpress} onChange={e => setForm({ ...form, syncToWordpress: e.target.checked })} style={{ width: 16, height: 16 }} />
-              WordPress (WooCommerce)
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>— выгружать на сайт</span>
-            </label>
-          )}
-          {division === 'sale' && form.kind !== 'crm_subscription' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              <input type="checkbox" checked={form.ownProduction} onChange={e => setForm({ ...form, ownProduction: e.target.checked })} style={{ width: 16, height: 16 }} />
-              Собственное производство
-            </label>
-          )}
-          {division === 'sale' && form.kind !== 'crm_subscription' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              <input type="checkbox" checked={form.syncToVk} onChange={e => setForm({ ...form, syncToVk: e.target.checked })} style={{ width: 16, height: 16 }} />
-              Синхронизировать с ВКонтакте
-            </label>
-          )}
-          {division === 'sale' && form.kind === 'product' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              <input type="checkbox" checked={form.syncToOzon} onChange={e => setForm({ ...form, syncToOzon: e.target.checked })} style={{ width: 16, height: 16 }} />
-              OZON Seller
-              {!isNew && product.ozonProductId && (
-                <a href={`https://seller.ozon.ru/app/products/product/${product.ozonProductId}/`} target="_blank" rel="noreferrer"
-                  title="Открыть карточку товара в кабинете OZON Seller"
-                  style={{ marginLeft: 6, fontSize: 12, color: '#005BFF', textDecoration: 'none', fontWeight: 600 }}>
-                  Открыть в OZON ↗
-                </a>
-              )}
-            </label>
-          )}
-          {division === 'sale' && form.kind === 'product' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              <input type="checkbox" checked={!!form.syncToWb} onChange={e => setForm({ ...form, syncToWb: e.target.checked })} style={{ width: 16, height: 16 }} />
-              WB Seller
-              {!isNew && (product as any).wbProductId && (
-                <a href={`https://www.wildberries.ru/catalog/${(product as any).wbProductId}/detail.aspx`} target="_blank" rel="noreferrer"
-                  title="Открыть карточку товара в кабинете WB Seller"
-                  style={{ marginLeft: 6, fontSize: 12, color: '#005BFF', textDecoration: 'none', fontWeight: 600 }}>
-                  Открыть в WB ↗
-                </a>
-              )}
-            </label>
-          )}
-          {division === 'sale' && form.kind === 'product' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              <input type="checkbox" checked={!!form.syncToAvito} onChange={e => setForm({ ...form, syncToAvito: e.target.checked })} style={{ width: 16, height: 16 }} />
-              Авито
-              {!isNew && (product as any).avitoItemId && (
-                <span title="Выгружено на Авито" style={{ marginLeft: 6, fontSize: 12, color: '#0AB00A', fontWeight: 600 }}>
-                  Объявление: {(product as any).avitoItemId}
-                </span>
-              )}
-            </label>
-          )}
-          {division === 'sale' && form.kind !== 'crm_subscription' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
-              <input type="checkbox" checked={form.onVitrine} onChange={e => setForm({ ...form, onVitrine: e.target.checked })} style={{ width: 16, height: 16 }} />
-              На витрине
-            </label>
-          )}
-          
-          {/* Быстрый поиск по вводу: фильтр кандидатов по названию/артикулу/бренду */}
-          {(() => {
+          );
+
+  const tagsBrandInputs = (
+    <div>
+          <label style={{ fontSize: 14, fontWeight: 500 }}>Теги</label>
+          <TagInput value={form.tags} onChange={tags => setForm({ ...form, tags })} suggestions={tagSuggestions} />
+          <label style={{ fontSize: 14, fontWeight: 500 }}>Бренд</label>
+          <input
+            list="product-brand-suggestions"
+            value={form.brand}
+            onChange={e => setForm({ ...form, brand: e.target.value })}
+            placeholder="Начните вводить бренд — будет подсказка из существующих"
+            style={inputStyle}
+          />
+          <datalist id="product-brand-suggestions">
+            {brandSuggestions.map(b => <option key={b} value={b} />)}
+          </datalist>
+    </div>
+  );
+
+const analogsBlock = (() => {
             const q = analogQuery.trim().toLowerCase();
             const analogFiltered = analogSel
               ? []
@@ -2896,9 +2872,9 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
             </div>
           )}
             </>);
-          })()}
-          {/* ===== Вариативность: объединение карточек по полю ===== */}
-          {!isNew && (
+          })();
+
+const variantsBlock = !isNew && (
             <div style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: '12px 14px', marginTop: 8 }}>
               <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
                 Вариативность{variantInfo ? ` · поле «${variantInfo.keyLabel}» · ${variantInfo.products.length} карточки` : ' · не в группе'}
@@ -3026,37 +3002,268 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
               </div>
               {variantErr && <div style={{ color: '#ff3b30', fontSize: 12, marginTop: 6 }}>{variantErr}</div>}
             </div>
-          )}
-          <label style={{ fontSize: 14, fontWeight: 500 }}>Теги</label>
-          <TagInput value={form.tags} onChange={tags => setForm({ ...form, tags })} suggestions={tagSuggestions} />
-          <label style={{ fontSize: 14, fontWeight: 500 }}>Бренд</label>
-          <input
-            list="product-brand-suggestions"
-            value={form.brand}
-            onChange={e => setForm({ ...form, brand: e.target.value })}
-            placeholder="Начните вводить бренд — будет подсказка из существующих"
-            style={inputStyle}
-          />
-          <datalist id="product-brand-suggestions">
-            {brandSuggestions.map(b => <option key={b} value={b} />)}
-          </datalist>
-          {form.kind !== 'crm_subscription' && (
-            <>
-              <label style={{ fontSize: 14, fontWeight: 500 }}>Код ТН ВЭД</label>
-              <input
-                value={form.tnved}
-                onChange={e => setForm({ ...form, tnved: e.target.value })}
-                placeholder="Например: 7009100009 (подтягивается из OZON при импорте)"
-                style={inputStyle}
-              />
-            </>
-          )}
-          <label style={{ fontSize: 14, fontWeight: 500 }}>Описание</label>
-          <ReactQuill theme="snow" value={form.description} onChange={v => setForm({ ...form, description: v })}
-            modules={quillModules} formats={quillFormats} />
+          );
 
-          <label style={{ fontSize: 14, fontWeight: 500 }}>Изображения</label>
-          {isNew ? (
+  const renderNtTemplateBlock = () => {
+    if (form.kind === 'crm_subscription') return null;
+    return (
+      <div style={{ marginTop: 12, padding: isMobile ? '12px' : '14px', borderRadius: 12, background: 'rgba(0,122,255,0.06)', border: '1px solid rgba(0,122,255,0.22)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: ntTemplates.length ? 10 : 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <b style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>Сборка названия по шаблону</b>
+            <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: 'rgba(0,122,255,0.12)', color: 'var(--accent-color, #007AFF)' }}>Подсказка · само не меняет название</span>
+          </div>
+          <button type="button" onClick={openTemplateManager} style={{ ...btnGhost, padding: '5px 10px', fontSize: 12 }}>
+            ⚙ Шаблоны ({ntTemplates.length})
+          </button>
+        </div>
+
+        {ntTemplates.length === 0 ? (
+          <div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 8 }}>
+              Шаблонов пока нет. Создайте свой первый шаблон из полей карточки — он будет подсказывать правильное название.
+            </div>
+            <button type="button" onClick={openTemplateManager} style={{ ...btnPrimary, background: 'var(--accent-color, #007AFF)', borderRadius: 10, fontSize: 13 }}>
+              + Создать шаблон названия
+            </button>
+          </div>
+        ) : (
+          <>
+            <label style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginBottom: 5 }}>Шаблон</label>
+            <select value={ntActiveId} onChange={e => selectNameTemplate(e.target.value)} style={{ ...inputStyle, background: 'var(--bg-card)', fontSize: isMobile ? 15 : 14 }}>
+              {ntTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+
+            <div style={{ marginTop: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 5 }}>
+                <label style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>Структура для предпросмотра</label>
+                {ntPatternDirty && (
+                  <button type="button" onClick={saveSingleTemplatePattern} style={{ ...btnGhost, padding: '3px 9px', fontSize: 11.5, color: 'var(--accent-color, #007AFF)' }}>
+                    Сохранить изменение в шаблон
+                  </button>
+                )}
+              </div>
+              <input
+                ref={ntPatternRef}
+                value={ntPattern}
+                onChange={e => setNtPattern(e.target.value)}
+                style={{ ...inputStyle, background: 'var(--bg-card)', fontSize: isMobile ? 15 : 13.5, padding: '8px 10px' }}
+                placeholder="Например: {brand} {tags} размер {width}/{depth}/{height}"
+              />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 7 }}>
+                {PRODUCT_NAME_TOKENS.map(tk => (
+                  <button
+                    key={tk.token}
+                    type="button"
+                    title={`Добавить «${tk.label}» в шаблон (${tk.token})`}
+                    onClick={() => insertNtToken(tk.token)}
+                    style={{ border: '1px solid rgba(0,122,255,0.25)', background: 'var(--bg-card)', color: 'var(--accent-color, #007AFF)', borderRadius: 7, padding: '3px 8px', fontSize: 11.5, cursor: 'pointer' }}
+                  >
+                    {tk.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ marginTop: 10, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '10px 12px' }}>
+              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 4 }}>Получится по шаблону</div>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.4, wordBreak: 'break-word' }}>{ntPreview || '— заполните поля карточки —'}</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 9 }}>
+                <span style={{ fontSize: 11.5, padding: '3px 9px', borderRadius: 20, background: ntMatches ? '#e9f5ea' : '#fff6e5', color: ntMatches ? '#1f8a3c' : '#a85d00' }}>
+                  {ntMatches ? '✓ Совпадает с названием' : 'Название отличается от шаблона'}
+                </span>
+                <button
+                  type="button"
+                  disabled={!ntPreview}
+                  onClick={applyNameTemplate}
+                  style={{ ...btnPrimary, background: 'var(--accent-color, #007AFF)', borderRadius: 10, fontSize: 13, padding: '8px 13px', opacity: ntPreview ? 1 : 0.5 }}
+                >
+                  Применить название по шаблону
+                </button>
+              </div>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 7 }}>
+              Поле «Название» меняется только по этой кнопке. В базу название сохраняется после кнопки «Сохранить».
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const pmCardStyle: React.CSSProperties = { border: '1px solid var(--border-color)', borderRadius: 14, padding: isMobile ? 13 : 16, marginBottom: 14, background: 'var(--bg-card)' };
+  const pmLabel: React.CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 500, color: 'var(--text-primary)', marginBottom: 6 };
+  const pmInput: React.CSSProperties = { ...inputStyle, fontSize: isMobile ? 15 : 14, padding: isMobile ? '9px 11px' : '9px 12px' };
+  const pmGrid2: React.CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: isMobile ? 10 : 12 };
+
+  const flagRow = (title: string, checked: boolean, onToggle: (v: boolean) => void, extra?: any, hint?: string) => (
+    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '11px 12px', borderRadius: 11, border: '1px solid var(--border-color)', background: 'var(--bg-input)', cursor: 'pointer', marginBottom: 8 }}>
+      <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>
+        {title}
+        {hint && <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 400, marginTop: 2 }}>{hint}</div>}
+        {extra && <div style={{ marginTop: 3 }}>{extra}</div>}
+      </span>
+      <input type="checkbox" checked={checked} onChange={e => onToggle(e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--accent-color, #007AFF)', flexShrink: 0 }} />
+    </label>
+  );
+
+  const pmTabs: { key: PmTabKey; label: string; icon: string }[] = [
+    { key: 'main', label: 'Основное', icon: '📝' },
+    { key: 'codes', label: 'Коды и габариты', icon: '🔢' },
+    { key: 'channels', label: 'Каналы продаж', icon: '📣' },
+    { key: 'media', label: 'Описание и фото', icon: '🖼' },
+    { key: 'links', label: 'Аналоги и варианты', icon: '🔗' },
+  ];
+
+  const categorySelect = (
+    <div>
+      <label style={pmLabel}>Категория (виды номенклатуры 1С)</label>
+      <select value={categoryId} onChange={e => setCategoryId(e.target.value)} style={pmInput}>
+        <option value="">— Без категории —</option>
+        {categoryOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+      </select>
+    </div>
+  );
+
+  const renderTabContent = () => {
+    if (pmTab === 'main') {
+      return (
+        <>
+          <div style={pmCardStyle}>
+            <label style={{ ...pmLabel, fontSize: 13 }}>Название номенклатуры *</label>
+            <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} style={{ ...pmInput, fontWeight: 500, fontSize: isMobile ? 15 : 15 }} placeholder="Введите название вручную или соберите по шаблону ниже" />
+            {renderNtTemplateBlock()}
+          </div>
+
+          <div style={pmCardStyle}>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 12 }}>Основные параметры</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={pmGrid2}>
+                <div>
+                  <label style={pmLabel}>Вид</label>
+                  <select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value as 'product' | 'service' })} style={pmInput}>
+                    <option value="product">Товар</option>
+                    <option value="service">Услуга</option>
+                    {['welans.cc', 'www.welans.cc'].includes(window.location.hostname) && (<option value="crm_subscription">Подписка CRM</option>)}
+                  </select>
+                </div>
+                {form.kind !== 'crm_subscription' && (
+                  <div>
+                    <label style={pmLabel}>Единица измерения</label>
+                    <input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} style={pmInput} />
+                  </div>
+                )}
+              </div>
+              {categorySelect}
+              {tagsBrandInputs}
+              {form.kind === 'service' && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={form.isSubscription} onChange={e => setForm({ ...form, isSubscription: e.target.checked })} style={{ width: 16, height: 16 }} />
+                  Подписка
+                </label>
+              )}
+            </div>
+          </div>
+
+          {form.kind === 'crm_subscription' && (
+            <div style={pmCardStyle}>
+              <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 12 }}>Настройки подписки CRM</div>
+              {crmSubscriptionBlocks}
+            </div>
+          )}
+        </>
+      );
+    }
+
+    if (pmTab === 'codes') {
+      return (
+        <>
+          <div style={pmCardStyle}>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 12 }}>Артикулы и коды</div>
+            <div style={pmGrid2}>
+              {!isNew && product.article && form.kind !== 'crm_subscription' && (
+                <div>
+                  <label style={pmLabel}>Внутренний артикул</label>
+                  <div style={{ ...pmInput, background: 'var(--bg-hover)', color: 'var(--text-muted)' }}>{product.article}</div>
+                </div>
+              )}
+              {form.kind !== 'crm_subscription' && (
+                <div>
+                  <label style={pmLabel}>Артикул (SKU)</label>
+                  <input value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })} style={pmInput} />
+                </div>
+              )}
+              {form.kind !== 'crm_subscription' && (
+                <div>
+                  <label style={pmLabel}>Штрихкод</label>
+                  <input value={form.barcode} onChange={e => setForm({ ...form, barcode: e.target.value })} style={pmInput} />
+                </div>
+              )}
+              {form.kind !== 'crm_subscription' && (
+                <div style={{ gridColumn: isMobile ? '1 / -1' : undefined }}>
+                  <label style={pmLabel}>Код ТН ВЭД</label>
+                  <input value={form.tnved} onChange={e => setForm({ ...form, tnved: e.target.value })} placeholder="Например: 7009100009 (подтягивается из OZON при импорте)" style={pmInput} />
+                </div>
+              )}
+            </div>
+            {form.kind === 'crm_subscription' && <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Для подписки CRM складские коды не используются.</div>}
+          </div>
+
+          {form.kind === 'product' && (
+            <div style={pmCardStyle}>
+              <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 12 }}>Вес и габариты</div>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10 }}>
+                <div><label style={pmLabel}>Вес, г</label><input type="number" step="0.001" min="0" value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} style={pmInput} /></div>
+                <div><label style={pmLabel}>Ширина, мм</label><input type="number" step="0.1" min="0" value={form.width} onChange={e => setForm({ ...form, width: e.target.value })} style={pmInput} /></div>
+                <div><label style={pmLabel}>Высота, мм</label><input type="number" step="0.1" min="0" value={form.height} onChange={e => setForm({ ...form, height: e.target.value })} style={pmInput} /></div>
+                <div><label style={pmLabel}>Глубина, мм</label><input type="number" step="0.1" min="0" value={form.depth} onChange={e => setForm({ ...form, depth: e.target.value })} style={pmInput} /></div>
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 8 }}>Эти значения подставляются в шаблон названия на вкладке «Основное».</div>
+            </div>
+          )}
+        </>
+      );
+    }
+
+    if (pmTab === 'channels') {
+      return (
+        <div style={pmCardStyle}>
+          <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Публикация и выгрузка в каналы</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>Настройки применяются к карточке после сохранения.</div>
+          {division === 'sale' && form.kind !== 'crm_subscription' && flagRow('На витрине', form.onVitrine, v => setForm({ ...form, onVitrine: v }))}
+          {division === 'sale' && form.kind === 'product' && flagRow('OZON Seller', form.syncToOzon, v => setForm({ ...form, syncToOzon: v }),
+            !isNew && product.ozonProductId ? (
+              <a href={`https://seller.ozon.ru/app/products/product/${product.ozonProductId}/`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ fontSize: 12, color: '#005BFF', textDecoration: 'none', fontWeight: 600 }}>Открыть в OZON ↗</a>
+            ) : undefined, 'Синхронизация с карточкой маркетплейса')}
+          {division === 'sale' && form.kind === 'product' && flagRow('WB Seller', form.syncToWb, v => setForm({ ...form, syncToWb: v }),
+            !isNew && (product as any).wbProductId ? (
+              <a href={`https://www.wildberries.ru/catalog/${(product as any).wbProductId}/detail.aspx`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} style={{ fontSize: 12, color: '#7b2cbf', textDecoration: 'none', fontWeight: 600 }}>Открыть в Wildberries ↗</a>
+            ) : undefined)}
+          {division === 'sale' && form.kind === 'product' && flagRow('Авито', !!form.syncToAvito, v => setForm({ ...form, syncToAvito: v }),
+            !isNew && (product as any).avitoItemId ? (
+              <span title="Выгружено на Авито" style={{ fontSize: 12, color: '#0AB00A', fontWeight: 600 }}>Объявление: {(product as any).avitoItemId}</span>
+            ) : undefined)}
+          {division === 'sale' && form.kind !== 'crm_subscription' && flagRow('ВКонтакте', form.syncToVk, v => setForm({ ...form, syncToVk: v }), undefined, 'Синхронизировать с товарами сообщества')}
+          {division === 'sale' && form.kind === 'product' && flagRow('WordPress (WooCommerce)', !!form.syncToWordpress, v => setForm({ ...form, syncToWordpress: v }), undefined, 'Выгружать на сайт')}
+          {division === 'sale' && form.kind !== 'crm_subscription' && flagRow('Собственное производство', form.ownProduction, v => setForm({ ...form, ownProduction: v }), undefined, 'Товар реализации дополнительно виден в контуре производства')}
+          {(division !== 'sale' || form.kind === 'crm_subscription') && (
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Для выбранного контура или типа подписки каналы маркетплейсов не применяются.</div>
+          )}
+        </div>
+      );
+    }
+
+    if (pmTab === 'media') {
+      return (
+        <>
+          <div style={pmCardStyle}>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>Описание</div>
+            <ReactQuill theme="snow" value={form.description} onChange={v => setForm({ ...form, description: v })}
+              modules={quillModules} formats={quillFormats} />
+          </div>
+          <div style={pmCardStyle}>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>Изображения</div>
+{ isNew ? (
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Сохраните позицию, чтобы добавить изображения</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -3106,25 +3313,239 @@ function ProductModal({ product, categories, division, onClose, onSaved }: { pro
                 </span>
               )}
             </div>
-          )}
-
-          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <button onClick={save} disabled={saving} style={btnPrimary}>{saving ? 'Сохранение...' : 'Сохранить'}</button>
-            {!isNew && <button onClick={remove} style={{ ...btnPrimary, background: '#dc2626' }}>Удалить</button>}
-            <button onClick={onClose} style={btnGhost}>Отмена</button>
+          ) }
           </div>
-          {!isNew && (
-            <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button type="button" onClick={addToVitrineCart} style={{ ...btnGhost, borderColor: 'rgba(120,180,255,0.5)', color: '#007aff' }}>{cartAdded ? 'Добавлено ✓' : '🛒 В корзину'}</button>
-              {!!product.article && (
-                <button type="button" onClick={reserveViaVitrine} title="Открыть карточку на витрине с оформлением резерва" style={{ ...btnGhost, borderColor: 'rgba(120,255,122,0.5)', color: 'rgb(10,136,0)' }}>📦 В резерв</button>
-              )}
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>через витрину: покупатель положит в корзину или зарезервирует</span>
+        </>
+      );
+    }
+
+    return (
+      <>
+        {isNew && (
+          <div style={{ ...pmCardStyle, fontSize: 13, color: 'var(--text-muted)' }}>
+            Аналоги и вариативные группы можно настроить после первого сохранения карточки товара.
+          </div>
+        )}
+        {analogsBlock}
+        {variantsBlock}
+      </>
+    );
+  };
+
+
+  const save = async () => {
+    if (!form.name.trim()) { setPmTab('main'); setError('Название обязательно'); return; }
+    setSaving(true); setError('');
+    try {
+      const num = (v: string) => (v === '' ? null : Number(v));
+      const payload = { ...form, division, categoryId: categoryId || null, weight: num(form.weight), width: num(form.width), height: num(form.height), depth: num(form.depth), brand: form.brand.trim() || null, tnved: form.tnved.trim() || null, crmRenewMonths: form.crmRenewMonths === '' ? null : Number(form.crmRenewMonths) };
+      if (isNew) await api.products.create(payload);
+      else await api.products.update(product.id, payload);
+      onSaved();
+    } catch (e: any) { setError(e.message || 'Ошибка сохранения'); }
+    finally { setSaving(false); }
+  };
+
+  const remove = async () => {
+    if (isNew || !confirm('Удалить позицию?')) return;
+    try { await api.products.delete(product.id); onSaved(); }
+    catch (e: any) { setError(e.message || 'Ошибка удаления'); }
+  };
+
+  const uploadImages = async (files: FileList | null) => {
+    if (!files || isNew) return;
+    setUploading(true); setError('');
+    try {
+      for (const file of Array.from(files)) {
+        const att = await api.uploads.upload(file, 'product', product.id);
+        await api.products.addImage(product.id, att.id);
+      }
+      onSaved();
+    } catch (e: any) { setError(e.message || 'Ошибка загрузки изображений'); }
+    finally { setUploading(false); if (fileInputRef.current) fileInputRef.current.value = ''; }
+  };
+
+  const removeImage = async (imageId: string) => {
+    if (isNew) return;
+    try { await api.products.deleteImage(product.id, imageId); onSaved(); }
+    catch (e: any) { setError(e.message || 'Ошибка удаления изображения'); }
+  };
+
+  // Скачать изображение по ссылке (например, из кабинета OZON) и прикрепить к товару
+  const addImageByUrl = async () => {
+    if (isNew || !imageUrl.trim()) return;
+    setUrlBusy(true); setError('');
+    try {
+      await api.products.addImageByUrl(product.id, imageUrl.trim());
+      setImageUrl('');
+      onSaved();
+    } catch (e: any) { setError(e.message || 'Ошибка загрузки по ссылке'); }
+    finally { setUrlBusy(false); }
+  };
+
+  const images = isNew ? [] : (product.images || []);
+
+  const ntDraftPreviewOf = (pattern: string) => buildNameByTemplate(pattern, ntValues);
+
+  const templateManagerModal = ntManagerOpen ? (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: isMobile ? 8 : 16 }}>
+      <div style={{ background: 'var(--bg-card)', color: 'var(--text-primary)', borderRadius: isMobile ? 14 : 18, width: '100%', maxWidth: 720, maxHeight: isMobile ? '94dvh' : '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--shadow)', border: '1px solid var(--border-color)' }}>
+        <div style={{ padding: isMobile ? '12px 14px' : '15px 20px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>Шаблоны названий номенклатуры</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Общие для организации. Меняют название только при нажатии «Применить» в карточке.</div>
+          </div>
+          <button type="button" onClick={() => setNtManagerOpen(false)} style={{ ...btnGhost, padding: '4px 10px' }}>✕</button>
+        </div>
+
+        <div style={{ padding: isMobile ? 12 : 16, overflowY: 'auto', flex: 1, minHeight: 0 }}>
+          {ntDraft.map((r, idx) => (
+            <div key={r.id || `new-${idx}`} style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: 12, marginBottom: 10, background: 'var(--bg-input)' }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                <input value={r.name} onChange={e => updateNtDraftRow(idx, { name: e.target.value })} placeholder="Название шаблона" style={{ ...inputStyle, fontWeight: 600, fontSize: 13.5 }} />
+                <button type="button" onClick={() => removeNtDraftRow(idx)} title="Удалить шаблон" style={{ ...btnGhost, color: '#dc2626', padding: '7px 10px', whiteSpace: 'nowrap' }}>Удалить</button>
+              </div>
+              <input value={r.pattern} onChange={e => updateNtDraftRow(idx, { pattern: e.target.value })} placeholder="Структура названия, например: {brand} {tags} размер {width}/{depth}/{height}" style={{ ...inputStyle, fontSize: 13 }} />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                {PRODUCT_NAME_TOKENS.map(tk => (
+                  <button key={tk.token} type="button" onClick={() => updateNtDraftRow(idx, { pattern: (r.pattern + ' ' + tk.token).replace(/\s+/g, ' ').trim() })}
+                    style={{ border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-primary)', borderRadius: 6, padding: '2px 7px', fontSize: 11, cursor: 'pointer' }}>
+                    + {tk.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 7 }}>
+                Пример: <b style={{ color: 'var(--text-primary)' }}>{ntDraftPreviewOf(r.pattern) || '—'}</b>
+              </div>
             </div>
-          )}
+          ))}
+          <button type="button" onClick={addNtDraftRow} style={{ ...btnGhost, width: '100%', padding: '9px 12px' }}>+ Добавить шаблон</button>
+          {ntError && <div style={{ color: '#dc2626', fontSize: 12.5, marginTop: 10 }}>{ntError}</div>}
+        </div>
+
+        <div style={{ padding: isMobile ? '10px 12px' : '12px 20px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 8, flexShrink: 0 }}>
+          <button type="button" onClick={() => setNtManagerOpen(false)} style={btnGhost} disabled={ntSaving}>Отмена</button>
+          <button type="button" onClick={saveTemplateManager} style={{ ...btnPrimary, background: 'var(--accent-color, #007AFF)', borderRadius: 10 }} disabled={ntSaving}>
+            {ntSaving ? 'Сохранение...' : 'Сохранить шаблоны'}
+          </button>
         </div>
       </div>
     </div>
+  ) : null;
+
+  return (
+    <>
+      <div style={{ ...overlayStyle, padding: isMobile ? 0 : 16, alignItems: isMobile ? 'stretch' : 'center', zIndex: 1000 }}>
+        <div
+          role="dialog"
+          aria-label="Карточка номенклатуры"
+          data-testid="product-card-modal"
+          style={{
+            background: 'var(--bg-card)', color: 'var(--text-primary)',
+            borderRadius: isMobile ? 0 : 20, width: '100%', maxWidth: isMobile ? '100%' : 980,
+            height: isMobile ? '100dvh' : 'auto', maxHeight: isMobile ? '100dvh' : '92vh',
+            display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--shadow)',
+            border: isMobile ? 'none' : '1px solid var(--border-color)',
+          }}
+        >
+          {/* Закреплённая шапка */}
+          <div style={{ padding: isMobile ? '11px 12px' : '15px 22px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexShrink: 0, background: 'var(--bg-card)' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: isMobile ? 15.5 : 17, fontWeight: 600 }}>{isNew ? 'Новая позиция' : 'Изменение позиции'}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: isMobile ? 'normal' : 'nowrap' }}>
+                {ntCategoryName || 'Без категории'}{!isNew && product.article ? ` · арт. ${product.article}` : ''}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {!isNew && !isMobile && (
+                <>
+                  <button type="button" onClick={addToVitrineCart} style={{ ...btnGhost, fontSize: 12.5, padding: '6px 11px' }}>{cartAdded ? 'Добавлено ✓' : '🛒 В корзину'}</button>
+                  {!!product.article && (
+                    <button type="button" onClick={reserveViaVitrine} title="Открыть карточку на витрине с оформлением резерва" style={{ ...btnGhost, fontSize: 12.5, padding: '6px 11px', color: 'rgb(10,136,0)' }}>📦 В резерв</button>
+                  )}
+                </>
+              )}
+              {!isNew && isMobile && (
+                <>
+                  <button type="button" title="В корзину (через витрину)" onClick={addToVitrineCart} style={{ ...btnGhost, padding: '6px 9px' }}>{cartAdded ? '✓' : '🛒'}</button>
+                  {!!product.article && (
+                    <button type="button" title="В резерв (через витрину)" onClick={reserveViaVitrine} style={{ ...btnGhost, padding: '6px 9px' }}>📦</button>
+                  )}
+                </>
+              )}
+              <button type="button" onClick={onClose} aria-label="Закрыть" style={{ ...btnGhost, padding: isMobile ? '6px 11px' : '6px 11px' }}>✕</button>
+            </div>
+          </div>
+
+          {/* Тело: левая колонка вкладок на ПК / горизонтальная лента на телефоне */}
+          <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+            <div
+              role="tablist"
+              style={isMobile ? {
+                display: 'flex', gap: 6, overflowX: 'auto', padding: '8px 10px', background: 'var(--bg-hover)',
+                borderBottom: '1px solid var(--border-color)', flexShrink: 0,
+              } : {
+                width: 206, background: 'var(--bg-hover)', borderRight: '1px solid var(--border-color)',
+                padding: '12px 10px', overflowY: 'auto', flexShrink: 0,
+              }}
+            >
+              {pmTabs.map(t => {
+                const active = pmTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setPmTab(t.key)}
+                    style={isMobile ? {
+                      whiteSpace: 'nowrap', flexShrink: 0, padding: '8px 11px', borderRadius: 9, fontSize: 12.5, fontWeight: active ? 600 : 500, cursor: 'pointer',
+                      border: active ? '1px solid rgba(0,122,255,0.35)' : '1px solid var(--border-color)',
+                      background: active ? 'var(--bg-card)' : 'var(--bg-card)', color: active ? 'var(--accent-color, #007AFF)' : 'var(--text-primary)',
+                    } : {
+                      width: '100%', display: 'flex', alignItems: 'center', gap: 9, textAlign: 'left', marginBottom: 4,
+                      padding: '10px 12px', borderRadius: 10, fontSize: 13.5, fontWeight: active ? 600 : 500, cursor: 'pointer',
+                      border: 'none', background: active ? 'var(--bg-card)' : 'transparent', color: active ? 'var(--accent-color, #007AFF)' : 'var(--text-primary)',
+                      boxShadow: active ? '0 1px 4px rgba(0,0,0,0.07)' : 'none',
+                    }}
+                  >
+                    <span style={{ fontSize: 14 }}>{t.icon}</span>
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: isMobile ? '12px' : '18px 20px', WebkitOverflowScrolling: 'touch' }}>
+              {renderTabContent()}
+            </div>
+          </div>
+
+          {/* Ошибка всегда видна над нижней панелью, с какой бы вкладки ни сохраняли */}
+          {error && (
+            <div style={{ padding: '8px 16px', background: '#fdecea', color: '#c62828', fontSize: 12.5, borderTop: '1px solid #f5c2c0', flexShrink: 0 }}>
+              {error}
+            </div>
+          )}
+
+          {/* Закреплённая нижняя панель действий */}
+          <div style={{ padding: isMobile ? '10px 12px' : '12px 22px', borderTop: '1px solid var(--border-color)', background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
+            <div>
+              {!isNew && (
+                <button type="button" onClick={remove} style={{ ...btnGhost, color: '#dc2626', borderColor: '#f1cfcb' }}>Удалить</button>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+              <button type="button" onClick={onClose} style={btnGhost}>Отмена</button>
+              <button type="button" onClick={save} disabled={saving} style={{ ...btnPrimary, background: 'var(--accent-color, #007AFF)', borderRadius: 10, minWidth: isMobile ? 120 : 130 }}>
+                {saving ? 'Сохранение...' : 'Сохранить'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      {templateManagerModal}
+    </>
   );
 }
 /* ---------- Модалка прихода/расхода ---------- */
