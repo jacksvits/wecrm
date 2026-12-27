@@ -134,7 +134,7 @@ const VK_SIGNUP_BONUS_COMMENT = 'Бонус за первый вход чере�
 export async function grantNewVkUserBonus(userId: string): Promise<number> {
   if (!userId) return 0;
   return prisma.$transaction(async (tx: any) => {
-    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', userId);
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))::text', userId);
 
     let contact = await tx.contact.findFirst({ where: { userId } });
     if (!contact) {
