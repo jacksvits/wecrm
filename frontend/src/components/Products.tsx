@@ -455,6 +455,8 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   // Фильтр по тегам ('all' — все теги) и отдельный фильтр «Без тегов»
   const [tagFilter, setTagFilter] = useState<string>('all');
   const [withoutTags, setWithoutTags] = useState(false);
+  // Фильтр «Без фото»: позиции без собственных фото в карточке (заглушка дизайна фото не считается)
+  const [withoutPhoto, setWithoutPhoto] = useState(false);
 
   // Теги, реально встречающиеся в текущей загруженной номенклатуре контура (без пустых значений)
   const tagOptions = useMemo(() => {
@@ -482,6 +484,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
     if (badgeFilter === 'wordpress') list = list.filter(p => (p as any).syncToWordpress || (p as any).source === 'wordpress');
     if (tagFilter !== 'all') list = list.filter(p => (p.tags || []).includes(tagFilter));
     if (withoutTags) list = list.filter(p => !(p.tags || []).some(t => String(t || '').trim()));
+    if (withoutPhoto) list = list.filter(p => (p.images || []).filter(im => im && im.url).length === 0);
     if (inStockWh !== 'off') list = list.filter(p => (p.stocks || []).reduce((sum, x) => sum + ((inStockWh === 'all' || (x as any).warehouseId === inStockWh) ? x.quantity : 0), 0) >= 1);
     if (!s) return list;
     return list.filter(p =>
@@ -489,7 +492,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
       (p.sku || '').toLowerCase().includes(s) ||
       (p.category || '').toLowerCase().includes(s) ||
       (p.subcategory || '').toLowerCase().includes(s));
-  }, [products, q, kindFilter, inStockWh, badgeFilter, tagFilter, withoutTags]);
+  }, [products, q, kindFilter, inStockWh, badgeFilter, tagFilter, withoutTags, withoutPhoto]);
 
   const searching = q.trim().length > 0;
 
@@ -528,7 +531,7 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
   }, [filtered, selCat, catDescendants]);
 
   // Сброс страницы при изменении фильтров/размера страницы
-  useEffect(() => { setPage(1); }, [q, kindFilter, badgeFilter, inStockWh, selCat, pageSize, tagFilter, withoutTags]);
+  useEffect(() => { setPage(1); }, [q, kindFilter, badgeFilter, inStockWh, selCat, pageSize, tagFilter, withoutTags, withoutPhoto]);
   const pageSizeNum = pageSize === 'all' ? null : Number(pageSize);
   const totalPages = pageSizeNum ? Math.max(1, Math.ceil(visible.length / pageSizeNum)) : 1;
   const currentPage = Math.min(Math.max(1, page), totalPages);
@@ -1431,6 +1434,14 @@ const [reserveDetail, setReserveDetail] = useState<{ product: Product; warehouse
               style={{ ...btnGhost, padding: '8px 12px', borderRadius: 10, fontSize: 13, whiteSpace: 'nowrap', background: withoutTags ? 'var(--accent, #007AFF)' : 'var(--bg-card)', color: withoutTags ? '#fff' : 'var(--text-primary)', borderColor: withoutTags ? 'var(--accent, #007AFF)' : 'var(--border-color)' }}
             >
               Без тегов
+            </button>
+            <button
+              data-testid="without-photo-filter"
+              onClick={() => setWithoutPhoto(v => !v)}
+              title="Показать только позиции без фото (повторное нажатие сбрасывает фильтр)"
+              style={{ ...btnGhost, padding: '8px 12px', borderRadius: 10, fontSize: 13, whiteSpace: 'nowrap', background: withoutPhoto ? 'var(--accent, #007AFF)' : 'var(--bg-card)', color: withoutPhoto ? '#fff' : 'var(--text-primary)', borderColor: withoutPhoto ? 'var(--accent, #007AFF)' : 'var(--border-color)' }}
+            >
+              Без фото
             </button>
             <button
               onClick={() => setDupOpen(true)}
