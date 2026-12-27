@@ -8,9 +8,17 @@ import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { buildStockDocPdf } from '../lib/stock-doc-pdf.js';
 import { amountToWords, formatDate } from '../lib/pko.js';
-import { currentTenant, uploadsRoot } from '../lib/tenant.js';
+import { currentTenant, uploadsRoot, pinTenantContext } from '../lib/tenant.js';
 import multer from 'multer';
 import { parseSupplyFile, matchSupplyRows } from '../lib/supply-parse.js';
+import { randomArticle } from '../lib/article.js';
+import {
+  parseInventoryXls,
+  matchInventoryRows,
+  roundQty,
+  applyInventoryToWarehouse,
+  type InventoryColumnMap,
+} from '../lib/inventory-count.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -79,8 +87,22 @@ router.post('/supply-parse', supplyUpload.single('file'), async (req, res) => {
 async function applyDocumentMovements(tx: any, doc: any, sign: 1 | -1, userId: string) {
   const title = DOC_TYPE_TITLES[doc.type] || 'Документ';
   const lines = await tx.stockDocumentLine.findMany({ where: { documentId: doc.id } });
+  // Аналоги: движение пишем по карточке строки, а физический баланс меняем на держателе группы
+  const productIds = [...new Set(lines.map((l: any) => String(l.productId)))] as string[];
+  const lineProducts = productIds.length
+    ? await tx.product.findMany({ where: { id: { in: productIds } }, select: { id: true, analogGroupId: true } })
+    : [];
+  const groupIds = [...new Set(lineProducts.map((p: any) => p.analogGroupId).filter(Boolean))] as string[];
+  const groups = groupIds.length ? await tx.productAnalogGroup.findMany({ where: { id: { in: groupIds } } }) : [];
+  const holderByGroup = new Map<string, string>(groups.map((g: any) => [g.id, g.stockProductId]));
+  const analogByProduct = new Map<string, string | null>(lineProducts.map((p: any) => [p.id, p.analogGroupId || null]));
+  const balanceIdOf = (pid: string) => {
+    const gid = analogByProduct.get(pid);
+    return (gid && holderByGroup.get(gid)) || pid;
+  };
   for (const l of lines) {
     const qty = l.quantity * sign;
+    const balanceProductId = balanceIdOf(l.productId);
     // сторно пишем движением ОБРАТНОГО типа: приход->расход, расход->приход,
     // иначе откат прихода выглядит в журнале как повторное оприходование
     const movementType = sign > 0 ? doc.type : (doc.type === 'income' ? 'outcome' : 'income');
@@ -97,12 +119,153 @@ async function applyDocumentMovements(tx: any, doc: any, sign: 1 | -1, userId: s
       },
     });
     await tx.stockBalance.upsert({
-      where: { productId_warehouseId: { productId: l.productId, warehouseId: doc.warehouseId } },
-      create: { productId: l.productId, warehouseId: doc.warehouseId, quantity: doc.type === 'income' ? qty : -qty },
+      where: { productId_warehouseId: { productId: balanceProductId, warehouseId: doc.warehouseId } },
+      create: { productId: balanceProductId, warehouseId: doc.warehouseId, quantity: doc.type === 'income' ? qty : -qty },
       update: { quantity: { [doc.type === 'income' ? (sign > 0 ? 'increment' : 'decrement') : (sign > 0 ? 'decrement' : 'increment')]: l.quantity } },
     });
   }
 }
+
+/* ============ Инвентаризация по Excel-файлу ============ */
+
+const inventoryUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+
+// Разбор файла инвентаризации: поддерживаются .xlsx, .xls и .csv.
+// При нестандартных заголовках возвращает needsMapping + список столбцов для ручного выбора.
+router.post('/inventory-parse', inventoryUpload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Файл не загружен' });
+    const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+    if (!/\.(xlsx|xls|csv)$/i.test(originalName)) {
+      return res.status(400).json({ error: 'Поддерживаются файлы Excel (.xlsx, .xls) и CSV' });
+    }
+    const colKeys: (keyof InventoryColumnMap)[] = ['name', 'article', 'barcode', 'qty', 'price', 'unit'];
+    const map: Partial<InventoryColumnMap> = {};
+    for (const k of colKeys) {
+      const raw = (req.body || {})[`col_${k}`];
+      if (raw !== undefined && raw !== '') {
+        const n = Number(raw);
+        if (Number.isInteger(n)) map[k] = n;
+      }
+    }
+    const explicit = Object.keys(map).length > 0;
+    const headerRowRaw = (req.body || {}).headerRow;
+    const headerRow = headerRowRaw !== undefined && headerRowRaw !== '' ? Number(headerRowRaw) : undefined;
+    const sheetName = typeof req.body?.sheetName === 'string' ? req.body.sheetName : undefined;
+
+    const parsed = parseInventoryXls(req.file.buffer, explicit ? { map, headerRow, sheetName, explicit } : undefined);
+    res.json({ ...parsed, fileName: originalName });
+  } catch (e: any) {
+    console.error('[stock-docs:inventory-parse]', e?.message || e);
+    res.status(400).json({ error: e?.message || 'Не удалось прочитать файл Excel' });
+  }
+});
+
+// Сопоставление строк файла с номенклатурой контура выбранного склада + текущие остатки и разница
+router.post('/inventory-match', async (req, res) => {
+  try {
+    const { warehouseId, rows } = req.body || {};
+    if (!warehouseId) return res.status(400).json({ error: 'Выберите склад' });
+    const warehouse = await prisma.warehouse.findUnique({ where: { id: String(warehouseId) } });
+    if (!warehouse || !warehouse.isActive) return res.status(400).json({ error: 'Склад не найден или неактивен' });
+    if (!Array.isArray(rows)) return res.status(400).json({ error: 'Некорректный список строк' });
+    if (rows.length > 20000) return res.status(400).json({ error: 'Слишком много строк в файле (максимум 20000)' });
+
+    const cleanRows = rows.map((r: any, idx: number) => ({
+      rowNumber: Number(r?.rowNumber) || idx + 1,
+      article: String(r?.article ?? '').slice(0, 200),
+      name: String(r?.name ?? '').slice(0, 500),
+      barcode: String(r?.barcode ?? '').slice(0, 100),
+      unit: String(r?.unit ?? '').slice(0, 30),
+      quantity: Math.max(0, roundQty(Number(r?.quantity) || 0)),
+      price: r?.price != null && Number.isFinite(Number(r.price)) ? Number(r.price) : null,
+      productId: r?.productId === null ? null : (r?.productId ? String(r.productId) : undefined),
+    }));
+    if (!cleanRows.length) {
+      return res.json({
+        warehouse: { id: warehouse.id, name: warehouse.name, division: warehouse.division },
+        items: [],
+        unmatched: [],
+        summary: { totalSourceRows: 0, matchedPositions: 0, withDiff: 0, matchedCount: 0, unmatchedPositions: 0 },
+      });
+    }
+    const result = await matchInventoryRows(prisma, cleanRows, warehouse);
+    res.json({ warehouse: { id: warehouse.id, name: warehouse.name, division: warehouse.division }, ...result });
+  } catch (e: any) {
+    console.error('[stock-docs:inventory-match]', e?.message || e);
+    res.status(500).json({ error: e?.message || 'Ошибка сопоставления позиций' });
+  }
+});
+
+// Проведение инвентаризации:
+// - сопоставленные позиции выравниваются до количества из документа на выбранном складе
+//   (положительная разница — оприходованием, отрицательная — списанием, сразу «Принято»);
+// - отмеченные несопоставленные строки — создаются новыми карточками номенклатуры с остатком из файла.
+router.post('/inventory-apply', async (req: AuthRequest, res) => {
+  try {
+    const user = req.user!;
+    const { warehouseId, date, comment, fileName, items } = req.body || {};
+    if (!Array.isArray(items)) return res.status(400).json({ error: 'Нет списка позиций для проведения' });
+
+    interface ApplyInput {
+      productId: string | null;
+      name: string;
+      article: string;
+      barcode: string;
+      unit: string;
+      quantity: number;
+      price: number | null;
+      createNew: boolean;
+    }
+    const normalized: ApplyInput[] = [];
+    for (const it of items) {
+      const pid = it?.productId ? String(it.productId) : null;
+      const createNew = !pid && it?.createNew === true;
+      if (!pid && !createNew) continue; // снятая галочка «создать» — строка пропускается
+      const qty = Number(it?.quantity);
+      if (!Number.isFinite(qty) || qty < 0) {
+        return res.status(400).json({ error: `Некорректное количество у позиции «${String(it?.name || pid || '').slice(0, 80)}» (должно быть >= 0)` });
+      }
+      if (qty > 1e9) return res.status(400).json({ error: 'Слишком большое количество в строке инвентаризации' });
+      const price = it?.price != null && it?.price !== '' && Number.isFinite(Number(it.price)) && Number(it.price) >= 0 ? Number(it.price) : null;
+      const name = String(it?.name || '').trim().slice(0, 500);
+      const article = String(it?.article || '').trim().slice(0, 100);
+      const barcode = String(it?.barcode || '').trim().slice(0, 100);
+      if (!pid && !name && !article && !barcode) {
+        return res.status(400).json({ error: 'У новой позиции должно быть название, артикул или штрихкод' });
+      }
+      normalized.push({
+        productId: pid,
+        name,
+        article,
+        barcode,
+        unit: String(it?.unit || 'шт').trim().slice(0, 30) || 'шт',
+        quantity: roundQty(qty),
+        price,
+        createNew,
+      });
+    }
+    if (!normalized.length) return res.status(400).json({ error: 'Нет позиций для проведения: выберите позиции или отметьте новые для создания' });
+
+    const warehouse = await prisma.warehouse.findFirst({ where: { id: String(warehouseId), isActive: true } });
+    if (!warehouse) return res.status(400).json({ error: 'Склад не найден или неактивен' });
+    const whDiv = warehouse.division || 'sale';
+    const docDate = date ? new Date(String(date)) : new Date();
+    if (Number.isNaN(docDate.getTime())) return res.status(400).json({ error: 'Некорректная дата документа' });
+    const baseComment = String(comment || '').trim().slice(0, 200);
+    const fileLabel = String(fileName || '').trim().slice(0, 100);
+
+    const result = await prisma.$transaction(
+      (tx: any) => applyInventoryToWarehouse(tx, { warehouse, items: normalized, docDate, userId: user.id, baseComment, fileLabel }),
+      { timeout: 120000, maxWait: 15000 },
+    );
+
+    res.status(201).json(result);
+  } catch (e: any) {
+    console.error('[stock-docs:inventory-apply]', e?.message || e);
+    res.status(400).json({ error: e?.message || 'Ошибка проведения инвентаризации' });
+  }
+});
 
 // PATCH /api/stock-docs/:id — комментарий/дата документа
 router.patch('/:id', async (req, res) => {
@@ -410,5 +573,9 @@ router.get('/:id/pdf', async (req: AuthRequest, res) => {
     res.status(500).json({ error: 'Ошибка формирования печатной формы' });
   }
 });
+
+// Явно фиксируем tenant-контекст по Host внутри всех обработчиков (в т.ч. загрузки Excel через multer),
+// чтобы запросы с поддоменов организаций никогда не писали в БД главной организации.
+pinTenantContext(router);
 
 export default router;

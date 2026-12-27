@@ -556,6 +556,29 @@ promoBlocks: { list: (): Promise<PromoBlock[]> => fetchApi('/api/promo-blocks'),
       }
       return res.json();
     },
+    // Инвентаризация по Excel: разбор файла, сопоставление с остатками склада и проведение выравнивания
+    parseInventory: async (file: File, opts?: { map?: Record<string, number>; headerRow?: number; sheetName?: string }): Promise<any> => {
+      const fd = new FormData();
+      fd.append('file', file);
+      if (opts?.map) {
+        for (const [k, v] of Object.entries(opts.map)) fd.append(`col_${k}`, String(v));
+      }
+      if (opts?.headerRow !== undefined) fd.append('headerRow', String(opts.headerRow));
+      if (opts?.sheetName) fd.append('sheetName', opts.sheetName);
+      const sentToken = getToken();
+      const res = await fetch(`${API_URL}/api/stock-docs/inventory-parse`, {
+        method: 'POST',
+        headers: { ...(sentToken ? { 'X-Auth-Token': sentToken } : {}) },
+        body: fd,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      return res.json();
+    },
+    matchInventory: (body: any): Promise<any> => fetchApi('/api/stock-docs/inventory-match', { method: 'POST', body: JSON.stringify(body) }),
+    applyInventory: (body: any): Promise<any> => fetchApi('/api/stock-docs/inventory-apply', { method: 'POST', body: JSON.stringify(body) }),
   },
   products: {
     list: (params?: string | { q?: string; categoryId?: string; noCategory?: boolean; kind?: string; division?: 'sale' | 'production' }): Promise<Product[]> => {

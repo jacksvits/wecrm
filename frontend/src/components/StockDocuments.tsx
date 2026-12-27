@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/client';
+import InventoryCountModal from './InventoryCountModal';
 
 interface StockDocLineDraft {
   productId: string;
@@ -84,6 +85,8 @@ export default function StockDocuments() {
   const [error, setError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const [type, setType] = useState<'income' | 'outcome'>('income');
   const [warehouseId, setWarehouseId] = useState('');
@@ -350,11 +353,36 @@ export default function StockDocuments() {
         <span style={{ flex: 1 }} />
         <button style={btnStyle} onClick={() => openModal('income')}>+ Оприходование</button>
         <button style={{ ...btnGhost, color: '#c62828' }} onClick={() => openModal('outcome')}>+ Списание</button>
+        <button style={{ ...btnGhost, color: 'var(--accent-color)' }} onClick={() => { setNotice(''); setInventoryOpen(true); }}>Инвентаризация</button>
         <button style={{ ...btnGhost, color: 'var(--accent-color)' }} onClick={openSupply}>Поступление по счёту</button>
         <button style={btnGhost} onClick={load} disabled={loading}>{loading ? '…' : 'Обновить'}</button>
       </div>
 
-      {error && !modalOpen && !supplyOpen && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
+      {error && !modalOpen && !supplyOpen && !inventoryOpen && <div style={{ color: '#c62828', fontSize: 12, marginTop: 8 }}>{error}</div>}
+      {notice && (
+        <div style={{ fontSize: 12, color: '#1b5e20', background: '#e9f5ea', border: '1px solid #b7dfb9', borderRadius: 8, padding: '6px 10px', marginTop: 8, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+          <span>{notice}</span>
+          <span onClick={() => setNotice('')} style={{ cursor: 'pointer', color: '#2e7d32' }}>✕</span>
+        </div>
+      )}
+
+      <InventoryCountModal
+        open={inventoryOpen}
+        initialWarehouseId={warehouseId}
+        onClose={() => setInventoryOpen(false)}
+        onApplied={(res) => {
+          load();
+          const docNums = res.documents.map((d: any) => `№${d.number}`).join(', ');
+          setNotice(
+            `Инвентаризация проведена: выровнено остатков ${res.adjustedPositions}, создано новых позиций ${res.createdProducts}` +
+            (docNums ? `. Документы: ${docNums}` : '')
+          );
+        }}
+        onPreviewDoc={(d) => {
+          setInventoryOpen(false);
+          openDocPdf(d);
+        }}
+      />
 
       <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 10 }}>
         <thead>
