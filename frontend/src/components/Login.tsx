@@ -603,6 +603,24 @@ export function Login() {
             </button>
           )}
 
+          {!isRegister && (window.location.hostname === 'welans.cc' || window.location.hostname === 'www.welans.cc') && (
+            <button
+              type="button"
+              className="login-btn-guest"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+              onClick={() => {
+                const cleanUrl = new URL(window.location.href);
+                cleanUrl.searchParams.delete('sso_bridge');
+                cleanUrl.hash = '';
+                const back = cleanUrl.origin === 'https://www.welans.cc' ? cleanUrl.toString().replace('https://www.welans.cc', 'https://welans.cc') : cleanUrl.toString();
+                window.location.href = 'https://welans.click/sso-bridge?back=' + encodeURIComponent(back);
+              }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              Войти через открытую сессию на welans.click
+            </button>
+          )}
+
           {isRegister && (
             <p className="login-register">
               Уже есть аккаунт? <button type="button" onClick={() => { setIsRegister(false); setError('') }}>Войти</button>

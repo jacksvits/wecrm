@@ -29,7 +29,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (tok.split('.').length === 3) {
           localStorage.setItem('token', tok);
           localStorage.removeItem('platformTenantSwitch');
-          window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+          try { sessionStorage.setItem('sso_bridge_checked', '1'); } catch { /* ignore */ }
+          const u = new URL(window.location.href);
+          u.hash = '';
+          u.searchParams.delete('sso_bridge');
+          window.history.replaceState({}, document.title, u.pathname + u.search);
         }
       }
     } catch { /* ignore invalid sso hash */ }
@@ -51,9 +55,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // Возврат с моста welans.click/sso-bridge, когда на портале сессии нет
+    try {
+      const p = new URLSearchParams(window.location.search);
+      if (p.get('sso_bridge') === 'none') {
+        sessionStorage.setItem('sso_bridge_checked', '1');
+        p.delete('sso_bridge');
+        const qs = p.toString();
+        window.history.replaceState({}, document.title, window.location.pathname + (qs ? '?' + qs : ''));
+      }
+    } catch { /* sessionStorage недоступен */ }
+
     const token = localStorage.getItem('token');
     if (!token) {
-      setLoading(false);
+      // Бесшовный вход welans.click -> welans.cc: если на портале уже открыта сессия,
+      // однократно за сессию вкладки забираем её через мост, не показывая лишний раз форму входа.
+      let bridged = false;
+      try {
+        const hostOk = window.location.hostname === 'welans.cc'; // только главный домен, поддомены организаций не трогаем
+        const alreadyChecked = sessionStorage.getItem('sso_bridge_checked') === '1';
+        const path = window.location.pathname;
+        const skipPath =
+          path.startsWith('/join/') || path.startsWith('/status') ||
+          ['/register', '/org-login', '/presentation', '/tariffs', '/shop', '/vitrine', '/offer', '/privacy', '/cookies'].includes(path);
+        const params = new URLSearchParams(window.location.search);
+        const skipParams =
+          params.has('switch_token') || params.has('token') || params.has('vk_state') || params.has('vk_error') ||
+          (window.location.hash || '').includes('vk_token');
+        const ssoBridgeParam = params.get('sso_bridge');
+        if (hostOk && !alreadyChecked && !skipPath && !skipParams && !ssoBridgeParam) {
+          sessionStorage.setItem('sso_bridge_checked', '1');
+          const backUrl = 'https://welans.cc' + window.location.pathname + window.location.search;
+          bridged = true;
+          window.location.replace('https://welans.click/sso-bridge?back=' + encodeURIComponent(backUrl));
+        }
+      } catch { /* sessionStorage заблокирован — показываем обычный вход */ }
+      if (!bridged) setLoading(false);
       return;
     }
     // Таймаут против «вечной загрузки» при зависшем запросе после смены сети (VPN/Wi-Fi/LTE).
