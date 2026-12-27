@@ -86,6 +86,21 @@ function isSystemEmail(email?: string | null): boolean {
 }
 const SUPPORT_EMAIL = 'support@platform.welans.local';
 
+// Общий (групповой) чат поддержки организации: создан без автора (createdById = null)
+// или содержит несколько живых участников, не считая бота «Поддержка WeLANS».
+// Персональные треды (createdById = userId и 1 человек в участниках) сюда не попадают.
+async function findSharedSupportChats() {
+  const candidates = await prisma.chat.findMany({
+    where: { type: 'support' },
+    include: { members: { select: { userId: true, user: { select: { email: true } } } } },
+    orderBy: { createdAt: 'asc' },
+  });
+  return candidates.filter(c =>
+    !c.createdById ||
+    c.members.filter(m => m.user.email !== SUPPORT_EMAIL).length > 1
+  );
+}
+
 // Сотрудник = роль с флагом isEmployee
 async function isStaffUser(userId: string): Promise<boolean> {
   const u = await prisma.user.findUnique({ where: { id: userId }, include: { role: true } });
@@ -299,14 +314,18 @@ router.get('/chats', async (req: AuthRequest, res) => {
   const allowSupport = req.user?.canAccessSupportChat !== false;
   const global = await ensureGlobalChat();
   const support = await ensureSupportChat(userId);
-  // Гарантируем членство в общем чате и в собственном треде поддержки
-  for (const cid of [global.id, support.id]) {
-    await prisma.chatMember.upsert({
-      where: { chatId_userId: { chatId: cid, userId } },
-      update: {},
-      create: { chatId: cid, userId },
-    });
-  }
+  // Администраторы организации автоматически входят в общий чат «Поддержка WeLANS»
+  // и видят всю его переписку, включая чат, созданный до их регистрации.
+  const isOrgAdmin = req.user?.role === 'admin';
+  const sharedSupport = isOrgAdmin ? await findSharedSupportChats() : [];
+  const sharedSupportIds = new Set(sharedSupport.map(c => c.id));
+  // Гарантируем членство в общем чате, собственном треде поддержки и общем чате поддержки (для админов).
+  // Существующим участникам lastReadAt/clearedAt не сбрасываются, новым ставится текущее время (без ложного непрочитанного).
+  const added = await prisma.chatMember.createMany({
+    data: [...new Set([global.id, support.id, ...sharedSupport.map(c => c.id)])].map(cid => ({ chatId: cid, userId })),
+    skipDuplicates: true,
+  });
+  if (added.count > 0) invalidateMenuBadges([userId]);
   const memberships = await prisma.chatMember.findMany({
     where: { userId },
     select: { chatId: true },
@@ -319,6 +338,8 @@ router.get('/chats', async (req: AuthRequest, res) => {
     if (!s) continue;
     // Фильтр по раздельным флагам доступа
     if (s.type === 'support') {
+      // Не дублируем в списке админа пустой автосозданный личный тред рядом с общим чатом поддержки
+      if (isOrgAdmin && sharedSupportIds.size > 0 && !sharedSupportIds.has(s.id) && !s.lastMessage) continue;
       const isMine = s.members.some(mem => mem.user.id === userId);
       if (isMine ? !allowSupport : req.user?.canSeeAllSupportTickets !== true) continue;
     } else if (s.type === 'direct') {
