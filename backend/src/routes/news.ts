@@ -539,6 +539,64 @@ router.get('/views/top', requireUser, async (req, res) => {
 });
 
 /**
+ * GET /api/news/rss.xml
+ * RSS 2.0-лента публичных новостей (https://welans.ru/rss.xml) — для RSS-ридеров
+ * и агрегаторов; тот же набор новостей, что на публичной странице /news
+ */
+function escapeXml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+router.get('/rss.xml', async (_req, res) => {
+  try {
+    const news = await prisma.news.findMany({
+      where: {
+        isPublished: true,
+        category: { slug: { in: ['korotko-o-svezhem', 'welans-crm-1796938500187'] } },
+      },
+      select: {
+        title: true,
+        slug: true,
+        summary: true,
+        content: true,
+        coverImage: true,
+        publishedAt: true,
+        author: { select: { name: true } },
+      },
+      orderBy: { publishedAt: 'desc' },
+      take: 50,
+    });
+
+    const items = news
+      .map((n) => {
+        const link = `https://welans.ru/news/${n.slug}`;
+        const description = escapeXml((n.summary || htmlToText(n.content)).slice(0, 500));
+        const enclosure = n.coverImage
+          ? `    <enclosure url="${escapeXml(n.coverImage)}" type="image/jpeg"/>\n`
+          : '';
+        return `  <item>\n    <title>${escapeXml(n.title)}</title>\n    <link>${link}</link>\n    <guid>${link}</guid>\n    <pubDate>${new Date(n.publishedAt).toUTCString()}</pubDate>\n    <author>${escapeXml(n.author?.name ?? 'WeLANS')}</author>\n    <description>${description}</description>\n${enclosure}  </item>`;
+      })
+      .join('\n');
+
+    const lastBuildDate = news[0]
+      ? new Date(news[0].publishedAt).toUTCString()
+      : new Date().toUTCString();
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n<channel>\n  <title>WeLANS — Новости</title>\n  <link>https://welans.ru/news</link>\n  <description>Новости IT и обновления WeLANS CRM</description>\n  <language>ru</language>\n  <lastBuildDate>${lastBuildDate}</lastBuildDate>\n${items}\n</channel>\n</rss>`;
+
+    res.set('Content-Type', 'application/rss+xml; charset=utf-8');
+    res.send(xml);
+  } catch (err: any) {
+    console.error('[news:rss]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * GET /api/news/:id
  * Получить новость по ID
  */
