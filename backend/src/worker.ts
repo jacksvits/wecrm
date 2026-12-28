@@ -241,7 +241,10 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     if (bag.ozonProductsTimer) { clearInterval(bag.ozonProductsTimer); bag.ozonProductsTimer = undefined; }
     if (bag.ozonPricesTimer) { clearInterval(bag.ozonPricesTimer); bag.ozonPricesTimer = undefined; }
     if (bag.ozonStocksTimer) { clearInterval(bag.ozonStocksTimer); bag.ozonStocksTimer = undefined; }
-    if (bag.ozonOrdersTimer) { clearInterval(bag.ozonOrdersTimer); bag.ozonOrdersTimer = undefined; }
+    // ВАЖНО: ozonOrdersTimer здесь не трогаем — жизненным циклом таймера списаний
+    // управляет только блок заказов ниже. Иначе выключение autoSync (или единичный
+    // непрочитанный findFirst) стирает таймер, а сигнатура заказов не меняется —
+    // списание молча умирает до рестарта воркера (инцидент 28.12.2026).
     bag.ozonSig = '';
   }
 
@@ -254,15 +257,20 @@ async function syncTenant(t: TenantInfo): Promise<void> {
     if (bag.ozonOrdersTimer) { clearInterval(bag.ozonOrdersTimer); bag.ozonOrdersTimer = undefined; }
     if (ozonOrdersSig) {
       const runOzonOrdersJob = async () => {
+        console.log(`[Worker] OZON orders sync start (${key})`);
+        const t0 = Date.now();
         try {
           const summary = await syncOzonOrderStocks();
-          console.log(`[Worker] OZON orders sync done (${key}):`, JSON.stringify(summary).slice(0, 250));
+          console.log(`[Worker] OZON orders sync done (${key}) in ${((Date.now() - t0) / 1000).toFixed(1)}s:`, JSON.stringify(summary).slice(0, 250));
         } catch (e: any) {
-          console.error(`[Worker] OZON orders sync error (${key}):`, e.message);
+          console.error(`[Worker] OZON orders sync error (${key}) after ${((Date.now() - t0) / 1000).toFixed(1)}s:`, e.message);
         }
       };
       bag.ozonOrdersTimer = setInterval(() => { withTenant(t, runOzonOrdersJob).catch((e: any) => console.error(`[Worker] OZON orders sync error (${key}):`, e.message)); }, 10 * 60 * 1000);
       console.log(`[Worker] OZON orders stock write-off scheduled every 10 min (${key})`);
+      // Первый прогон через 30 секунд после старта/перепланирования: после рестарта
+      // воркера списания по накопленным заказам не должны ждать 10 минут.
+      setTimeout(() => { withTenant(t, runOzonOrdersJob).catch((e: any) => console.error(`[Worker] OZON orders sync error (${key}):`, e.message)); }, 30 * 1000);
     }
     bag.ozonOrdersSig = ozonOrdersSig;
   }

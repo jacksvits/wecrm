@@ -14,6 +14,10 @@ export async function ozonApiRaw(path: string, method: string, body?: any): Prom
     method,
     headers: { 'Client-Id': s.clientId, 'Api-Key': s.apiKey, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
+    // Жёсткий таймаут: fetch без сигнала может висеть бесконечно при обрыве
+    // соединения — задача воркера замирает без единой строки в логе
+    // (инцидент 28.12.2026: списания по заказам не выполнялись ~2 суток).
+    signal: AbortSignal.timeout(60_000),
   });
   if (!r.ok) {
     const t = await r.text().catch(() => '');
@@ -35,6 +39,7 @@ export async function ozonApiRawFull(path: string, method: string, body?: any): 
     method,
     headers: { 'Client-Id': s.clientId, 'Api-Key': s.apiKey, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(60_000),
   });
   const buffer = Buffer.from(await r.arrayBuffer());
   return { status: r.status, contentType: r.headers.get('content-type') || '', buffer, text: buffer.toString('utf8') };
@@ -517,10 +522,21 @@ export async function syncStocksToOzon(): Promise<OzonJobSummary> {
     where: { syncToOzon: true, isActive: true, kind: 'product', ozonProductId: { not: null } },
     include: { stocks: true },
   });
+  // Активные резервы кабинета вычитаем из выгружаемого остатка (см. fetchOzonActiveReservations).
+  // Ошибка чтения резервов не должна ронять всю выгрузку: пишем предупреждение и
+  // выгружаем остаток как есть (прежнее поведение).
+  const reservedMap = await fetchOzonActiveReservations().catch((e: any) => {
+    summary.errors.push(`резервы OZON не учтены: ${e.message}`);
+    return new Map<string, number>();
+  });
   const items: { product_id: number; stock: number }[] = [];
+  let reservedTotal = 0;
   for (const product of products) {
     const quantity = product.stocks.reduce((sum: number, s: any) => sum + (Number(s.quantity) || 0), 0);
-    items.push({ product_id: Number(product.ozonProductId), stock: Math.max(0, Math.round(quantity)) });
+    const offerId = String(product.article || product.sku || '');
+    const reserved = offerId ? (reservedMap.get(offerId) || 0) : 0;
+    if (reserved > 0) reservedTotal += reserved;
+    items.push({ product_id: Number(product.ozonProductId), stock: Math.max(0, Math.round(quantity) - reserved) });
   }
   for (let i = 0; i < items.length; i += 100) {
     const chunk = items.slice(i, i + 100);
@@ -532,8 +548,32 @@ export async function syncStocksToOzon(): Promise<OzonJobSummary> {
       summary.errors.push(err.message);
     }
   }
-  await saveOzonJobResult('stocks', summary);
+  await saveOzonJobResult('stocks', { ...summary, reserved: reservedTotal });
   return summary;
+}
+
+/**
+ * Активные резервы OZON: offer_id → суммарное количество в отправлениях, которые
+ * ещё не переданы в доставку (awaiting_packaging / awaiting_deliver). CRM списывает
+ * заказ только на delivering/delivered, поэтому пока отправление в резерве, в
+ * кабинет нужно выгружать остаток МИНУС резерв — иначе на OZON доступно на
+ * зарезервированное количество больше, чем есть физически (риск перепродажи,
+ * расхождения «OZON = CRM + 1» при сверке 28.12.2026).
+ */
+export async function fetchOzonActiveReservations(): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  const postings = await fetchOzonPostings(14);
+  for (const p of postings) {
+    const status = String(p.status ?? '');
+    if (status !== 'awaiting_packaging' && status !== 'awaiting_deliver') continue;
+    for (const it of p.products || []) {
+      const offerId = String(it.offer_id ?? '');
+      if (!offerId) continue;
+      const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
+      map.set(offerId, (map.get(offerId) || 0) + qty);
+    }
+  }
+  return map;
 }
 
 /**
