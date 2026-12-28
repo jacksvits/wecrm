@@ -154,7 +154,7 @@ if (location.pathname === '/register') { return ( <Suspense fallback={null}><Ins
     }
     const newsIdMatch = location.pathname.match(/^\/news\/(?!public(?:\/|$))([^/]+)$/);
     if (newsIdMatch) {
-      return <Suspense fallback={null}><PublicNewsDetail id={newsIdMatch[1]} consent={!user} /></Suspense> ;
+      return <Suspense fallback={null}><PublicNewsDetail fetchByIdOrSlug={decodeURIComponent(newsIdMatch[1])} consent={!user} /></Suspense> ;
     }
     if (/^\/[^/]+\/?$/.test(location.pathname)) {
       // pathname приходит percent-encoded — декодируем, иначе кириллический slug
