@@ -86,6 +86,10 @@ async function ozonApi<T = any>(method: string, path: string, body: any, creds?:
       'Content-Type': 'application/json',
     },
     body: body ? JSON.stringify(body) : undefined,
+    // Жёсткий таймаут: fetch без сигнала может висеть бесконечно при обрыве
+    // соединения — задача воркера замирает без единой строки в логе
+    // (инцидент 28.12.2026: списания по заказам не выполнялись ~2 суток).
+    signal: AbortSignal.timeout(60_000),
   });
   const data: any = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -533,8 +537,7 @@ export async function syncStocksToOzon(): Promise<OzonJobSummary> {
   let reservedTotal = 0;
   for (const product of products) {
     const quantity = product.stocks.reduce((sum: number, s: any) => sum + (Number(s.quantity) || 0), 0);
-    const offerId = String(product.article || product.sku || '');
-    const reserved = offerId ? (reservedMap.get(offerId) || 0) : 0;
+    const reserved = reservedMap.get(Number(product.ozonProductId)) || 0;
     if (reserved > 0) reservedTotal += reserved;
     items.push({ product_id: Number(product.ozonProductId), stock: Math.max(0, Math.round(quantity) - reserved) });
   }
@@ -560,17 +563,57 @@ export async function syncStocksToOzon(): Promise<OzonJobSummary> {
  * зарезервированное количество больше, чем есть физически (риск перепродажи,
  * расхождения «OZON = CRM + 1» при сверке 28.12.2026).
  */
-export async function fetchOzonActiveReservations(): Promise<Map<string, number>> {
+/**
+ * Карта offer_id → product_id кабинета OZON (по листингу товаров, постранично).
+ * Нужна, потому что offer_id в кабинете не всегда совпадает с article/sku в CRM
+ * (переименования, старые карточки) — по 130 таким карточкам sk-knife матчинг
+ * по артикулу молча не срабатывал: резервы не вычитались, заказы не списывались.
+ */
+export async function fetchOzonOfferIdToProductId(): Promise<Map<string, number>> {
   const map = new Map<string, number>();
-  const postings = await fetchOzonPostings(14);
+  let cursor = '';
+  for (let page = 0; page < 200; page++) {
+    const data = await ozonApi('POST', '/v3/product/list', {
+      filter: { visibility: 'ALL' },
+      limit: 100,
+      ...(cursor ? { last_cursor: cursor } : {}),
+    });
+    const items = data?.result?.items || data?.items || [];
+    if (!items.length) break;
+    for (const it of items) {
+      const offerId = String(it.offer_id ?? '');
+      const productId = Number(it.product_id);
+      if (offerId && productId) map.set(offerId, productId);
+    }
+    const next = data?.result?.cursor ?? data?.cursor ?? '';
+    if (!next || next === cursor) break;
+    cursor = next;
+  }
+  return map;
+}
+
+/**
+ * Активные резервы OZON: product_id кабинета → суммарное количество в отправлениях,
+ * которые ещё не переданы в доставку (awaiting_packaging / awaiting_deliver). CRM списывает
+ * заказ только на delivering/delivered, поэтому пока отправление в резерве, в
+ * кабинет нужно выгружать остаток МИНУС резерв — иначе на OZON доступно на
+ * зарезервированное количество больше, чем есть физически (риск перепродажи,
+ * расхождения «OZON = CRM + 1» при сверке 28.12.2026).
+ * Ключ — product_id кабинета (не offer_id): offer_id в кабинете может отличаться
+ * от article/sku в CRM, тогда матчинг по артикулу молча не срабатывает.
+ */
+export async function fetchOzonActiveReservations(): Promise<Map<number, number>> {
+  const map = new Map<number, number>();
+  const [postings, offerMap] = await Promise.all([fetchOzonPostings(14), fetchOzonOfferIdToProductId()]);
   for (const p of postings) {
     const status = String(p.status ?? '');
     if (status !== 'awaiting_packaging' && status !== 'awaiting_deliver') continue;
     for (const it of p.products || []) {
       const offerId = String(it.offer_id ?? '');
-      if (!offerId) continue;
+      const productId = offerId ? offerMap.get(offerId) : undefined;
+      if (!productId) continue;
       const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
-      map.set(offerId, (map.get(offerId) || 0) + qty);
+      map.set(productId, (map.get(productId) || 0) + qty);
     }
   }
   return map;
@@ -1292,6 +1335,31 @@ export async function syncOzonOrderStocks(): Promise<{ writtenOff: number; resto
       .map((r) => r.postingNumber),
   );
 
+  // Резолв позиции отправления в карточку CRM. Приоритет — по product_id кабинета:
+  // offer_id в кабинете не всегда совпадает с article/sku в CRM (переименования,
+  // старые карточки) — по 130 таким карточкам sk-knife матч по артикулу молча
+  // не срабатывал: резервы не вычитались, заказы не списывались (28.12.2026).
+  const [offerMap, markedProducts] = await Promise.all([
+    fetchOzonOfferIdToProductId(),
+    prisma.product.findMany({
+      where: { syncToOzon: true, isActive: true, kind: 'product' },
+      select: { id: true, article: true, sku: true, ozonProductId: true },
+    }),
+  ]);
+  const crmByOzonPid = new Map<string, string>();
+  const crmByArticle = new Map<string, string>();
+  for (const p of markedProducts) {
+    if (p.ozonProductId) crmByOzonPid.set(String(Number(p.ozonProductId)), p.id);
+    if (p.article) crmByArticle.set(p.article, p.id);
+    if (p.sku && !crmByArticle.has(p.sku)) crmByArticle.set(p.sku, p.id);
+  }
+  const resolveProductId = (offerId: string): string | null => {
+    if (!offerId) return null;
+    const ozonPid = offerMap.get(offerId);
+    if (ozonPid && crmByOzonPid.has(String(ozonPid))) return crmByOzonPid.get(String(ozonPid))!;
+    return crmByArticle.get(offerId) ?? null;
+  };
+
   for (const p of postings) {
     const postingNumber = String(p.posting_number ?? '');
     const status = String(p.status ?? '');
@@ -1300,16 +1368,16 @@ export async function syncOzonOrderStocks(): Promise<{ writtenOff: number; resto
       if (status === 'cancelled') {
         if (!processed.has(postingNumber)) continue;
         for (const it of p.products || []) {
-          const product = await findProductByOfferId(String(it.offer_id ?? ''));
-          if (!product) continue;
+          const productId = resolveProductId(String(it.offer_id ?? ''));
+          if (!productId) continue;
           const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
           await prisma.$transaction(async (tx) => {
             await tx.stockMovement.create({
-              data: { productId: product.id, warehouseId: warehouse.id, type: 'income', quantity: qty, comment: `Возврат по заказу Ozon №${postingNumber}` },
+              data: { productId: productId, warehouseId: warehouse.id, type: 'income', quantity: qty, comment: `Возврат по заказу Ozon №${postingNumber}` },
             });
             await tx.stockBalance.upsert({
-              where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
-              create: { productId: product.id, warehouseId: warehouse.id, quantity: qty },
+              where: { productId_warehouseId: { productId: productId, warehouseId: warehouse.id } },
+              create: { productId: productId, warehouseId: warehouse.id, quantity: qty },
               update: { quantity: { increment: qty } },
             });
           });
@@ -1321,21 +1389,21 @@ export async function syncOzonOrderStocks(): Promise<{ writtenOff: number; resto
       if (status !== 'delivering' && status !== 'delivered') continue;
       if (processed.has(postingNumber)) { summary.skipped++; continue; }
       for (const it of p.products || []) {
-        const product = await findProductByOfferId(String(it.offer_id ?? ''));
-        if (!product) { summary.notFound++; continue; }
+        const productId = resolveProductId(String(it.offer_id ?? ''));
+        if (!productId) { summary.notFound++; continue; }
         const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
         await prisma.$transaction(async (tx) => {
           await tx.stockBalance.upsert({
-            where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
-            create: { productId: product.id, warehouseId: warehouse.id, quantity: 0 },
+            where: { productId_warehouseId: { productId: productId, warehouseId: warehouse.id } },
+            create: { productId: productId, warehouseId: warehouse.id, quantity: 0 },
             update: {},
           });
           await tx.stockBalance.update({
-            where: { productId_warehouseId: { productId: product.id, warehouseId: warehouse.id } },
+            where: { productId_warehouseId: { productId: productId, warehouseId: warehouse.id } },
             data: { quantity: { decrement: qty } },
           });
           await tx.stockMovement.create({
-            data: { productId: product.id, warehouseId: warehouse.id, type: 'outcome', quantity: qty, price: Number(it.price) || undefined, comment: `Заказ Ozon №${postingNumber}` },
+            data: { productId: productId, warehouseId: warehouse.id, type: 'outcome', quantity: qty, price: Number(it.price) || undefined, comment: `Заказ Ozon №${postingNumber}` },
           });
         });
         summary.writtenOff++;
