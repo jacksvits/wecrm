@@ -12,6 +12,17 @@ import { randomUUID } from 'crypto';
 
 // Директории текущего tenant'а (с префиксом /t-<slug>, см. lib/tenant.ts)
 
+// Пересланное сообщение (fwd_messages): у каждого вложенного свои текст,
+// отправитель, дата и свои вложенные пересылки
+export interface VkFwdMessage {
+  id: number;
+  date: number;
+  from_id: number;
+  text?: string;
+  attachments?: any[];
+  fwd_messages?: VkFwdMessage[] | null;
+}
+
 export interface VkMessage {
   id: number;
   date: number;
@@ -23,6 +34,9 @@ export interface VkMessage {
   attachments?: any[];
   // Исходное сообщение, если это ответ (reply) в переписке ВК
   reply_message?: { id: number; from_id?: number; text?: string; attachments?: any[] } | null;
+  // Пересланные сообщения — Callback API и история диалогов присылают их
+  // вложенным массивом; без разбора содержимое пересылки терялось
+  fwd_messages?: VkFwdMessage[] | null;
 }
 
 async function api(method: string, params: Record<string, any> = {}, accessToken: string) {
@@ -235,6 +249,55 @@ function formatVkReplyQuote(reply: { text?: string; attachments?: any[] } | null
   return `↩ Ответ на: ${short}\n`;
 }
 
+/** Максимальная длина текста одного пересланного сообщения в блоке */
+const VK_FWD_MAX = 500;
+
+// Имена отправителей пересланных сообщений разрешаем через users.get и
+// кэшируем на время работы процесса: создание комментария и синхронизация
+// правок строят блок одинаково, правка не считается «редактированием»
+const vkFwdSenderCache = new Map<number, Promise<string>>();
+
+async function getVkFwdSenderName(fromId: number, accessToken: string | undefined): Promise<string> {
+  if (fromId < 0) return 'Сообщество';
+  if (!accessToken) return `ID ${fromId}`;
+  if (!vkFwdSenderCache.has(fromId)) {
+    vkFwdSenderCache.set(fromId, api('users.get', { user_ids: fromId }, accessToken)
+      .then((res: any[]) => {
+        const u = res?.[0];
+        const name = u ? `${u.first_name || ''} ${u.last_name || ''}`.trim() : '';
+        return name || `ID ${fromId}`;
+      })
+      .catch(() => `ID ${fromId}`));
+  }
+  return vkFwdSenderCache.get(fromId)!;
+}
+
+/** Разметка пересланных сообщений (fwd_messages): рекурсивно, каждое —
+ *  отправитель, дата и текст (вложения без текста помечаем заглушкой) */
+async function formatVkFwdMessages(
+  fwd: VkFwdMessage[] | null | undefined,
+  accessToken: string | undefined,
+  depth = 0,
+): Promise<string> {
+  if (!fwd || fwd.length === 0) return '';
+  const indent = '> '.repeat(depth + 1);
+  const parts: string[] = [];
+  for (const m of fwd) {
+    const sender = await getVkFwdSenderName(m.from_id, accessToken);
+    const when = m.date ? new Date(m.date * 1000).toLocaleString('ru-RU') : '';
+    let body = (m.text || '').trim();
+    if (!body && m.attachments?.length) body = '[вложение]';
+    if (body.length > VK_FWD_MAX) body = body.slice(0, VK_FWD_MAX) + '…';
+    const nested = await formatVkFwdMessages(m.fwd_messages, accessToken, depth + 1);
+    parts.push([
+      `${indent}⟶ ${sender}${when ? ', ' + when : ''}:`,
+      body ? indent + body : null,
+      nested || null,
+    ].filter(Boolean).join('\n'));
+  }
+  return parts.join('\n');
+}
+
 /** Цитата для reply-сообщения ВК: исходное ищем в обсуждении задачи по
  *  vkMessageId (текст берём из CRM без служебных пометок и ссылок); не нашли
  *  — цитируем текст из данных ВК (reply_message приходит целиком) */
@@ -260,11 +323,16 @@ const vkEditInFlight = new Set<number>();
 // Синхронизация правки сообщения ВК: текст изменился — обновляем сам
 // комментарий и ставим метку editedAt (видна в интерфейсе как «(ред.)»).
 // Отдельные служебные сообщения в обсуждении не создаём.
-async function syncVkMessageEdit(comment: any, msg: VkMessage) {
+async function syncVkMessageEdit(comment: any, msg: VkMessage, accessToken?: string) {
   if (vkEditInFlight.has(msg.id)) return;
   vkEditInFlight.add(msg.id);
   try {
     let freshText = (msg.text || '').trim();
+    // Блок пересланных сообщений пересобираем тем же форматированием, что при
+    // создании: сравнение с сохранённым текстом сойдётся и правка не
+    // породит ложное «сообщение отредактировано»
+    const fwdBlock = await formatVkFwdMessages(msg.fwd_messages, accessToken);
+    if (fwdBlock) freshText = `${fwdBlock}\n\n${freshText}`.trim();
     if (!freshText) return;
 
     // Перечитываем комментарий из БД: параллельный обработчик мог успеть
@@ -327,17 +395,17 @@ async function syncVkMessageEdit(comment: any, msg: VkMessage) {
 // Обрабатывает только уже импортированное сообщение. Используется для
 // message_edit и для правок, найденных polling'ом ниже вотермарка: неизвестное
 // старое сообщение из истории ВК таким путём в CRM не попадёт.
-export async function syncExistingVkMessage(msg: VkMessage): Promise<boolean> {
+export async function syncExistingVkMessage(msg: VkMessage, accessToken?: string): Promise<boolean> {
   const existingTask = await prisma.task.findUnique({ where: { vkMessageId: msg.id } });
   if (existingTask) {
     const firstComment = await prisma.comment.findUnique({ where: { vkMessageId: msg.id } });
-    if (firstComment) await syncVkMessageEdit(firstComment, msg);
+    if (firstComment) await syncVkMessageEdit(firstComment, msg, accessToken);
     return true;
   }
 
   const existingComment = await prisma.comment.findUnique({ where: { vkMessageId: msg.id } });
   if (existingComment) {
-    await syncVkMessageEdit(existingComment, msg);
+    await syncVkMessageEdit(existingComment, msg, accessToken);
     return true;
   }
 
@@ -349,13 +417,17 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
 
   // Первый комментарий задачи, созданной из сообщения ВК, тоже имеет этот
   // vk_message_id — при правке синхронизируем его вместо пропуска как дубля.
-  if (await syncExistingVkMessage(msg)) return;
+  if (await syncExistingVkMessage(msg, settings.accessToken)) return;
 
   const fromId = msg.peer_id;
   const text = msg.text || '';
+  // Пересланные сообщения — отдельным блоком перед текстом, чтобы в обсуждении
+  // было видно содержимое пересылки, а не только сопроводительный текст
+  const fwdBlock = await formatVkFwdMessages(msg.fwd_messages, settings.accessToken);
+  const fullText = fwdBlock ? `${fwdBlock}\n\n${text}`.trim() : text;
   // Исходящее = отправлено от имени сообщества (менеджером через интерфейс ВК)
   const isOutgoing = msg.out === 1;
-  if (!text.trim() && (!msg.attachments || msg.attachments.length === 0)) {
+  if (!fullText.trim() && (!msg.attachments || msg.attachments.length === 0)) {
     console.log(`[VK Processor] Msg ${msg.id} has no text/attachments, skipping`);
     return;
   }
@@ -426,7 +498,7 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
     console.log(`[VK Processor] Adding comment to active task ${latestTask.id}`);
     // Исходящие помечаем префиксом: автор бабла — бот «Группа VK» в обоих
     // направлениях, без пометки переписка выглядит односторонней
-    let commentText = text;
+    let commentText = fullText;
     if (!commentText.trim()) {
       // Сообщение без текста (только вложения): подписываем, иначе автор
       // сообщения в обсуждении выглядит как безликий «VK»
@@ -575,8 +647,8 @@ export async function processVkMessage(msg: VkMessage, settings: any) {
       const dialogLink = `\n\n[💬 Переписка в ВК](${vkDialogUrl(settings.groupId, fromId)})`;
       const replyQuote = formatVkReplyQuote(msg.reply_message);
       const firstMessageText = replyQuote + (isOutgoing
-        ? (text ? `Мы (ВК): ${text}` : '📎 Вложение из ВК (исходящее)')
-        : (text ? `${authorLink}:\n${text}` : `${authorLink}:\n📎 Вложение из ВК`)) + dialogLink;
+        ? (fullText ? `Мы (ВК): ${fullText}` : '📎 Вложение из ВК (исходящее)')
+        : (fullText ? `${authorLink}:\n${fullText}` : `${authorLink}:\n📎 Вложение из ВК`)) + dialogLink;
       const firstComment = await prisma.comment.create({
         data: {
           content: firstMessageText,
