@@ -43,7 +43,7 @@ router.post('/webhook', async (req: Request, res: Response) => {
       // Новые сообщения импортируем, а правка обновляет только ранее
       // импортированный комментарий и никогда не создаёт задачу задним числом.
       if (type === 'message_edit') {
-        await syncExistingVkMessage(msg);
+        await syncExistingVkMessage(msg, settings.accessToken);
       } else {
         await processVkMessage(msg, settings);
       }
