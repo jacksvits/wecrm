@@ -116,7 +116,7 @@ export class VkCommunityWorker {
             if (isNew) {
               await processVkMessage(msg, this.settings);
             } else {
-              await syncExistingVkMessage(msg);
+              await syncExistingVkMessage(msg, this.settings.accessToken);
             }
           } catch (err) {
             console.error(`[VK Community Worker] processVkMessage error for msg ${msg.id} peer ${msg.peer_id}:`, err);
