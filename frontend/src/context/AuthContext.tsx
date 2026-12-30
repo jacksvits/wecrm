@@ -212,11 +212,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(async (email: string, password: string, name: string, username?: string) => {
-    const res = await api.auth.register(email, password, name, username);
+    // Реферальный код из ?ref= (сохранён на странице входа) уходит в регистрацию
+    let refCode: string | undefined;
+    try { refCode = localStorage.getItem('ref') || undefined; } catch { /* ignore */ }
+    const res = await api.auth.register(email, password, name, username, refCode);
     localStorage.setItem('token', res.token);
+    try { if (refCode) localStorage.removeItem('ref'); } catch { /* ignore */ }
     setUser(res.user);
     return res.user;
   }, []);
+
+  // Реферальная атрибуция для потоков, где регистрация прошла не через форму
+  // (VK ID, SSO-мост): после установки пользователя отправляем сохранённый ?ref=
+  // на /api/referral/claim. Сервер начислит 25/25, только если аккаунт свежий
+  // и ещё без пригласившего; повторы защищены advisory-lock на бэкенде.
+  useEffect(() => {
+    if (!user) return;
+    let refCode: string | null = null;
+    try { refCode = localStorage.getItem('ref'); } catch { /* ignore */ }
+    if (!refCode || sessionStorage.getItem('ref_claimed') === '1') return;
+    try { sessionStorage.setItem('ref_claimed', '1'); } catch { /* ignore */ }
+    api.referral.claim(refCode)
+      .then(() => { try { localStorage.removeItem('ref'); } catch { /* ignore */ } })
+      .catch(() => {});
+  }, [user]);
 
   const logout = useCallback(() => {
     localStorage.removeItem('token');

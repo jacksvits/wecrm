@@ -175,6 +175,13 @@ const DEFAULT_MENU_LINKS = [
 ];
 
 export function Login() {
+  // Реферальный код (?ref=): запоминаем до завершения регистрации или входа через VK
+  useEffect(() => {
+    const ref = new URLSearchParams(window.location.search).get('ref')
+    if (ref && /^[A-Za-z0-9]{4,16}$/.test(ref)) {
+      try { localStorage.setItem('ref', ref.toUpperCase()) } catch { /* ignore */ }
+    }
+  }, [])
   const [menuLinks, setMenuLinks] = useState(DEFAULT_MENU_LINKS);
   useEffect(() => {
     fetch('/api/menu-links').then(r => (r.ok ? r.json() : null)).then(d => { if (Array.isArray(d) && d.length) setMenuLinks(d); }).catch(() => {});

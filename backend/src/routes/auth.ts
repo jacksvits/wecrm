@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../lib/jwt.js';
 import { z } from 'zod';
+import { attributeReferral } from '../lib/referral.js';
 import { prisma } from '../lib/prisma.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import { ensureGuestUser, GUEST_EMAIL } from '../lib/guest-demo.js';
@@ -90,6 +91,8 @@ const registerSchema = z.object({
   password: z.string().min(8).max(100),
   name: z.string().min(2),
   username: z.string().min(3).max(30).regex(/^[a-zA-Z0-9_]+$/, 'Username must be alphanumeric with underscores').optional(),
+  // Реферальный код (?ref=): бонус 25/25 пригласившему и новому пользователю
+  refCode: z.string().min(4).max(16).optional(),
 });
 
 const loginSchema = z.object({
@@ -143,6 +146,11 @@ router.post('/register', rejectBlockedIp, rateLimit({ prefix: 'register', window
     );
 
     await recordAuthEvent(req, { login: data.email, userId: user.id, authMethod: 'register' });
+
+    // Реферальная атрибуция: ошибка бонуса не должна ломать регистрацию
+    if (data.refCode) {
+      try { await attributeReferral(user.id, data.refCode); } catch { /* ignore */ }
+    }
     res.json({
       user: {
         id: user.id,

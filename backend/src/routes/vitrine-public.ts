@@ -200,6 +200,14 @@ router.post('/checkout', optionalAuthMiddleware, async (req: AuthRequest, res) =
       return { saleId: s.id, number, balanceAfter: bal };
     }, { timeout: 20000 });
 
+    // Реферальные 5% пригласившему на платформе (по email покупателя; ошибки не ломают заказ)
+    try {
+      const { accrueReferralPurchase } = await import('../lib/referral.js');
+      await accrueReferralPurchase({ buyerEmail: email, total: finalTotal, saleId: result.saleId, orderNumber: result.number });
+    } catch (e: any) {
+      console.error('[referral] purchase accrual error:', e?.message || e);
+    }
+
     res.json({
       id: result.saleId, number: result.number, total: finalTotal,
       totalBefore: calc.totalBeforePoints, discountSum: calc.discountSum,
