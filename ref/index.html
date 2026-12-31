@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверенный компьютерный сервис</title>
+<meta name="description" content="Ремонт, настройка, товары и услуги — всё в одной витрине. Регистрация по ссылке друга: +25 бонусов вам и другу, +100 за вход через VK.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WeLANS">
+<meta property="og:title" content="Проверенный компьютерный сервис">
+<meta property="og:description" content="Ремонт, настройка, товары и услуги — всё в одной витрине. Регистрация по ссылке друга: +25 бонусов вам и другу, +100 за вход через VK.">
+<meta property="og:url" content="https://welans.cc/ref/">
+<meta property="og:image" content="https://welans.cc/ref/assets/referral-light.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="ru_RU">
+<link rel="icon" type="image/png" href="/ref/assets/logo.png">
+<script type="text/javascript">
+(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0];
+k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})
+(window,document,"script","https://mc.yandex.ru/metrika/tag.js","ym");
+ym(88761909,"init",{clickmap:true,trackLinks:true,accurateTrackBounce:true,webvisor:true});
+</script>
+<style>
+:root{
+  --bg:#f4f8f0; --card:#ffffff; --border:#e2ecd9; --title:#1a1a1a; --text:#555555;
+  --tile:#f4f8f0; --text2:#666666; --foot:#999999;
+}
+[data-theme="dark"]{
+  --bg:#12151b; --card:#1b202a; --border:#2a3140; --title:#f2f2f2; --text:#b9bfca;
+  --tile:#232a37; --text2:#9aa2af; --foot:#6b7280;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);
+  display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:40px 16px;
+  color:var(--text);transition:background .15s}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:36px;font-size:26px;font-weight:800;color:var(--title)}
+.brand span{color:#5eb21f}
+.card{background:var(--card);border:1px solid var(--border);border-radius:20px;max-width:640px;
+  width:100%;padding:40px 36px;text-align:center;display:flex;flex-direction:column;gap:18px;align-items:center}
+.tag{font-size:15px;color:#5eb21f;font-weight:700;letter-spacing:1px}
+h1{font-size:30px;font-weight:800;color:var(--title);line-height:1.25}
+.sub{font-size:15px}
+.tiles{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+.tile{background:var(--tile);border-radius:14px;padding:16px 22px;text-align:center;min-width:118px}
+.tile b{display:block;font-size:26px;font-weight:800;color:#5eb21f}
+.tile small{font-size:12px;color:var(--text2)}
+.cta{display:block;background:#5eb21f;color:#fff;font-size:17px;font-weight:700;padding:15px 30px;
+  border-radius:12px;text-decoration:none;width:100%}
+.cta:hover{background:#54a12b}
+.foot{font-size:12px;color:var(--foot)}
+.theme-toggle{position:fixed;top:16px;right:16px;width:44px;height:44px;border-radius:50%;
+  border:1px solid var(--border);background:var(--card);color:var(--title);font-size:20px;
+  cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center}
+@media (max-width:480px){h1{font-size:24px}.card{padding:28px 20px}}
+</style>
+</head>
+<body>
+<button class="theme-toggle" id="themeToggle" title="Сменить тему" aria-label="Сменить тему">\u263E</button>
+<div class="brand"><img src="/ref/assets/logo.png" width="52" height="52" alt="WeLANS"><div>WeLANS</div></div>
+<div class="card">
+  <div class="tag">РЕКОМЕНДАЦИЯ ДРУГА</div>
+  <h1>Рекомендую компьютерный сервис</h1>
+  <div class="sub">Ремонт, настройка, товары и услуги — всё в одной витрине.<br>Зарегистрируйтесь по моей ссылке — получим бонусы оба:</div>
+  <div class="tiles">
+    <div class="tile"><b>+25</b><small>вам и другу<br>за регистрацию</small></div>
+    <div class="tile"><b>+100</b><small>за первый вход<br>через VK</small></div>
+    <div class="tile"><b>5%</b><small>с покупок друга<br>через витрину</small></div>
+  </div>
+  <a class="cta" id="cta" href="/login?register=1">Зарегистрироваться и получить бонусы</a>
+  <div class="foot">Компьютерный сервис · товары и услуги · welans.cc/shop</div>
+</div>
+<script>
+(function(){
+  // Реферальный код из пути: /ref/<КОД> или /ref/dark/<КОД>
+  var m = location.pathname.match(/\/ref\/(?:dark\/)?([A-Za-z0-9]{4,16})\/?$/);
+  if (m) document.getElementById('cta').href = '/login?register=1&ref=' + m[1].toUpperCase();
+  // Тема: ?theme=dark|light перекрывает сохранённый выбор и дефолт страницы
+  var q = new URLSearchParams(location.search).get('theme');
+  var saved = localStorage.getItem('wecrm-ref-theme');
+  var theme = q || saved || 'light';
+  apply(theme);
+  document.getElementById('themeToggle').addEventListener('click', function(){
+    apply(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', true);
+  });
+  function apply(t, save){
+    document.documentElement.setAttribute('data-theme', t);
+    document.getElementById('themeToggle').textContent = t === 'dark' ? '\u2600' : '\u263E';
+    if (save) localStorage.setItem('wecrm-ref-theme', t);
+  }
+})();
+</script>
+</body>
+</html>
