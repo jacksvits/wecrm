@@ -9,8 +9,8 @@
 <meta property="og:site_name" content="WeLANS">
 <meta property="og:title" content="Проверенный компьютерный сервис">
 <meta property="og:description" content="Ремонт, настройка, товары и услуги — всё в одной витрине. Регистрация по ссылке друга: +25 бонусов вам и другу, +100 за вход через VK.">
-<meta property="og:url" content="https://welans.cc/ref/">
 <meta property="og:image" content="https://welans.cc/ref/assets/referral-light.png">
+<meta property="og:image:secure_url" content="https://welans.cc/ref/assets/referral-light.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:locale" content="ru_RU">
@@ -74,7 +74,7 @@ h1{font-size:30px;font-weight:800;color:var(--title);line-height:1.25}
 <script>
 (function(){
   // Реферальный код из пути: /ref/<КОД> или /ref/dark/<КОД>
-  var m = location.pathname.match(/\/ref\/(?:dark\/)?([A-Za-z0-9]{4,16})\/?$/);
+  var m = location.pathname.match(/\/(?:ref|r)\/(?:dark\/)?([A-Za-z0-9]{4,16})\/?$/);
   if (m) document.getElementById('cta').href = '/login?register=1&ref=' + m[1].toUpperCase();
   // Тема: ?theme=dark|light перекрывает сохранённый выбор и дефолт страницы
   var q = new URLSearchParams(location.search).get('theme');
